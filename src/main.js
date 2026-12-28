@@ -732,6 +732,7 @@ class SerenityBlocks {
     }
 
     async startEssentialDesktopServices(reason = 'core-ready') {
+        if (this.isCleaningUp) return false;
         if (this.essentialDesktopServicesStarted) {
             return this.essentialDesktopServicesPromise;
         }
@@ -772,7 +773,7 @@ class SerenityBlocks {
     }
 
     async startDeferredDesktopServices(reason = 'menu-idle') {
-        if (this.deferredDesktopServicesStarted) {
+        if (this.isCleaningUp || this.deferredDesktopServicesStarted) {
             return;
         }
 
@@ -2245,12 +2246,9 @@ class SerenityBlocks {
         });
 
         if (!isSafeMode) {
-            const hubDelayMs = desktopRuntimeConfig.isElectron
-                ? (isBaselineProfile ? 1800 : 220)
-                : (isBaselineProfile ? 4800 : 1600);
-            const hubTimeoutMs = desktopRuntimeConfig.isElectron
-                ? (isBaselineProfile ? 2400 : 1800)
-                : (isBaselineProfile ? 5000 : 3000);
+            const desktopHub = isBaselineProfile ? [1800, 2400] : [220, 1800];
+            const browserHub = isBaselineProfile ? [4800, 5000] : [1600, 3000];
+            const [hubDelayMs, hubTimeoutMs] = desktopRuntimeConfig.isElectron ? desktopHub : browserHub;
             this.scheduleDeferredStartupTask('global-serenity-hub', async () => {
                 const hub = await this.initializeGlobalSerenityHub();
                 if (isBaselineProfile && !this.isCleaningUp && document.body.classList.contains('start-modal-open')) {
@@ -2315,7 +2313,8 @@ class SerenityBlocks {
             settingsManager: this.settingsManager,
             highScoreManager: this.highScoreManager,
             modalManager: this.modalManager,
-            gamepadController: this.gamepadController, inputController: this.inputController,
+            gamepadController: this.gamepadController,
+            inputController: this.inputController,
             frameRateController: this.frameRateController,
             BoardSceneClass: this.BoardSceneClass || null,
             MultiplayerBoardSceneClass: this.MultiplayerBoardSceneClass || null,
@@ -2425,10 +2424,13 @@ class SerenityBlocks {
             // Its timer starts with a game (syncRandomThemeRotation), never on the menu.
             initialTheme = this.themeManager.getRandomTheme();
             break;
+        default:
+            break;
         }
 
         performanceMonitor.recordEvent('startup_initial_theme_started', { theme: initialTheme });
         await this.themeManager.switchTheme(initialTheme);
+        if (this.isCleaningUp || tm.isDisposed || tm !== this.themeManager) return null;
         performanceMonitor.recordEvent('startup_initial_theme_ready', {
             theme: initialTheme,
             durationMs: (typeof performance !== 'undefined' && performance.now
@@ -4848,16 +4850,7 @@ async function bootstrap() {
                 signal: startupPipeline.signal,
                 onInteractionBegin: () => startupPipeline.markIntroDismissing(),
             });
-            let introPhaseGate = 'timeout';
-            await waitForPipelineStep(Promise.race([
-                new Promise((resolve) => {
-                    window.addEventListener('intro:phaseChanged', () => {
-                        introPhaseGate = 'phase-changed';
-                        resolve();
-                    }, { once: true });
-                }),
-                new Promise((resolve) => { setTimeout(resolve, 1500); }),
-            ]));
+            const introPhaseGate = await startupPipeline.waitForIntroPhase(introPromise);
             markStartup('intro:first-phase-gate', { result: introPhaseGate });
 
             const bootWarpResult = await playBootWarpStartupSequence({
@@ -4900,7 +4893,8 @@ async function bootstrap() {
         app?.markBootStage?.('core-ready', {
             appMode: desktopRuntimeConfig.appMode,
         });
-        void app?.startEssentialDesktopServices?.('core-ready');
+        const reportServiceFailure = (error) => console.warn('[Startup] Desktop services failed:', error);
+        app?.startEssentialDesktopServices?.('core-ready').catch(reportServiceFailure);
 
         if (useMinimalPackagedStartup) {
             performanceMonitor.recordEvent('startup_initial_theme_deferred', {
@@ -4971,7 +4965,7 @@ async function bootstrap() {
                 }
 
                 startedApp.deferredDesktopServicesTimer = window.setTimeout(() => {
-                    void startedApp.startDeferredDesktopServices('menu-idle');
+                    startedApp.startDeferredDesktopServices('menu-idle').catch(reportServiceFailure);
                 }, 2000);
                 startedApp.cleanupHandlers.push(() => {
                     if (startedApp.deferredDesktopServicesTimer) {
@@ -4981,9 +4975,9 @@ async function bootstrap() {
                 });
             }
             if (!safeMode && deferInitialThemeLoad && startedApp.loadInitialTheme) {
-                scheduleBrowserIdleTask(async () => {
+                startedApp.cleanupHandlers.push(scheduleBrowserIdleTask(async () => {
                     if (await startedApp.loadInitialTheme()) await reportDesktopStartupPhase('initial-theme-ready');
-                }, { delayMs: 900, timeout: 3200 });
+                }, { delayMs: 900, timeout: 3200 }));
             }
             // Enable gamepad navigation for game mode selection
             startedApp.gamepadController?.enableGameModeSelection();
@@ -4996,7 +4990,7 @@ async function bootstrap() {
                 app = lateApp;
                 lateApp.setBootCoordinator?.(desktopBootCoordinator);
                 lateApp.markBootStage?.('core-ready', { appMode: desktopRuntimeConfig.appMode });
-                lateApp.startEssentialDesktopServices?.('late-init');
+                lateApp.startEssentialDesktopServices?.('late-init').catch(reportServiceFailure);
                 lateApp.modalManager?.show('start');
                 lateApp.allowCustomCursorMount?.();
                 wireStartedApp(lateApp);
@@ -5010,9 +5004,10 @@ async function bootstrap() {
         }
 
         if (deferStartupAudio) {
-            scheduleBrowserIdleTask(async () => {
-                await ensureIntroMusicIsPlaying();
+            const cancelAudio = scheduleBrowserIdleTask(async () => {
+                if (!app?.isCleaningUp) await ensureIntroMusicIsPlaying();
             }, { delayMs: 650, timeout: 2600 });
+            app?.cleanupHandlers.push(cancelAudio);
         }
 
         performanceMonitor.setSamplingReason?.('startup', false);
