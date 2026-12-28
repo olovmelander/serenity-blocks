@@ -1197,3 +1197,51 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
   layout and retained focus. results56.cjs on 6364e02 found 39/68
   primary actions clipped and 34/68 stale focus targets after role
   changes. All controls were reachable by scripted scrollIntoView.
+
+**06:49, 28 December.** Previous log 5941449. Last verified code 276cab8.
+
+- Production board timing at bff9954 against the pre-push production
+  assets, same game source as 2980240. From the checkout export
+  W=640 H=360 Q=High SCALE=1 WARM=12 MEASURE=48 TO=190 CPUS=0,1,2,3,4.
+  Run bash "$d/qa/game-headless/repeat-pairs.sh" timing53 "$d/oldprod" "$PWD".
+  Repeat with REVERSE=1 and reverse53. Run compare.py timing53 reverse53
+  from its browser directory. Eight fresh Chromium 156 runs, seed
+  20261227, board 400×800, High, cap 60, background suspended to isolate
+  the board, SwiftShader Vulkan. No GPU timer extension. Four medians per
+  arm compared. Average FPS 59.930 → 59.941 (+0.02%), 1% lows 38.789 →
+  40.887 (+5.41%), 0.1% lows 21.217 → 22.945 (+8.14%). Median/p95/p99
+  frame ms 16.7/17.55/19.15 → 16.7/17.15/19.10. Over 33.34 ms 5 → 3,
+  over 50 ms 1 → 0. No >100 ms gaps or long tasks. Main task CPU time
+  3848 → 3318 ms (−13.8%), JS p95 0.85 → 0.50 ms (−41.2%), draws/frame
+  1.118 → 1.117. Heap delta +3.39 → +2.21 MiB. Menu and active medians
+  2363/8062 → 2487/8191 ms. Only 1% lows, p95 frame time and p95 JS
+  had non-overlapping measured ranges. No physical GPU extrapolation.
+- Key event to changed-state postrender median/p95 5.25/29.2 →
+  14.45/31.25 ms. All 144 events reached the first postrender after the
+  event. In three candidate runs events arrived ~2–3 ms after a frame
+  versus 11–12 ms in three controls. Existing offsets are all multiples
+  of 1/60 s. Follow up with repeat-keys.sh and phase-summary.py.
+- P1 004e245. Fixed the results grid, long-name battle log, action focus
+  across host changes and stale scroll offsets. Even a 1 ms transition
+  on all properties under reduced motion moved the focused action by 228
+  px at 640×480 with larger text. Keep normal motion, avoid this transition
+  in reduced mode. Two red tests. Existing optical-scale guard caught a
+  literal radius, replaced with the matching token. 252/252 green, same
+  scoped lint, typecheck clean. resultscroll56.cjs and motion56.cjs with
+  PRESERVE=1, 68/68 each, no missed actions, role focus or scroll issues.
+  Inspected captures including 641×360, 960×540 and 1280×360.
+- P2 276cab8. Both online music sync calls waited for the full fade even
+  after playback started. Reuse playback readiness while the current
+  track still fades in. Waiting for the actual start, other modes and
+  both fade durations are unchanged. ready57.cjs substituted silent PCM
+  for media in the local browser only, simulated volume 0.6. Exploratory
+  Ocean/Wolfhour/Crystal Cave waits 4651/4653/4632 → 2593/2625/2674 ms.
+  Same-track Forest 0 → 0. One new red online test, a single-player
+  control, 1431 passed in 98 related files, typecheck passed and scoped
+  lint unchanged. Three try57 launches could not bind port 5196 during
+  resultH56, fourth passed. Repeating all four arms in switch57 against
+  004e245. The wrapper reports individual failures even on exit 0.
+- M55 on 6364e02 passed 17 attack, 20 partition, 84 host migration and
+  17 archived regressions. Network matrix still running. Next finish
+  audio pairs, rerun the full suite with the two-CPU heartbeat diagnostic,
+  then repeat paired input and full-theme two-client trials.
