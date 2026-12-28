@@ -48,3 +48,11 @@ export function accumulateMatchMetrics(target, src = {}) {
     MAX_FIELDS.forEach((k) => { target[k] = Math.max(target[k] || 0, source[k] || 0); });
     return target;
 }
+
+/** Add a round's own piece or clear counts to the supplied match totals. */
+export function addRoundCounts(totals, round) {
+    for (const [key, count] of Object.entries(round || {})) {
+        totals[key] = (totals[key] || 0) + (count || 0);
+    }
+    return totals;
+}

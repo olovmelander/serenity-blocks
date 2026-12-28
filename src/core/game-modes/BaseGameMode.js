@@ -195,14 +195,14 @@ export class BaseGameMode {
     /**
      * Handle theme change
      */
-    onThemeChange(theme) {
+    onThemeChange() {
         // Override in subclass if needed
     }
 
     /**
      * Handle settings change
      */
-    onSettingsChange(settings) {
+    onSettingsChange() {
         // Override in subclass if needed
     }
 
