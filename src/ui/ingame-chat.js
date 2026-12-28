@@ -13,7 +13,7 @@ export class InGameChat {
 
         // Restore history to the right panel chat
         if (this.gameState.chatHistory) {
-            this.gameState.chatHistory.forEach((msg) => this.addMessage(msg, true));
+            this.gameState.chatHistory.forEach((msg) => this.addMessage(msg));
         }
     }
 
@@ -32,13 +32,23 @@ export class InGameChat {
     }
 
     setupEventListeners() {
+        if (this._keydownHandler) return;
         // Focus right panel chat on Enter key
         this._keydownHandler = (e) => {
             if (e.repeat || e.isComposing || e.keyCode === 229) return;
+            // Movement and drop keys must never force a chat layout measurement.
+            if (e.key !== 'Enter' && !(e.key === 'Escape' && this.isVisible)) return;
+            if (e.key === 'Enter' && e.defaultPrevented) return;
             const chatInput = this.getRightPanelChatInput();
 
             // Only handle if chat input exists and we're not already typing in an input
             if (!chatInput || chatInput.disabled || !chatInput.getClientRects?.().length) return;
+
+            if (e.key === 'Escape') {
+                chatInput.blur();
+                this.isVisible = false;
+                return;
+            }
 
             const activeEl = document.activeElement;
             const isTypingInInput = activeEl && (
@@ -47,25 +57,12 @@ export class InGameChat {
                 || activeEl.isContentEditable
             );
 
-            if (e.key === 'Enter') {
-                // A focused button (results, lobby) or a menu over the match keeps its Enter.
-                if (e.defaultPrevented || menuCoversGame()
-                    || activeEl?.closest?.('button, a[href], [role="button"], select, summary')) return;
-                if (isTypingInInput && activeEl === chatInput) {
-                    // Already in chat input, let the existing send handler work
-                    return;
-                } else if (!isTypingInInput) {
-                    // Focus the right panel chat input
-                    e.preventDefault();
-                    chatInput.focus();
-                    this.isVisible = true;
-                }
-            }
-
-            if (e.key === 'Escape' && this.isVisible) {
-                chatInput.blur();
-                this.isVisible = false;
-            }
+            // A focused field, button or menu over the match keeps its Enter.
+            if (isTypingInInput || menuCoversGame()
+                || activeEl?.closest?.('button, a[href], [role="button"], select, summary')) return;
+            e.preventDefault();
+            chatInput.focus();
+            this.isVisible = true;
         };
 
         document.addEventListener('keydown', this._keydownHandler);
@@ -86,9 +83,8 @@ export class InGameChat {
      * Add a message to the right panel chat, if this player is shown it (chat-moderation.js:
      * chat on, author not muted).
      * @param {Object|string} msg - Message object with playerName/message/steamId, or string for system messages
-     * @param {boolean} silent - If true, don't play sound
      */
-    addMessage(msg, silent = false) {
+    addMessage(msg) {
         this.messages.push(msg);
         if (this.messages.length > 50) this.messages.shift();
 
@@ -102,6 +98,7 @@ export class InGameChat {
      * Cleanup event listeners
      */
     destroy() {
+        this.isVisible = false;
         if (this._keydownHandler) {
             document.removeEventListener('keydown', this._keydownHandler);
             this._keydownHandler = null;
