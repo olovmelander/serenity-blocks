@@ -21,24 +21,6 @@ import { createBaseBoardScene } from '../base-board-scene.js';
 import { logParticleSystemInfo } from '../utils/particle-compat.js';
 import { SharedEffects } from '../shared-effects.js';
 
-const HUD_LABEL_STYLE = {
-    fontFamily: 'Orbitron',
-    fontSize: '14px',
-    color: '#00ffff',
-};
-
-const HUD_VALUE_STYLE = {
-    fontFamily: 'Space Mono',
-    fontSize: '16px',
-    color: '#ffffff',
-};
-
-const HUD_SECONDARY_STYLE = {
-    fontFamily: 'Space Mono',
-    fontSize: '12px',
-    color: '#a5b4fc',
-};
-
 /**
  * Creates a Phaser 4 compatible multiplayer board scene class
  * This scene handles rendering for one player in a multiplayer game
@@ -72,12 +54,6 @@ export function createMultiplayerBoardScene(
 
             // Keep these for backward compatibility
             this.activeParticleSystems = new Set();
-
-            // Performance optimization: Focus state and throttling
-            this.isFocused = true; // Active player board
-            this.lastUpdateTime = 0;
-            this.updateInterval = 16; // 60fps by default
-            this.throttledUpdateInterval = 16; // 60fps for background boards (was 30fps)
         }
 
         /**
@@ -141,38 +117,8 @@ export function createMultiplayerBoardScene(
             }
         }
 
-        /**
-         * Performance-optimized update loop with throttling
-         * Active player: 60fps, opponent boards: 30fps
-         * @param {number} time - Total elapsed time since game start (ms)
-         * @param {number} delta - Time elapsed since last frame (ms)
-         */
-        update(time, delta) {
-            // Performance optimization: Throttle non-focused boards
-            const targetInterval = this.isFocused ? this.updateInterval : this.throttledUpdateInterval;
-
-            if (time - this.lastUpdateTime < targetInterval) {
-                return; // Skip this frame for throttled boards
-            }
-
-            this.lastUpdateTime = time;
-
-            // Call parent update (which has dirty flag optimization)
-            super.update(time, delta);
-        }
-
-        /**
-         * Set focus state for this board
-         * @param {boolean} focused - True if this is the active player's board
-         */
-        setFocused(focused) {
-            this.isFocused = focused;
-            if (focused) {
-                console.log(`[MultiplayerBoardScene] Player ${this.playerId} board now focused (60fps)`);
-            } else {
-                console.log(`[MultiplayerBoardScene] Player ${this.playerId} board unfocused (30fps)`);
-            }
-        }
+        // Inherit the board update. The Phaser game already applies the
+        // selected frame limit, including changes while a match is running.
 
         /**
          * Apply viewport configuration to camera for dual-board rendering
@@ -263,10 +209,11 @@ export function createMultiplayerBoardScene(
 
         syncFromGameState(gameState) {
             super.syncFromGameState(gameState);
+            if (!this.scoreText && !this.linesText && !this.garbageText) return;
             this.updateHud({
                 score: gameState?.score ?? 0,
                 lines: gameState?.lines ?? 0,
-                pendingGarbage: this.getPendingGarbage ? this.getPendingGarbage(gameState) : 0,
+                pendingGarbage: this.garbageText && this.getPendingGarbage ? this.getPendingGarbage(gameState) : 0,
             });
         }
 
