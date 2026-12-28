@@ -999,6 +999,16 @@
     text-transform: uppercase;
 }
 
+#lobby-browser #lobby-refresh-error {
+    flex: none;
+    margin: 0 var(--sb-sheet-pad) 8px;
+}
+
+/* An unavailable list cannot tell us whether there are open matches. */
+#lobby-refresh-error:not([hidden]) + .lobby-list-container .lobby-list-empty__title {
+    display: none;
+}
+
 /* Join by ID: a band under the list, for the match the list can't show. */
 #lobby-browser .lobby-join-by-id {
     display: grid;

@@ -95,6 +95,9 @@ export class LobbyBrowser {
             <button type="button" class="sb-btn sb-btn--quiet lobby-refresh" id="refresh-lobbies-btn">${mpIcon('refresh', 16)}<span>Refresh</span></button>
           </div>
 
+          <p id="lobby-refresh-error" class="sb-mp-alert" role="alert" hidden>
+            Could not refresh matches. Check Steam and try again.
+          </p>
           <div class="lobby-list-container sb-mp-sheet__body">
             <div class="lobby-list-header" aria-hidden="true">
               <span class="col-name">Match</span>
@@ -147,7 +150,7 @@ export class LobbyBrowser {
         <div class="lobby-list-empty" role="listitem">
           <span class="lobby-list-empty__icon" aria-hidden="true">${mpIcon('search', 26)}</span>
           <p class="lobby-list-empty__title">No open matches right now</p>
-          <p class="text-muted">Create one, or join a friend with their lobby ID.</p>
+          <p class="text-muted">Create a match or join a friend with their lobby ID.</p>
         </div>`;
     }
 
@@ -228,6 +231,14 @@ export class LobbyBrowser {
         this.showJoinError(message);
     }
 
+    // Keep the last good list usable during outages. Avoid repeating a screen reader
+    // alert every five seconds or displacing an unrelated Join by ID message.
+    setRefreshFailed(failed) {
+        const notice = this.container?.querySelector('#lobby-refresh-error');
+        const hidden = !failed;
+        if (notice && notice.hidden !== hidden) notice.hidden = hidden;
+    }
+
     /**
    * Show the lobby browser
    */
@@ -242,6 +253,7 @@ export class LobbyBrowser {
         const generation = this.visibilityGeneration;
         this.container.classList.remove('hidden');
         this.clearJoinError();
+        this.setRefreshFailed(false);
         openLayer(this.container, () => this.cancel());
         focusSoon(() => this.container?.querySelector('#create-match-btn'));
         await this.refresh();
@@ -314,9 +326,12 @@ export class LobbyBrowser {
                 const labelEl = this.container.querySelector('.lobby-count__label');
                 const label = this.lobbies.length === 1 ? 'match listed' : 'matches listed';
                 if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
+                this.setRefreshFailed(false);
             })
             .catch((err) => {
-                if (this.isVisible && !this.destroyed) this.showError('Could not refresh Steam matches. Check Steam and refresh to try again.');
+                if (this.isVisible && !this.destroyed && generation === this.visibilityGeneration) {
+                    this.setRefreshFailed(true);
+                }
                 console.error('Failed to refresh lobbies:', err);
             })
             .finally(() => { this.refreshPromise = null; });

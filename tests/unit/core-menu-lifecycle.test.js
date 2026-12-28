@@ -21,6 +21,12 @@ function container() {
     const hidden = new Set(['hidden']);
     const list = { innerHTML: '', querySelectorAll: () => [] };
     const count = { textContent: '0' };
+    const nodes = {
+        '#lobby-list': list,
+        '#lobby-refresh-error': { hidden: true },
+        '#join-by-id-error': { hidden: true, textContent: '' },
+        '#join-by-id-input': { setAttribute: vi.fn(), removeAttribute: vi.fn() },
+    };
     return {
         classList: {
             add: (name) => hidden.add(name),
@@ -28,7 +34,7 @@ function container() {
             contains: (name) => hidden.has(name),
         },
         remove: vi.fn(),
-        querySelector: (selector) => (selector === '#lobby-list' ? list : count),
+        querySelector: (selector) => nodes[selector] ?? count,
         list,
     };
 }
@@ -58,12 +64,64 @@ function browserHarness() {
     const steam = { getLobbies: vi.fn(() => pending.promise) };
     const browser = new LobbyBrowser(steam, vi.fn(), vi.fn());
     const render = vi.spyOn(browser, 'renderLobbies').mockImplementation(() => {});
-    return { browser, pending, steam, render };
+    return {
+        browser, pending, steam, render,
+    };
 }
 
 describe('lobby browser async ownership', () => {
+    it('clears a refresh warning on recovery without invalidating the ID or erasing its error', async () => {
+        const {
+            browser, pending, steam, render,
+        } = browserHarness();
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const notice = browser.container.querySelector('#lobby-refresh-error');
+        const input = browser.container.querySelector('#join-by-id-input');
+        const join = browser.container.querySelector('#join-by-id-error');
+        pending.resolve([{ id: 'existing' }]);
+        await browser.show();
+        steam.getLobbies.mockRejectedValueOnce(new Error('offline'));
+        await browser.refresh();
+        expect(notice.hidden).toBe(false);
+        expect(browser.lobbies).toEqual([{ id: 'existing' }]);
+        expect(render).toHaveBeenCalledOnce();
+        expect(join.hidden).toBe(true);
+        expect(input.setAttribute).not.toHaveBeenCalled();
+
+        browser.showJoinError('Enter a lobby ID');
+        steam.getLobbies.mockRejectedValueOnce(new Error('still offline'));
+        await browser.refresh();
+        expect(error).toHaveBeenCalledTimes(2);
+        expect(join.textContent).toBe('Enter a lobby ID');
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(notice.hidden).toBe(true);
+        expect(join.hidden).toBe(false);
+        expect(join.textContent).toBe('Enter a lobby ID');
+        browser.hide();
+    });
+
+    it('cannot post a delayed listing failure in a reopened browser', async () => {
+        const { browser, pending, steam } = browserHarness();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const first = browser.show();
+        await Promise.resolve();
+        browser.hide();
+        const next = deferred();
+        steam.getLobbies.mockReturnValueOnce(next.promise);
+        const second = browser.show();
+        pending.resolve(Promise.reject(new Error('retired request')));
+        await first;
+        expect(browser.container.querySelector('#lobby-refresh-error').hidden).toBe(true);
+        expect(browser.container.querySelector('#join-by-id-error').hidden).toBe(true);
+        next.resolve([]);
+        await second;
+        browser.hide();
+    });
+
     it.each(['hide', 'destroy'])('does not revive refresh work after %s during a Steam request', async (operation) => {
-        const { browser, pending, steam, render } = browserHarness();
+        const {
+            browser, pending, steam, render,
+        } = browserHarness();
         const showing = browser.show();
         await Promise.resolve();
         expect(steam.getLobbies).toHaveBeenCalledOnce();
@@ -90,7 +148,9 @@ describe('lobby browser async ownership', () => {
     });
 
     it('serializes a fresh reopen request after retiring an old response', async () => {
-        const { browser, pending, steam, render } = browserHarness();
+        const {
+            browser, pending, steam, render,
+        } = browserHarness();
         const firstShow = browser.show();
         await Promise.resolve();
         browser.hide();
