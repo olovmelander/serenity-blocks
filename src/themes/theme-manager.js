@@ -45,6 +45,25 @@ const SWITCH_QUIET_MS = 50;
 const THEME_LIFECYCLE_TIMEOUT = 10000;
 const HEAVY_THEME_LIFECYCLE_TIMEOUT = 20000;
 
+// Only the latest resume may watch a renderer. Preserve the receiver and
+// remove our own hooks without undoing a later renderer or profiler change.
+const renderChecks = new WeakMap();
+function observeDraw(renderer, method, onDraw) {
+    const original = renderer[method];
+    if (typeof original !== 'function') return () => {};
+    const own = Object.hasOwn(renderer, method);
+    function draw(...args) {
+        onDraw();
+        return original.apply(this, args);
+    }
+    renderer[method] = draw;
+    return () => {
+        if (renderer[method] !== draw) return;
+        if (own) renderer[method] = original;
+        else delete renderer[method];
+    };
+}
+
 /**
  * Race a promise against a timeout. Rejects if the promise doesn't resolve in time.
  * @param {Promise} promise - The promise to race
@@ -2852,12 +2871,8 @@ export class ThemeManager {
     }
 
     /**
-     * Verify a just-resumed theme is actually rendering; if it produced no frames within
-     * a short window (its loop failed to restart), rebuild it cleanly via a fresh
-     * createScene — which ALWAYS starts the loop. Guarantees a resumed (e.g. pre-warmed)
-     * theme is never left frozen, regardless of its loop-start method name. Worst case is
-     * the cold build the pre-warm meant to avoid (covered by the loading overlay), not a
-     * dead theme.
+     * Rebuild a resumed theme if its loop failed to restart. A draw or
+     * an intentional frame skip both show that the loop is running.
      * @param {BaseTheme} themeInstance
      * @param {string} themeName
      * @returns {Promise<void>}
@@ -2874,33 +2889,45 @@ export class ThemeManager {
             else setTimeout(resolve, 16);
         });
 
+        renderChecks.get(renderer)?.();
+        const skipped = themeInstance.skippedThemeFrames;
+        const generation = themeInstance.lifecycleGeneration;
         let rendered = false;
-        const origRender = renderer.render.bind(renderer);
-        const origRenderAsync = typeof renderer.renderAsync === 'function' ? renderer.renderAsync.bind(renderer) : null;
-        renderer.render = (...args) => { rendered = true; return origRender(...args); };
-        if (origRenderAsync) {
-            renderer.renderAsync = (...args) => { rendered = true; return origRenderAsync(...args); };
-        }
+        const onDraw = () => { rendered = true; };
+        const restore = observeDraw(renderer, 'render', onDraw);
+        const restoreAsync = observeDraw(renderer, 'renderAsync', onDraw);
+        const stop = () => {
+            if (renderChecks.get(renderer) !== stop) return;
+            renderChecks.delete(renderer);
+            restore();
+            restoreAsync();
+        };
+        renderChecks.set(renderer, stop);
+        const needsFrame = () => !rendered && skipped === themeInstance.skippedThemeFrames
+            && renderChecks.get(renderer) === stop && this.activeTheme === themeInstance
+            && themeInstance.renderer === renderer && generation === themeInstance.lifecycleGeneration
+            && !themeInstance.isPaused && !this.isDisposed;
 
         try {
             const startedAt = now();
-            // Give the loop up to ~700ms to fire a frame (generous for slow GPUs).
-            while (!rendered && now() - startedAt < 700) {
+            // A late first rAF can run before the theme's callback in the
+            // same batch. Allow at least one full batch before rebuilding.
+            let frames = 0;
+            while (needsFrame() && (frames < 2 || now() - startedAt < 700)) {
                 // eslint-disable-next-line no-await-in-loop
                 await nextFrame();
+                frames += 1;
             }
+            if (!needsFrame() || this.isTransitioning) return;
         } finally {
-            renderer.render = origRender;
-            if (origRenderAsync) renderer.renderAsync = origRenderAsync;
+            stop();
         }
 
-        if (!rendered && this.activeTheme === themeInstance && !this.isTransitioning) {
-            console.warn(`[ThemeManager] Resumed theme "${themeName}" produced no frames — rebuilding to recover.`);
-            try {
-                await this.activateThemeInstance(themeInstance, themeName, this.themeRuntimeContext);
-            } catch (error) {
-                console.error(`[ThemeManager] Recovery rebuild failed for "${themeName}":`, error);
-            }
+        console.warn(`[ThemeManager] Resumed theme "${themeName}" produced no frames — rebuilding to recover.`);
+        try {
+            await this.activateThemeInstance(themeInstance, themeName, this.themeRuntimeContext);
+        } catch (error) {
+            console.error(`[ThemeManager] Recovery rebuild failed for "${themeName}":`, error);
         }
     }
 

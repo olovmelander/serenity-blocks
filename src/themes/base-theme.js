@@ -148,6 +148,7 @@ export class BaseTheme {
         // Caps the theme's render loop to the player's Target Frame Rate.
         // `?noThemeFpsCap=1` (or localStorage serenity.noThemeFpsCap=1) disables it.
         this._framePacer = createFramePacer();
+        this.skippedThemeFrames = 0;
     }
 
     /**
@@ -1411,6 +1412,14 @@ export class BaseTheme {
      * @returns {boolean} True if frame should be rendered
      */
     shouldRenderFrame() {
+        const allowed = this._canRenderThemeFrame();
+        // A resumed loop can be running while the GPU drains pre-warm
+        // draws. Let the recovery check distinguish that from a dead loop.
+        if (!allowed) this.skippedThemeFrames += 1;
+        return allowed;
+    }
+
+    _canRenderThemeFrame() {
         // Check global pause flag. `isThemeCovered` is set while an opaque full-screen surface
         // (the breathing guide) hides the theme: drawing it then is GPU work nobody sees.
         if (window.isRenderingPaused || window.isThemeCovered) {
