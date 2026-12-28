@@ -155,6 +155,7 @@ export class ThemeManager {
         this._fadingThemes = new Set();
         this.lifecycleGeneration = 0;
         this.suspensionGeneration = 0;
+        this._themeEntry = null;
         this.themeIntentGeneration = 0;
         this.activationAttempts = new WeakMap();
         this.cancelledActivationAttempt = Object.freeze({ cancelled: true });
@@ -2487,6 +2488,7 @@ export class ThemeManager {
         // began while themesSuspended was already true (for example resume from
         // the menu). A boolean alone cannot distinguish that race.
         this.suspensionGeneration += 1;
+        this._intentAtSuspension = this.themeIntentGeneration;
         this._standDownSwitchBehind();
         if (this.activeTheme) {
             console.log('[ThemeManager] Suspending active theme:', this.activeThemeName);
@@ -2613,7 +2615,7 @@ export class ThemeManager {
             && this.isParkedThemeInstance(theme) ? 'parked' : null;
     }
 
-    async resumeLatestThemeIntent(staleThemeInstance, staleThemeName) {
+    async resumeLatestThemeIntent(staleThemeInstance, staleThemeName, suspension) {
         // Let the newer switch finish publishing its pending/active ownership
         // before deciding whether the stale load is still cache-only.
         const activeSwitch = this.switchDrainPromise;
@@ -2621,8 +2623,13 @@ export class ThemeManager {
             await activeSwitch;
         }
 
+        // A newly opened mode can be awaiting this same cached import.
+        // It has no pending instance yet when the first caller wakes up.
         const latestOwnsStaleInstance = this.activeTheme === staleThemeInstance
-            || this.pendingThemeInstance === staleThemeInstance;
+            || this.pendingThemeInstance === staleThemeInstance
+            || (this._themeEntry?.suspension === this.suspensionGeneration
+                && this._themeEntry.intent === this.themeIntentGeneration
+                && this._themeEntry.name === staleThemeName);
         if (staleThemeInstance
             && !latestOwnsStaleInstance
             && this.themeInstances.get(staleThemeName) === staleThemeInstance) {
@@ -2631,7 +2638,11 @@ export class ThemeManager {
             });
         }
 
-        if (!this.isDisposed && this.themesSuspended) {
+        // An explicit re-selection after suspension owns this same import.
+        // A different menu pick stays parked until its own entry.
+        const reselected = this.themeIntentGeneration > this._intentAtSuspension
+            && this.pendingThemeInstance === staleThemeInstance && this.pendingThemeName === staleThemeName;
+        if (!this.isDisposed && this.themesSuspended && (suspension === this.suspensionGeneration || reselected)) {
             return this.resumeThemes();
         }
         return undefined;
@@ -2666,12 +2677,20 @@ export class ThemeManager {
     }
 
     async resumeThemes() {
-        const { suspensionGeneration } = this;
-        const intentGeneration = this.themeIntentGeneration;
+        const { suspensionGeneration: suspension, themeIntentGeneration: intent } = this;
+        if (this._themeEntry?.suspension === suspension && this._themeEntry.intent === intent) {
+            return this._themeEntry.promise;
+        }
+        const entry = {
+            suspension, intent, name: this.pendingThemeName || this.activeThemeName, promise: null,
+        };
+        this._themeEntry = entry;
         try {
-            return await this._resumeSuspendedTheme();
-        } catch (error) {
-            return this._recoverFromFailedEntry(error, suspensionGeneration, intentGeneration);
+            entry.promise = this._resumeSuspendedTheme()
+                .catch((error) => this._recoverFromFailedEntry(error, suspension, intent));
+            return await entry.promise;
+        } finally {
+            if (this._themeEntry === entry) this._themeEntry = null;
         }
     }
 
@@ -2688,17 +2707,21 @@ export class ThemeManager {
     async _recoverFromFailedEntry(error, suspensionGeneration, intentGeneration) {
         console.error('[ThemeManager] Failed to resume themes:', error);
         if (this.isOdysseyThemeScopeActive()) throw error;
-        const playerLeft = this.isDisposed || suspensionGeneration !== this.suspensionGeneration;
+        const left = () => this.isDisposed || suspensionGeneration !== this.suspensionGeneration;
+        const superseded = () => intentGeneration !== this.themeIntentGeneration;
+        if (left()) return undefined;
+        if (superseded()) return this.resumeThemes();
         const failedThemeName = this.pendingThemeName || this.activeThemeName;
         this.pendingThemeInstance = null;
         this.pendingThemeName = null;
-        if (playerLeft) return undefined;
-        if (intentGeneration !== this.themeIntentGeneration) return this.resumeThemes();
 
         if (!this.activeTheme && failedThemeName !== 'forest') {
             console.warn('[ThemeManager] Falling back to forest theme after a failed mode entry');
             try {
                 const forestTheme = await this.loadTheme('forest');
+                if (left() || superseded()) {
+                    return this.resumeLatestThemeIntent(forestTheme, 'forest', suspensionGeneration);
+                }
                 if (this.disposedThemeInstances.has(forestTheme)) {
                     throw new Error('Forest fallback loaded a disposed instance');
                 }
@@ -2708,14 +2731,24 @@ export class ThemeManager {
                 if (this.activeTheme === forestTheme) return undefined;
             } catch (fallbackError) {
                 console.error('[ThemeManager] Forest fallback failed at mode entry:', fallbackError);
+                if (left()) return undefined;
+                if (superseded()) return this.resumeThemes();
                 this.pendingThemeInstance = null;
                 this.pendingThemeName = null;
             }
         }
-        if (this.isDisposed || suspensionGeneration !== this.suspensionGeneration) return undefined;
+        if (left()) return undefined;
+        if (superseded()) return this.resumeThemes();
         this.activeThemeName = this.activeTheme ? this.activeThemeName : null;
         this.themesSuspended = false;
         return undefined;
+    }
+
+    async _resumeRestoreTheme(suspension, intent) {
+        await this.switchTheme(this.themeAccess.getRestoreTheme(), true);
+        if (this.isDisposed || suspension !== this.suspensionGeneration
+            || intent === this.themeIntentGeneration) return undefined;
+        return this.resumeThemes();
     }
 
     async _resumeSuspendedTheme() {
@@ -2723,13 +2756,13 @@ export class ThemeManager {
         // target. Wait for that transaction to publish the latest pending owner
         // before deciding what to resume; otherwise the outgoing name can be
         // resurrected for a single frame and immediately torn down again.
+        const resumeSuspensionGeneration = this.suspensionGeneration;
+        const resumeIntentGeneration = this.themeIntentGeneration;
         const activeSwitch = this.switchDrainPromise;
         if (activeSwitch) {
             await activeSwitch;
-            if (this.isDisposed) {
-                return undefined;
-            }
-            return this.resumeThemes();
+            if (this.isDisposed || resumeSuspensionGeneration !== this.suspensionGeneration) return undefined;
+            if (resumeIntentGeneration !== this.themeIntentGeneration) return this.resumeThemes();
         }
 
         if (!this.themesSuspended) {
@@ -2741,11 +2774,8 @@ export class ThemeManager {
         const context = this.themeRuntimeContext;
         if (themeName && !this.themeAccess.canUse(themeName, context)) {
             if (this.isOdysseyThemeScopeActive()) return undefined;
-            await this.switchTheme(this.themeAccess.getRestoreTheme(), true);
-            return this.resumeThemes();
+            return this._resumeRestoreTheme(resumeSuspensionGeneration, resumeIntentGeneration);
         }
-        const resumeSuspensionGeneration = this.suspensionGeneration;
-        const resumeIntentGeneration = this.themeIntentGeneration;
         let themeInstance = this.pendingThemeInstance
             || (themeName ? this.themeInstances.get(themeName) : null);
 
@@ -2764,19 +2794,13 @@ export class ThemeManager {
                 });
                 return undefined;
             }
-            if (resumeIntentGeneration !== this.themeIntentGeneration) {
-                return this.resumeLatestThemeIntent(themeInstance, themeName);
+            if (resumeIntentGeneration !== this.themeIntentGeneration
+                || resumeSuspensionGeneration !== this.suspensionGeneration) {
+                return this.resumeLatestThemeIntent(themeInstance, themeName, resumeSuspensionGeneration);
             }
             if (!this.themeAccess.canUse(themeName, context)) {
                 if (this.isOdysseyThemeScopeActive()) return undefined;
-                await this.switchTheme(this.themeAccess.getRestoreTheme(), true);
-                return this.resumeThemes();
-            }
-            if (resumeSuspensionGeneration !== this.suspensionGeneration) {
-                this.disposeThemeInstance(themeInstance, themeName, {
-                    removeFromCache: true,
-                });
-                return undefined;
+                return this._resumeRestoreTheme(resumeSuspensionGeneration, resumeIntentGeneration);
             }
             this.pendingThemeInstance = themeInstance;
             this.pendingThemeName = themeName;
@@ -2799,7 +2823,7 @@ export class ThemeManager {
             console.log('[ThemeManager] Theme was never started, performing full activation');
             await this.activateThemeInstance(themeInstance, themeName, context);
             if (resumeIntentGeneration !== this.themeIntentGeneration) {
-                return this.resumeLatestThemeIntent(themeInstance, themeName);
+                return this.resumeLatestThemeIntent(themeInstance, themeName, resumeSuspensionGeneration);
             }
             return undefined;
         }
@@ -2829,7 +2853,7 @@ export class ThemeManager {
                 console.log('[ThemeManager] Quick resume failed, performing full restart');
                 await this.activateThemeInstance(themeInstance, themeName, context);
                 if (resumeIntentGeneration !== this.themeIntentGeneration) {
-                    return this.resumeLatestThemeIntent(themeInstance, themeName);
+                    return this.resumeLatestThemeIntent(themeInstance, themeName, resumeSuspensionGeneration);
                 }
             } else {
                 // Successfully resumed
@@ -2864,7 +2888,7 @@ export class ThemeManager {
             console.log('[ThemeManager] Performing full theme activation');
             await this.activateThemeInstance(themeInstance, themeName, context);
             if (resumeIntentGeneration !== this.themeIntentGeneration) {
-                return this.resumeLatestThemeIntent(themeInstance, themeName);
+                return this.resumeLatestThemeIntent(themeInstance, themeName, resumeSuspensionGeneration);
             }
         }
         return undefined;
