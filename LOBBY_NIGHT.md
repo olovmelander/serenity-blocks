@@ -792,3 +792,48 @@ changes outside this audit.
   Scoped lint unchanged. Architecture fitness and npm run typecheck
   passed. Last verified code c2026dd. Next finish the 26 paired starts
   and check entry costs, including the cold module import and first frame.
+
+### 04:26 CET · Owned-world verification, results and graphics recovery
+
+- c2026dd verified. From the game root run CPUS=0,1,2,3 bash
+  "$d/theme-owned-block.sh" owned36 r36 forest:0:0:1 forest:1:0:1 forest:0:8000:1 wolfhour:1:0:1 wolfhour:0:8000:1 crystal-cave:0:7000:1 crystal-cave:1:0:1 neon-district:1:0:1 neon-district:0:7000:1 ocean:0:0:1 ocean:1:0:1 sunset:1:0:1 sunset:0:7000:1
+  followed on the same command line by the reverse order, omitting
+  screenshots on all but the last reverse trial. Repeat on r33 with
+  label owned33. python3 "$d/theme-pair.py" owned33 owned36.
+  Chromium dev, High, WebGPU SwiftShader, 960×540 DPR 1, fresh owned
+  profiles, skipped intro and mock lobby, normal / noThemeWarm with
+  immediate or 7–8 s delayed entry, two orders. Other CPU work varied.
+  All 12 immediate non-Forest starts loaded the wrong module first and
+  5 remained in Forest (Wolfhour once, Sunset and Neon District twice).
+  Now 0 extra loads, 26/26 correct worlds, Create visible, no errors
+  or expired settlement budgets. Inspected Wolfhour and Neon District.
+  All immediate median usable lobby 9,110 → 7,996 ms (−12.2%), maximum
+  14,781 → 12,370 ms. Delayed median 6,481.5 → 6,603 ms (+1.9%).
+  Only 2 of 7 comparable successful nondefault fast pairs improved,
+  mean 7,626 → 7,576 ms. No consistent speedup. Menu visibility
+  behind the cover regressed 2,625 → 3,325 ms for immediate entry.
+  Profile serialization, shader warm-up and inactive work next.
+- bash "$d/coverage-matrix.sh" r36 M36 4. All 17 attacks, 20
+  partitions, 84 migrations and 17 regressions passed. 86 simulated
+  matches including 50 rematches, 410/410 agreed results, 623/623
+  completed resyncs, 237,496 inputs applied, 2,825 attacks, 558
+  deaths. 56,902 drops, 18,411 duplicates, 53,798 reorders, no
+  decoder or send failures or surviving timers. 996/996 deciding
+  presentations agreed. The same 530 underlying actor grid differences
+  remain after confirmation and are hidden by the authoritative boards.
+- P2 d477c5a. The Phaser 4.2.1 framebuffer wrapper deleted objects from
+  a lost context in the restored context. Browser trace localized four
+  invalid deletes per loss. main.js and frame-rate-policy.js now attach
+  the recovery hook once per game and forget only invalid handles on
+  loss. The real Phaser wrapper test failed then passed. 243/243 via
+  Vitest tests/unit/{*phaser*,*board-render*,online-mp*,*frame-rate*,main-*,*texture*,*context-loss*,*context-restor*,*webgl*,*game-mode-manager*,*board-scene*,*odyssey-opponent*,*local-board*}.test.js. Scoped lint clean of new
+  findings after using Node's event emitter in the test. Architecture
+  fitness and typecheck passed. From r36 then r37 run
+  REPEATS=7 FREQ=2 PORT=5197 CACHEID=cyclecode CPUS=4 bash "$d/shared.sh"
+  glNAME "$d/gl-lifecycle.cjs". 28 → 0 INVALID_OPERATION warnings.
+  Extended r37 with REPEATS=101 FREQ=1 passed 202/202 restorations
+  (101 active, 101 parked), one WebGL game, 101 scenes. Listeners
+  back to baseline, no remaining canvas. Four 400×800 board images
+  pixel-identical before/after, first/last, compared with compare.cjs.
+  Last verified code d477c5a. Next shifted-clock rematches and profile
+  the primary renderer during online play. No live Steam or native GPU.
