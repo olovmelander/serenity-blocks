@@ -3,6 +3,35 @@
 Started 15:36 CET in Europe/Stockholm. The earlier overnight deadlines
 are complete and unchanged. This follow-up has no new deadline.
 
+## What changed for players
+
+The game now recognizes an already-correct garbage lift, acknowledges
+blocked moves promptly and sends fewer updates when only the gravity
+timer has advanced. It also avoids deep copies of empty attack queues.
+Graphics, effects, simulation speed and match compatibility remain
+unchanged.
+
+| Priority | Change | Evidence | Commit |
+| --- | --- | --- | --- |
+| P1 | Avoid freezing a player for a repair when late garbage is already correct | No unnecessary requests in either delay case. Altered holes still trigger repair. | af91d46 |
+| P2 | Combine quiet updates after two repeats and send fresh input acknowledgements | Eight-player default traffic fell 34.5% at rest and 22.4% with regular taps. Rapid input kept its cadence. | 7903126 |
+| P2 | Give empty queues independent storage with less work | 3,787 fewer clone calls and 14.8% lower median receive time in the binary replay. | b722676 |
+| QA | Record the new source fingerprint with compatibility 19 | 384 of 384 final views agreed across 96 mixed-version games. | 8c08b5d |
+
+Across 60 simulated games per build the changes together saved 157
+repair requests and 78.4 seconds of active input holds summed across
+players. All 210 final views agreed on each build. Two concerns remain
+before release. The number of active freezes longer than one second
+stayed at 29 and the worst rose from 1.712 to 1.840 seconds. The
+isolated software browser median for a hard drop reaching another
+canvas rose from 106.7 to 116.2 ms. Check both on native hardware.
+
+The comparisons below use different workloads. See **Combined comparison**
+for the before-and-after network results and **Final checks and recovery**
+for the test outcome and remaining work.
+
+## Starting state
+
 - On codex/serenity-overnight-2026-12-27 at
   ac4f8ddac61712cb6c7827ea5c153c5d51a16819. No pre-existing staged,
   unstaged or untracked changes. Already 22 local commits past bc01895.
@@ -438,3 +467,78 @@ python3 "$d/hold-stages.py" control35122,control27,control1217,control84003,cont
 
 In progress, checking rejected input batches against accepted commands
 and the full rerun. No code change since b722676 or test since 8c08b5d.
+
+## Input sequence review
+
+After 86a4352, replayed the same 60 candidate games with an observer
+around host input processing. Matched each rejected command against
+the accepted history by round, player, sequence, action and action
+data. The host accepted 101,708 groups. All 336 groups rejected for
+legacy input progression were repeats. Of the 1,134 repeated commands,
+1,125 were at or below the host's last applied sequence and nine were
+already accepted but ahead of that sequence. No unseen or conflicting
+commands in this set. Retain the validation. These are replay checks
+of the five-seed comparison. They do not classify the separate hour
+of eight-player play or the stale-placement rejections.
+
+The first scratch check for identical files caught newly generated
+match record IDs. Verified that all six IDs per paired three-game run
+were distinct. Required all other result fields to match and compared
+wire, recovery and hold logs byte for byte. All 20 pairs of fixtures
+passed. No changes to the game or its test suite for this check.
+
+```bash
+QA_CPU=4 bash "$d/recheck-groups.sh" groups candidate
+```
+
+## Final checks and recovery
+
+The uncached rerun ended at 16:56 CET. All 1,730 test files passed,
+33,431 tests passed, zero failures, 914.09 seconds. Both full runs
+skipped the same three conditional tests. Two check a Three.js version
+without the compile hooks and one checks a lit composite disabled on
+Minimal. The 199 multiplayer files accounted for 3,170 passing tests
+with no skips. This session added 18 regression cases.
+
+```bash
+npm test -- --maxWorkers=4 --no-cache --reporter=verbose
+npm run typecheck
+npm run check:boundaries
+node scripts/architecture-fitness-check.mjs
+npm run audit:theme-lifecycle
+npm run lint:ci
+npm run build
+npm run check:pages-artifact
+npm run check:ip-strings
+git diff --check ac4f8dd HEAD
+git diff --exit-code 8c08b5d HEAD -- src tests scripts electron public
+```
+
+The production build and source checks above passed. See the 16:07
+entry for inherited warnings and lint debt. Reviewed the cumulative
+diff against ac4f8dd. The last production change was b722676 and the
+last test change was 8c08b5d. Only the journal changed during the
+rerun. Verified the archived traffic comparisons and generated
+histories from a fresh copy of the QA tools.
+
+**Next priorities**
+
+1. P1. Trace reliable resend and queue times for the slowest repairs
+   on link 1217. Reproduce on Steam, including disconnects during
+   simultaneous clears, a host exit and several rematches.
+2. P1. Repeat the browser crossover on a gaming GPU with High effects.
+   Record input, host build, receipt, grid, draw and frame presentation
+   separately. Compare the same themes, seeds, resolution and frame cap.
+   The cloud data cannot establish native GPU frame rates.
+3. P2. Extend the rematch heap run on native drivers, check controller
+   reconnects and classify the remaining eight-player stale placements.
+   Keep the inherited lint and bundle work separate.
+
+**Local branch.** Stay on codex/serenity-overnight-2026-12-27. No
+push or merge in this session. At readback GitHub was at bc01895 and
+main at 07adf67. No failed Git checkpoint or unfinished implementation.
+For the exact report commit see `git log -1 --oneline` or FINAL-GIT.txt
+in the QA kit. Inspect status and both diffs before resuming. In another
+clone, verify the incremental bundle against bc01895 and follow the kit's
+README to fetch it onto an unused local branch. The bundle includes
+the preceding 22 local commits as well as this session.
