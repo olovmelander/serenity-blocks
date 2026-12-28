@@ -81,7 +81,7 @@ export class HostMigration {
     startMonitoring() {
         if (this.gameState.isHost) return;
         this.stopMonitoring();
-        const loading = createMatchLoadGrace(this.gameState);
+        const loading = createMatchLoadGrace(this.gameState, MONITOR_EVERY_MS);
         this.monitorInterval = setInterval(() => {
             const since = loading();
             const now = sessionTimeMs();

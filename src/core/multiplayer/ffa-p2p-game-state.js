@@ -1955,7 +1955,7 @@ export class FFAGameStateP2P {
     /** Restart the session pulse for host presence checks and peer pings (ffa/presence.js). */
     startHeartbeatLoop() {
         this.stopHeartbeatLoop();
-        const loading = createMatchLoadGrace(this);
+        const loading = createMatchLoadGrace(this, SESSION_PULSE_MS);
         this.heartbeatInterval = setInterval(() => {
             if (joinLifecycle.isJoinDownloadActive(this.joinState)) {
                 expireInboundDownload(this._createResyncContext());

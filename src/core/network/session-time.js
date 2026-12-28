@@ -21,17 +21,19 @@ export function pingTimestampMs() {
  *
  * Return the earliest contact eligible for two seconds of catch-up, or
  * null for the ordinary timeout. Between back-to-back stalls, only seats
- * that actually spoke since the previous wakeup get another chance.
+ * that spoke on the previous wakeup get another chance.
  * @param {{ _matchStarting?: boolean, gamePhase?: string, loopRunning?: boolean,
  *     unifiedLoop?: {isRunning?: boolean, lastTime?: number} }} game
+ * @param {number} intervalMs Normal period between liveness checks.
  */
-export function createMatchLoadGrace(game) {
+export function createMatchLoadGrace(game, intervalMs) {
     const graceMs = 2000;
     const loading = () => game.gamePhase === 'waiting' || game._matchStarting === true;
     let wasLoading = loading();
     let last = sessionTimeMs();
     let since = -Infinity;
     let until = -Infinity;
+    let wakeStart = -Infinity;
     let lastRenderStall = -Infinity;
     return () => {
         const now = sessionTimeMs();
@@ -41,7 +43,10 @@ export function createMatchLoadGrace(game) {
         // keep the same per-seat requirement for renewed contact.
         const catchingUp = last < until;
         if ((wasLoading || isLoading || catchingUp) && now - last >= graceMs) {
-            since = catchingUp ? until - graceMs : -Infinity;
+            since = catchingUp ? wakeStart : -Infinity;
+            // A queued packet can run before the first overdue check. Count
+            // the preceding pulse interval too, never the entire stalled gap.
+            wakeStart = now - intervalMs;
             until = now + graceMs;
         }
         // A full pulse without a new frame can precede a blocked first

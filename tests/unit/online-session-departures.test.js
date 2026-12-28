@@ -258,16 +258,39 @@ describe('overdue presence checks before the first playable frame', () => {
         expect(exits).toEqual([]);
     });
 
-    it('elects a successor on the second stall if frames resumed but the host never replied', async () => {
+    it.each([2100, 9251])('elects on a second stall if the host went silent before a %i ms block', async (ms) => {
         const { peers: [peer], wire } = session;
         await stallRenderer();
         wire.blackhole('H0');
-        delay(9251);
+        delay(ms);
         await resumeFrames(1250);
         expect(peer.hostMigration.isElectionInProgress).toBe(false);
         delay(11070);
         await vi.advanceTimersByTimeAsync(500);
         expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
+
+    it.each([11070, 18000])('counts contacts delivered before the first timeout check across %i ms', async (ms) => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer();
+        host.network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp: Date.now() });
+        peer.network.sendUnreliable('H0', MessageTypes.NET_PING, { sentAt: Date.now() });
+        delay(9251);
+        // The backlog can run immediately on waking, just before both monitors.
+        wire.drain();
+        expect(peer.hostMigration.hostSilenceMs(performance.now())).toBe(0);
+        expect(host.network.peerSilenceMs('P1', performance.now())).toBe(0);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        delay(ms);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        wire.drain();
+        await step(vi, wire, 3500);
+        expect(exits).toEqual([]);
+        expect([host.gamePhase, peer.gamePhase]).toEqual(['playing', 'playing']);
     });
 
     it('does not renew the grace for a silent opponent across consecutive GPU stalls', async () => {
