@@ -40,7 +40,7 @@ import { setChatLobbyType } from '../../ui/chat-moderation.js';
 import { ensureOnlinePlayNotice, hasSeenOnlinePlayNotice } from '../../ui/online-play-notice.js';
 import { menuCoversGame } from '../../ui/sheet-input.js';
 import { MultiplayerScoreboardOverlay } from '../../ui/multiplayer-scoreboard-overlay.js';
-import { updateNextQueue } from '../../ui/next-queue-ui.js';
+import { NEXT_QUEUE_SLOTS, updateNextQueue } from '../../ui/next-queue-ui.js';
 import { OnlineVersusHud, VICTORY_BEAT_MS } from '../../ui/online-versus-hud.js';
 import { announceNewHost, handleOnlineSessionExit, KNOWN_EXIT_REASONS } from '../../ui/online-session-exit.js';
 import { settleMatchResult } from './online-departure-win.js';
@@ -180,7 +180,8 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // SPECTATOR has no local board and watches the FULL roster of up to 8 — so the
         // _processRenderFrame opponent loop must be able to feed all 8 boards a fresh piece.
         this._opponentSlots = Array.from({ length: 8 }, createOpponentSlot);
-        this._activeOpponentCount = 0;
+        this._activeOpponents = [];
+        this._localPreview = null;
 
         // SPECTATOR render driver: a watch-only spectator never joins ffaGameState.players
         // and never runs the unified game loop, so it never emits RENDER_FRAME and
@@ -641,7 +642,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
     async _prepareMatchUI(stage) {
         this._clearResultsAutoAdvance();
-        this.lastNextPieceIds = '';
+        this._localPreview = null;
         this.matchResultsModal?.hide();
 
         // Hide waiting room
@@ -1744,14 +1745,19 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._snapshotStamp = null;
         this.snapshotInterpolator?.reset?.();
         this._setOpponentCount(0);
+        this._localPreview = null;
         this.lastPlayerSignature = '';
     }
 
     _setOpponentCount(count) {
-        for (let i = count; i < this._activeOpponentCount; i++) {
+        const previous = this._activeOpponents?.length ?? 0;
+        if (count === previous) return;
+        for (let i = count; i < previous; i++) {
             this._opponentSlots[i] = createOpponentSlot();
         }
-        this._activeOpponentCount = count;
+        // The slots are filled in place, even when two seats trade places.
+        // Only a change in count needs a new view of the active prefix.
+        this._activeOpponents = this._opponentSlots.slice(0, count);
     }
 
     /**
@@ -1784,12 +1790,14 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this.mainBoardScene.gameState = localPlayer.gameState;
             }
 
-            // Update Next Queue (only if changed)
-            const nextPieces = localPlayer.gameState?.nextPieces || [];
-            const nextIds = nextPieces.slice(0, 5).join(','); // PERF: Only check first 5
-            if (nextIds !== this.lastNextPieceIds) {
+            // A fresh stage must clear the old queue even if the new bag
+            // starts empty. After that only changes in visible slots matter.
+            const nextPieces = localPlayer.gameState?.nextPieces ?? [];
+            const shown = this._localPreview;
+            if (!shown || shown.length !== Math.min(nextPieces.length, NEXT_QUEUE_SLOTS)
+                || shown.some((key, index) => key !== nextPieces[index])) {
                 updateNextQueue(nextPieces, 'online-next-queue-container');
-                this.lastNextPieceIds = nextIds;
+                this._localPreview = nextPieces.slice(0, NEXT_QUEUE_SLOTS);
             }
 
             // Update local stats + garbage
@@ -1849,17 +1857,16 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 opponentIdx++;
             }
 
-            // PERF: Pass slice of pre-allocated array with only active opponents
             this._setOpponentCount(opponentIdx);
             if (opponentIdx > 0) {
-                this.opponentWatchManager.updateFromState(this._opponentSlots.slice(0, opponentIdx));
+                this.opponentWatchManager.updateFromState(this._activeOpponents);
             }
         }
 
         // The stage: your board, the field and the rail sized for the window and the
         // roster (online-versus-layout.js); your colour on your station.
         this.hud?.layout(
-            this._activeOpponentCount ?? Math.max(0, playerCount - (localPlayer ? 1 : 0)),
+            this._activeOpponents?.length ?? Math.max(0, playerCount - (localPlayer ? 1 : 0)),
             this.opponentWatchManager,
         );
         if (localPlayer) this.hud?.setColor(localPlayer.color || this._getPlayerColor(localId));
@@ -1882,8 +1889,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 if (!p) continue;
                 // setPlayers paints immediately. Give it the same sample the
                 // frame just sent to updateFromState, including a null piece.
-                const slot = p.steamId !== localId && opponentIdx < this._activeOpponentCount
-                    ? this._opponentSlots[opponentIdx++] : null;
+                const slot = p.steamId !== localId ? this._activeOpponents?.[opponentIdx++] : null;
                 watchPlayers.push({
                     id: p.steamId,
                     name: p.name,
@@ -2648,7 +2654,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         this._cleanupEventListeners(this.cleanupHandlers);
         this.cleanupHandlers = [];
         this.lastSyncTime = 0;
-        this.lastNextPieceIds = '';
+        this._localPreview = null;
         this.matchPreparingUnsub = null;
         this.matchStartedUnsub = null;
         this.matchResultsUnsub = null;

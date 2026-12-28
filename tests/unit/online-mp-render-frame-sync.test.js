@@ -12,6 +12,7 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
+import * as queueUI from '../../src/ui/next-queue-ui.js';
 import { OpponentWatchManager } from '../../src/ui/opponent-watch-manager.js';
 import { UnifiedMultiplayerLoop } from '../../src/core/multiplayer/unified-game-loop.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
@@ -127,7 +128,6 @@ describe('online boards follow the active room and authority', () => {
             matchResultsModal: {},
             _standingsFinal: true,
             _clearDeathState: vi.fn(),
-            lastNextPieceIds: '',
             opponentWatchManager: { updateFromState: vi.fn(), setPlayers: vi.fn(), destroy: vi.fn() },
         });
     }
@@ -394,6 +394,57 @@ describe('online boards follow the active room and authority', () => {
             expect(mode.snapshotInterpolator.playerBuffers.size).toBe(0);
         } finally {
             mode.cleanupHandlers.forEach((cleanup) => cleanup());
+        }
+    });
+
+    it('reuses the active seat list until its length changes and clears it on a reset', () => {
+        const mode = stage();
+        const watch = mode.opponentWatchManager;
+        const frame = (...opponents) => {
+            mode._processRenderFrame({ players: opponents.map((id) => seat(id)) });
+            return watch.updateFromState.mock.calls.at(-1)[0];
+        };
+        const both = frame('B', 'C');
+        expect(frame('B', 'C')).toBe(both);
+        expect(frame('C', 'B').map((p) => p.id)).toEqual(['C', 'B']);
+        const one = frame('B');
+        expect(one.map((p) => p.id)).toEqual(['B']);
+        expect(mode._opponentSlots[1].grid).toBeNull();
+        expect(frame('B')).toBe(one);
+        mode._resetRenderFrames();
+        expect(frame('D')).not.toBe(one);
+        expect(frame('D', 'E').map((p) => p.id)).toEqual(['D', 'E']);
+    });
+
+    it('checks only visible local previews and clears a previous round even when the new bag is empty', () => {
+        const mode = stage();
+        mode.mainBoardScene = { syncFromGameState: vi.fn() };
+        const me = seat('A');
+        const bag = ['T', 'O', 'Z', 'I', 'J'];
+        me.gameState.nextPieces = bag;
+        const paint = () => mode._processRenderFrame({ players: [me] });
+        const draw = vi.spyOn(queueUI, 'updateNextQueue');
+        const slice = vi.spyOn(bag, 'slice');
+        try {
+            paint();
+            slice.mockClear();
+            for (let frame = 0; frame < 60; frame++) paint();
+            bag[3] = 'L';
+            paint();
+            expect(slice).not.toHaveBeenCalled();
+            expect(draw).toHaveBeenCalledOnce();
+            bag[1] = 'S';
+            paint();
+            expect(draw).toHaveBeenCalledTimes(2);
+            mode._resetRenderFrames();
+            me.gameState.nextPieces = [];
+            paint();
+            paint();
+            expect(draw).toHaveBeenCalledTimes(3);
+            expect(draw).toHaveBeenLastCalledWith([], 'online-next-queue-container');
+        } finally {
+            draw.mockRestore();
+            slice.mockRestore();
         }
     });
 
