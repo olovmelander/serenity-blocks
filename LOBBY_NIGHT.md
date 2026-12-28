@@ -1030,3 +1030,51 @@ changes outside this audit.
   first 800×480 Forest → Wolfhour switch while online incurred a
   15169 ms main-thread task versus 373 ms with eager initialization.
   Kept eager context creation to avoid moving stalls into a live lobby.
+
+**05:58, 28 December.** Previous log f2abc09. Last verified code cd9f822.
+No failed checkpoints. The following cases use the local Chromium software
+renderer and mock network, independent of production hardware.
+
+- P2 9bb614f. In renderer.js even a particle-only frame bound both programs
+  and repeatedly looked up both quad attributes. Bind populated passes,
+  cache attributes on their program, share across systems. Two red tests,
+  708 passed across 49 files. CPUS=4 PORT=5197 CACHEID=cyclecode REPEATS=16
+  bash "$d/shared.sh" NAME "$d/layers48.cjs" from r47 then r48. Seed
+  414114 at 720×405. Over 120 frames with six Wolfhour systems, binds
+  240 → 120 and lookups 258 → 3. Add a texture and lookup count 240 → 2.
+  Same 720 and 840 draws. All 17 forced losses recovered with no GL
+  errors, identical pixels (particle hash starts 98fb1ce621cc).
+- P2 0bd45d6. Alpha uploads for fixed-opacity particles and position
+  copies between physics steps were redundant. Use the same dirty
+  tracking as for size, refresh on respawn or restore and cover all
+  four dynamic opacity behaviors. One red test, then 713 passed.
+  Both extend shared-renderer-restore.test.js, scoped lint unchanged.
+  Same command using moving49.cjs and REPEATS=360 in r48 and r49,
+  full physics then interval 2, explicit respawn, wrapped wisp and
+  restored context. 4336 → 2186 buffer uploads (−49.6%), all 2160
+  draws in each. 13/13 distinct frame digests identical across builds.
+- P1 9dd271f. The cached room still advertised Ready and the old host
+  until the delayed refresh, and a second Start reached the game even
+  after the room closed. lobby-waiting-room.js refreshes roles before
+  revealing controls, defers initial avatar work until after greeting,
+  rejects late or wrong-role clicks and avoids identical DOM writes.
+  Two failing lobby-waiting-room-spectator tests then 748 passed.
+  In r49 and r50 use CPUS=4 PORT=5194 CACHEID=watch bash "$d/shared.sh"
+  NAME "$d/room50.cjs". The first synchronous sample after role change
+  now matches the refreshed one. Late Start and Ready calls both 1 → 0.
+  Unchanged refreshes (240) made 720 → 0 mutations. No lint increases.
+- P2 cd9f822. The previous mp-sheet.js focus callback took selection
+  from chat and focused Leave on a reopened surface. Ignore that stale
+  restoration. Focus the eligible primary action after the greeting,
+  before fallback on the next frame, only on the active waiting room.
+  Three new red multiplayer-layer-focus regressions, then 117 passed.
+  Same command with focus51.cjs in r50 and r51. Verified Start after
+  host transfer, Ready on rejoin, chat while typing, dialog above chat
+  and no hidden focus. Inspected both 1280×720 keyboard captures.
+- bash "$d/coverage-matrix.sh" r47 M47 4 passed 17 attacks, 20
+  partitions, 84 migrations, 17 archived regressions and the network
+  matrix. 86 matches, 50 rematches, 382 playing and 28 watching views
+  all agreed. 237496 inputs, 2825 attacks, 558 deaths. 623/623 resyncs,
+  56902 drops, 18411 duplicates, 53798 reordered, 15220 reliable replays.
+  Zero send / decode failures, stranded timers or exhausted retries.
+  Next collect trialG, build at cd9f822 and rerun full regressions.
