@@ -280,3 +280,46 @@ changes outside this audit.
   painting against the frozen control. Three simulated 20-minute, eight-seat
   games running on a90cf3c. Next handle delayed join handshake messages,
   native session ordering and invite start. Recheck all multiplayer cases.
+
+## 01:18 CET · late welcomes, native entry and invite order
+
+- P1 4a5f797. Seven red join cases. In ffa/join-handshake.js discard
+  stale welcomes before mutating lobby or protocol state. An early match
+  announcement cannot consume a join attempt. Keep the retry for the
+  matching nonce. Focused 55/55, then 1,045/1,045 with
+  `vitest run --maxWorkers=2 --no-cache tests/unit/{ffa-join*,*handshake*,*protocol*,*host-migration*,online-session-*,online-peer*,match-compatibility,steam-networking*,online-match*,lobby-type}.test.js`.
+  Scoped lint clean. Replay `node --import="$d/load-env.mjs" "$d/admission/welcome.mjs"`
+  recovered after loss and inverted replies. The ten-second failure
+  left no protocol binding. No illegal state transitions.
+- On the frozen 4a5f797 tree, `bash "$d/verify-wire.sh" r4a5 A4a5 3`
+  passed 17 attack offsets, 20 partitions, 84 v2 host migration and 17
+  archived regression cases. Simulated 14 link/player combinations,
+  42 games including 28 rematches. 1,493 attacks, 367 deaths, 186 views.
+  All 996 displayed deciding boards matched, including 530 whose internal
+  grids had since changed. Remaining risk across 274 measured recoveries
+  is input freeze time of 416 ms median, 912 ms p95, 1,648 ms max.
+  124 of those on the worst Wi-Fi profile. Three games over one second.
+  In the first 3 × 20 simulated minutes of `bash "$d/long.sh" r4a5 duration4a5 4`,
+  outcomes and timing matched the earlier a90cf3c run except generated
+  record IDs. 24 agreeing seat results. All 477 resyncs completed.
+- P1 9ab25a8. Nine red overlapping Steam entries. Real SteamNetworking
+  against simulated IPC with a single native handle wrote settings to a
+  newer lobby and leaked failed entries. OnlineMultiplayerMode and
+  lobby-entry serialize native operations, release partial entries and
+  keep the newest request. Added ten cases in online-lobby-entry.test.js.
+  An early check caught an exit latch reset too late on create failure.
+  Corrected before commit. 585/585 in 29 files with
+  `vitest run --maxWorkers=2 --no-cache tests/unit/{online-lobby*,*lobby*,online-room*,online-match*,online-play*,relay-network*,steam-invite*,steam-networking*,online-session-late*,main-settings-and-results-wiring}.test.js`.
+  Typecheck passed. UI replay `node --import="$d/load-ui.mjs" "$d/entry-ui.mjs"`
+  passed with asynchronous fake operation and matching identities.
+- P1 eea3f8e. Invites could start a handshake before resuming the theme.
+  GameModeManager signals readiness only to the current mode after theme
+  and audio setup. OnlineMultiplayerMode/lobby-entry can cancel obsolete
+  waiting requests. Four red tests then 194/194 across 17 files with
+  `vitest run --maxWorkers=2 --no-cache tests/unit/{game-mode-manager*,online-lobby*,lobby-type,online-match*,online-networking-init,online-play*,online-room*,steam-invite*,*theme-resume*,main-start*,main-*-mode*,game-mode-ui*}.test.js`.
+  `node "$d/theme_start/revisit.mjs"` now shows theme resume before join
+  in both simulated entries. No extra lint issues or visual changes.
+- Last verified code eea3f8e. No failed checkpoints. Next finish the
+  3 × 60 simulated minutes, compare queue pacing in isolation and test
+  opponent preview coalescing for identical visible frames. Live Steam
+  and representative GPU timing remain unavailable.
