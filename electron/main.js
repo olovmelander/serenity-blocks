@@ -29,6 +29,7 @@ import {
 } from './content-security-policy.js';
 import { isPathInside } from './app-path.js';
 import { resolveDebugFlags } from './debug-flags.js';
+import { borderlessBounds, listDisplays } from './display-geometry.js';
 import { buildDebugToolsStatus } from './debug-tools.js';
 import { classifyGpuHealth } from './gpu-health.js';
 import { SHADER_CACHE_CONFIRM_MS, startShaderCache } from './gpu-shader-cache.js';
@@ -187,17 +188,7 @@ function openExternalIfAllowed(targetUrl) {
 // IPC Handlers — Display Management
 // ---------------------------------------------------------------------------
 
-ipcMain.handle('get-displays', () => {
-    return screen.getAllDisplays().map((display) => ({
-        id: display.id,
-        bounds: display.bounds,
-        workArea: display.workArea,
-        scaleFactor: display.scaleFactor,
-        rotation: display.rotation,
-        internal: display.internal,
-        displayFrequency: display.displayFrequency,
-    }));
-});
+ipcMain.handle('get-displays', () => listDisplays(screen));
 
 ipcMain.handle('set-fullscreen', (_event, enable) => {
     if (!mainWindow) return false;
@@ -207,9 +198,8 @@ ipcMain.handle('set-fullscreen', (_event, enable) => {
 
 ipcMain.handle('set-borderless', (_event, resolution) => {
     if (!mainWindow) return false;
-    const { width, height } = resolution || screen.getPrimaryDisplay().workArea;
     mainWindow.setFullScreen(false);
-    mainWindow.setBounds({ x: 0, y: 0, width, height });
+    mainWindow.setBounds(borderlessBounds(screen, resolution));
     mainWindow.setResizable(false);
     mainWindow.setMaximizable(false);
     return true;

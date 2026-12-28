@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'fs/promises';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { classifyGpuHealth } from '../electron/gpu-health.js';
+import { listDisplays } from '../electron/display-geometry.js';
 
 const ROOT = process.cwd();
 const DIST_INDEX = path.join(ROOT, 'dist', 'index.html');
@@ -171,14 +172,7 @@ function sendSteamStatus(source = 'validation') {
 }
 
 function registerStubIpc() {
-    ipcMain.handle('get-displays', () => screen.getAllDisplays().map((display) => ({
-        id: display.id,
-        bounds: display.bounds,
-        workArea: display.workArea,
-        scaleFactor: display.scaleFactor,
-        rotation: display.rotation,
-        internal: display.internal,
-    })));
+    ipcMain.handle('get-displays', () => listDisplays(screen));
     ipcMain.handle('set-fullscreen', (_event, enable) => {
         mainWindow?.setFullScreen(!!enable);
         return true;
