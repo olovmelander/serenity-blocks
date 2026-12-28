@@ -63,16 +63,14 @@ export const PHOTOSENSITIVITY_WARNING_GAMEPAD_POLL_MS = 80;
 /** Events the warning owns while it covers the page. */
 const OWNED_EVENTS = Object.freeze([
     'keydown', 'keyup', 'keypress',
-    'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick',
-    'touchstart', 'touchend',
+    'pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick',
+    'touchstart', 'touchend', 'touchcancel',
 ]);
 /** The events that count as a press (the rest are swallowed only). */
 const PRESS_VIA = Object.freeze({
     keydown: 'key',
     pointerdown: 'pointer',
-    mousedown: 'pointer',
-    touchstart: 'pointer',
-    // A screen reader activates the Continue button with a click alone.
+    // Both a completed tap and a screen reader's activation arrive as clicks.
     click: 'pointer',
 });
 const MODIFIER_KEYS = new Set([
@@ -432,6 +430,9 @@ export function createPhotosensitivityWarning(options = {}) {
         const keyboard = type.startsWith('key');
         if (keyboard && isSystemKey(event)) return;
         event.stopImmediatePropagation?.();
+        // Let the browser distinguish a tap from scrolling the warning. Keep the warning
+        // up through the tap's compatibility mouse events so its click cannot reach the title.
+        if (type.startsWith('touch') || (event.pointerType === 'touch' && type !== 'click')) return;
         event.preventDefault?.();
         if (!isActive()) return;
         const via = PRESS_VIA[type];

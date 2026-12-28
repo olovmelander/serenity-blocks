@@ -209,6 +209,44 @@ describe('the warning on screen', () => {
         expect(warning.snapshot().result).toMatchObject({ reason: 'input', via: 'pointer' });
     });
 
+    it('lets a phone scroll the warning without queuing a press or cancelling passive touch input', () => {
+        const { win, warning } = mount();
+        const touch = { pointerType: 'touch' };
+        const swipe = [
+            event('pointerdown', touch), event('touchstart'), event('pointercancel', touch), event('touchend'),
+        ];
+        for (const input of swipe) {
+            const prevent = vi.spyOn(input, 'preventDefault');
+            win.dispatchEvent(input);
+            expect(input.stopImmediatePropagation).toHaveBeenCalled();
+            expect(prevent).not.toHaveBeenCalled();
+        }
+        expect(warning.snapshot().pendingPress).toBeNull();
+        vi.advanceTimersByTime(MIN);
+        expect(warning.isActive()).toBe(true);
+    });
+
+    it('consumes the entire tap even when reduced motion removes the warning immediately', () => {
+        const { win, warning } = mount({ options: { reduceMotion: true } });
+        vi.advanceTimersByTime(MIN);
+        const title = vi.fn();
+        win.addEventListener('click', title);
+        const touch = { pointerType: 'touch' };
+        const tap = [
+            event('pointerdown', touch), event('touchstart'), event('pointerup', touch), event('touchend'),
+            event('mousedown'), event('mouseup'),
+        ];
+        for (const input of tap) win.dispatchEvent(input);
+        expect(warning.isActive()).toBe(true);
+        const click = event('click', touch);
+        win.dispatchEvent(click);
+        expect(click.defaultPrevented).toBe(true);
+        expect(warning.snapshot().result).toMatchObject({ reason: 'input', via: 'pointer' });
+        expect(title).not.toHaveBeenCalled();
+        win.dispatchEvent(event('click'));
+        expect(title).toHaveBeenCalledTimes(1);
+    });
+
     it('continues by itself after the auto-continue time', () => {
         const { warning } = mount();
         vi.advanceTimersByTime(AUTO - 1);
