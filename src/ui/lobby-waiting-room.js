@@ -576,12 +576,7 @@ export class LobbyWaitingRoom {
         // Update count
         this.setText('player-count', players.length);
 
-        // Batch preload all avatars in parallel for faster rendering
-        const steamIds = players.map((p) => p.steamId).filter(Boolean);
-        steamService.getAvatarsBatch(steamIds, 'medium').catch((err) => {
-            console.warn('[LobbyWaitingRoom] Failed to preload avatars:', err.message);
-        });
-
+        // Each card requests its avatar through the shared Steam queue.
         // Clear and rebuild player cards with real avatars (keep focus on a kick or mute
         // button that survives the rebuild).
         const focusedKey = listEl.contains(document.activeElement)
