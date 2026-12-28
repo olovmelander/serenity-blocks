@@ -377,3 +377,64 @@ python3 "$d/display-stages.py" "$d/qa/game-headless/browser"
 Next isolate lock, host build, delivery and display times with a sweep
 of input offsets. Check the second uncached run in all2, review Git
 and verify the recovery files. Last code b722676, test 8c08b5d.
+
+## 16:51 CET · timing between frames and long freezes
+
+After c6bb7f7, checked a hard drop by either the host or a peer, with
+a third client receiving. A 96-offset pilot disproved my assumption
+that arrival times would be identical. Some packets arrived earlier.
+Added a separate measurement at the host before the send queue.
+The game's queue enforces a minimum interval per peer. Fewer idle
+updates can leave the queue free when the new board is ready.
+
+Seed 517564, clean serialized mock link, 512 ms warm-up after start,
+320 input offsets at 1 ms spacing. Frame intervals 7 ms, 16 ms and
+the repeating eight-step sequence from the virtual hour. Both protocols
+returned identical results across 1,920 pairs each. In every pair the
+lock and first three post-lock builds occurred at the same times.
+No observed delivery or interpolated board was later. The diagnostic
+checks the four cells against the authoritative grid. It polls at 1 ms.
+
+| From input, each protocol | Median before → after | Earlier / equal / later |
+| --- | ---: | ---: |
+| First build | 19 → 19 ms | 0 / 1,920 / 0 |
+| First receipt | 24 → 20.5 ms | 934 / 986 / 0 |
+| First interpolated board | 80 → 63 ms | 1,317 / 603 / 0 |
+| Ignore the first sample | 80 → 67 ms | 1,192 / 728 / 0 |
+| Ignore the first two samples | 91 → 90 ms | 383 / 1,537 / 0 |
+
+Samples were withheld from the interpolator after decode. This checks
+display gaps, with no wire loss or real canvas. The 90 ms interpolator
+returns the next discrete grid once the playback clock reaches the
+preceding sample. A more distant preceding sample can show a completed
+lock earlier. This does not resolve the real browser timing concern.
+
+### Remaining long holds on simulated links
+
+Decomposed all 29 holds exceeding one second of active input time on
+the combined build. Event timestamps span the whole freeze including
+any busy time. The 29 complete intervals totalled 34,992 ms.
+
+| Stage | Total ms | Median ms | Longest stage in |
+| --- | ---: | ---: | ---: |
+| Peer prepares input confirmation | 350 | 0 | 0 |
+| Confirmation sent to host requirement recorded | 13,138 | 464 | 10 |
+| Host waits for capture and first chunk send | 7,871 | 256 | 5 |
+| First chunk send to peer completion | 13,633 | 480 | 14 |
+
+The two transit stages include queueing and processing. The simulated
+Wi-Fi link orders reliable traffic and adds 320 ms per resend. Check
+per-target queue stalls and retries first. Keep the sequence fence
+and snapshot safety checks. Before the changes, 28 of 29 long holds
+completed during play. The remaining one ended at results for the
+host, 80 ms before the peer reported completion. Excluded that interval
+from the baseline stage totals only.
+
+```bash
+QA_CPU=4 PHASES=320 bash "$d/phase-build.sh" build320
+python3 "$d/verify-build-phases.py" build320 320
+python3 "$d/hold-stages.py" control35122,control27,control1217,control84003,control192331 candidate35122,candidate27,candidate1217,candidate84003,candidate192331
+```
+
+In progress, checking rejected input batches against accepted commands
+and the full rerun. No code change since b722676 or test since 8c08b5d.
