@@ -1054,6 +1054,7 @@ export class WebGLRenderer {
         // Remove window resize listener
         if (this.resizeHandler) {
             window.removeEventListener('resize', this.resizeHandler);
+            this.resizeHandler.cancel();
             this.resizeHandler = null;
             console.log('[WebGLRenderer] Resize listener removed');
         }

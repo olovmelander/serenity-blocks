@@ -73,6 +73,19 @@ afterEach(() => {
 });
 
 describe('shared background canvas restoration', () => {
+    it('releases the trailing resize timer when the surface closes during a resize burst', () => {
+        vi.useFakeTimers();
+        try {
+            window.dispatchEvent(new Event('resize'));
+            window.dispatchEvent(new Event('resize'));
+            expect(vi.getTimerCount()).toBe(1);
+            shared.cleanup();
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     function deferredRenderer() {
         const { canvas } = shared;
         shared.cleanup();
