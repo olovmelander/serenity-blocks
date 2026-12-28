@@ -92,3 +92,56 @@ All timings are shared-host observations or explicitly simulated clocks.
   first READY until the next idle update 3 ms after the snapshot arrived.
   A replacement finished 784 ms later. Add regression tests, preserve
   readiness across retries and repeat the failing run unchanged.
+
+## Network recovery and timing · 20:00 CET
+
+- P1 5c97c378. In src/core/multiplayer/ffa/resync-input-barrier.js a
+  duplicate PREPARE now requests a resend while retaining the original
+  readiness and timeout. No acceptance or idle checks removed. Three
+  regressions failed before. The test for retry state now requires both
+  the original timestamp and a pending resend, plus a single identical
+  reply. 583 tests passed. Repeated the failing virtual hour with
+  bash "$d/hour.sh" hourFixed candidate 281229 1217. P2 was held from
+  1,025,256 to 1,026,328 ms, previously to 1,027,112 (−784 ms, −42.2%).
+  Zero errors, no remaining timers and 24/24 agreed. Later input and
+  rematch seeds diverge after that fix, so only compare the common prefix.
+- P1 7f6e072d. Replaying a completed PREPARE in a newly sequenced host
+  packet could freeze the peer again for a nonexistent transfer. A raw
+  packet replay was already filtered. Bounded history now ignores retired
+  requests in the current input epoch. Two regression tests failed before.
+  ESLint and npm run typecheck passed. 585 passed after both fixes with
+  node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*resync*,*join*,online-session-placement*,*migration*,*host-loss*,*succession*,*rematch*,online-session-attack-parity,*p2p-packet*,online-session-round-recovery}.test.js
+- Session stress before and after used real handlers, serialized mock
+  packets, fake time, simulated line goals and lightweight session clocks.
+  h="$d/qa-tools/review-admission"
+  node --expose-gc --import="$h/load-env.mjs" "$h/endurance.mjs" 500
+  Per side, 500 four-seat rooms, repairs, rematches and host promotions,
+  1,000 disconnects, 3,000 matching result views, zero lingering timers.
+  After forced GC, heap at room 500 was 15.32 / 15.34 MB. Test harness
+  corrections kept the seeded generator metadata off Math.random and
+  allowed time for the majority check to finish after two departures.
+- P2 3d970667. The generic clone of an interrupted clear accounted for
+  roughly 11% of joint send/receive profile samples. snapshot-contract.js
+  copies the known nested data explicitly. New isolation test failed on
+  generic cloning before. 388 snapshot, blind, migration and attack tests,
+  typecheck and lint passed. 541 captured seven-board frames, 71 keyframes,
+  134,479 identical bytes. From qa-tools run taskset -c 2 node --expose-gc
+  --single-threaded codec.mjs control candidate receive 15, then reverse
+  the two trees. Warm-up 12 tapes, 12 per sample. Across 30 alternating
+  pairs, median CPU/541 frames 24.286 → 21.305 ms (−12.3%, 24/30 faster).
+  Receive p95 0.111 → 0.070 ms, p99 0.182 → 0.106. Median packet 0.025
+  → 0.027 and median maximum gap 9.76 → 10.59 ms regressed on the shared
+  host. These are isolated codec timings, excluding transport and draws.
+- P2 2a7634dc. Tighter two-row Settings tabs only on short landscape
+  screens. At 568 × 250 the scroll area went from 0 to 68 px. 103 tests
+  passed, touch/settings.cjs 7/15 → 15/15, integrated 66/66 tab taps
+  across 11 viewports after waiting for scroll inertia before closing.
+- Native runner 0f753b78, aaf21b48, fbcf331c. Validate both directions
+  of theme changes. A hidden Electron window returned zero callbacks on
+  X11. The native runner now opens visibly on the primary display.
+  Isolated Vite preview to preserve reports and cleanup on termination.
+  44 tests and small launch, failure and signal fixtures passed. Actual
+  Electron drove a synthetic page in Xvfb. Hardware numbers still pending.
+
+Next check additional endurance seeds, profile and simplify the snapshot
+codec with byte comparisons, and exercise UI and scene lifecycles.
