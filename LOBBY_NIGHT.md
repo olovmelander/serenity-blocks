@@ -1316,3 +1316,42 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
   unbounded wait for a frame after THEME_CHANGED and rerun full-theme
   client pairs and mixed-version multiplayer. A browser probe using two
   tabs did not actually hide a page under Playwright focus emulation.
+
+**07:28, 28 December.** Previous log 0bc0f74. Last verified code bb8322e.
+
+- P1 bb8322e. THEME_CHANGED cancelled the readiness deadline and left
+  entry waiting indefinitely for a frame in a hidden window. Keep one
+  deadline for both steps, unsubscribe on notification or expiry and
+  cancel the pending draw on expiry. Active themes still return at once.
+  No graphics or timeout settings changed. One red regression, 1457
+  passes in 82 files. Also covered the fallback without a frame API,
+  87/87 focused passes. Typecheck passed, scoped lint 7 → 6 errors.
+  Reproduce with CPUS=3 PORT=5197 BUDGET_MS=3000 xvfb-run -a -n 176
+  -s '-screen 0 1280x720x24 -nolisten tcp' bash "$d/shared.sh" NAME
+  "$d/parked-theme.cjs" from each revision. Chromium 156, Xvfb, real
+  foreground and background tabs, game readiness method and event bus
+  with a synthetic notification, default focus emulation off. At 350
+  and 3000 ms budgets all six background runs on bc78807 remained
+  pending at 1200 or 3850 ms and resolved true only on return. Now
+  false in 351–363 or 3002–3004 ms with zero frames. All six foreground
+  controls per build resolved true in 1–3 ms with a frame. First harness
+  used an invalid Playwright context, then three had no hidden tab.
+  Only runs asserting the native visibility changes count.
+- X59. bash "$d/cross-verify.sh" r59 X59 4 on bc78807. All 17 attack,
+  20 partition, 84 migration and 17 archived regressions passed, plus
+  192/192 matching live views over 48 mixed-version simulations against
+  2980240, 32 rematches with both host directions.
+- Production inputs. Repeat timing53 conditions and build with
+  repeat-keys.sh timingkeys59 / reversekeys59, plus matched.py with
+  both prefixes. Four per arm, 162 trusted events per run. Seeded jitter
+  ±59 ms. The same two left presses per run (indices 144 and 148)
+  were associated with a later movement or spawn in both builds.
+  Exclude those false matches from latency. All 640/648 valid matches
+  per build landed on the first frame. Event phase median 7.6 → 8.7 ms,
+  delay median/p95 9.35/15.4 → 8.10/15.4 ms. FPS 59.930 → 59.951,
+  p99 19.05 → 19.55 ms, overlapping ranges. Next distribute hard drops
+  to both sides, require the exact displacement on the same piece
+  before the next key, retain all 162 inputs and the same timing.
+- trialH and M60 running on frozen bb8322e. Three new red cases on a
+  copy. Opponent previews show a later lock than the visible grid and
+  piece during playback. Next fix and verify peer and spectator paths.
