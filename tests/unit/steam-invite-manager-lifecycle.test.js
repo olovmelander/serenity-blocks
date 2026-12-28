@@ -1,4 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { GAME_MODES } from '../../src/core/constants.js';
+import { SteamInviteManager } from '../../src/core/steam/steam-invite-manager.js';
 
 const dependencies = vi.hoisted(() => ({
     getFriends: vi.fn(),
@@ -14,11 +18,8 @@ vi.mock('../../src/ui/components/invite-toast.js', () => ({
 }));
 vi.mock('../../src/events/multiplayer-events.js', () => ({
     onMultiplayerEvent: dependencies.onMultiplayerEvent,
-    MULTIPLAYER_EVENTS: { GAME_OVER: 'game-over' },
+    MULTIPLAYER_EVENTS: { MATCH_RELEASED: 'match-released' },
 }));
-
-import { GAME_MODES } from '../../src/core/constants.js';
-import { SteamInviteManager } from '../../src/core/steam/steam-invite-manager.js';
 
 function deferred() {
     let resolve;

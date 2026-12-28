@@ -188,6 +188,11 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         return GAME_MODES.ONLINE_MULTIPLAYER;
     }
 
+    // Board setup and the countdown own this session before inputs go live.
+    get hasActiveMatch() {
+        return this.isInMatch || !!this._matchStage || this.ffaGameState?._matchStarting === true;
+    }
+
     getDisplayName() {
         return 'Online Multiplayer (FFA)';
     }
@@ -587,12 +592,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
      */
     handleLeaveLobby() {
         cancelLobbyEntry(this);
-        this.matchResultsModal?.hide();
         this._releaseLobby();
         this.showLobbyBrowser();
     }
 
     _releaseLobby() {
+        this._clearResultsAutoAdvance();
+        if (this.matchResultsModal?.isVisible) this.matchResultsModal.hide();
         this.lobbyWaitingRoom?.destroy();
         this.lobbyWaitingRoom = null;
         if (this.currentLobbyId) this.steamNetworking?.leaveLobby();
@@ -818,6 +824,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
                 this._handleReturnToLobby();
             }, AUTO_RETURN_MS);
         }
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_RELEASED, { mode: this });
     }
 
     /** Cancel the results-screen host-idle auto-advance timer (host only sets it). */
@@ -883,6 +890,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         if (this.ffaGameState) returnFfaToLobby(this.ffaGameState);
 
         this.showWaitingRoom();
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_RELEASED, { mode: this });
     }
 
     /**

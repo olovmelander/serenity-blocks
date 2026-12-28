@@ -1,4 +1,3 @@
-/* eslint-disable import/first */
 /**
  * The online mode's instance is cached for the whole app run, so what one session leaves behind
  * meets the next one. Each of these left the next match running with no stage: inputs hooked and
@@ -9,18 +8,19 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-vi.mock('phaser', () => ({ default: { Scale: {}, Game: vi.fn() } }));
-vi.mock('../../src/rendering/phaser/board-scene.js', () => ({ createBoardScene: () => vi.fn() }));
-vi.mock('../../src/rendering/phaser/board-juice.js', () => ({
-    BoardJuice: vi.fn(),
-}));
-
 import Phaser from 'phaser';
 import { eventBus } from '../../src/events/event-bus.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { pulseFfaSession } from '../../src/core/multiplayer/ffa/presence.js';
 import { OnlineMultiplayerMode } from '../../src/core/game-modes/OnlineMultiplayerMode.js';
+import { SteamInviteManager } from '../../src/core/steam/steam-invite-manager.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../src/events/multiplayer-events.js';
+
+vi.mock('phaser', () => ({ default: { Scale: {}, Game: vi.fn() } }));
+vi.mock('../../src/rendering/phaser/board-scene.js', () => ({ createBoardScene: () => vi.fn() }));
+vi.mock('../../src/rendering/phaser/board-juice.js', () => ({
+    BoardJuice: vi.fn(),
+}));
 
 /** The real session lifecycle; only what draws or reaches the DOM's far corners is stubbed. */
 const STUBBED_METHODS = [
@@ -121,6 +121,70 @@ describe('the online match stage across sessions', () => {
                 expect(mode.mainPhaserGame.destroy).not.toHaveBeenCalled();
                 expect(mode.isInMatch).toBe(true);
             }
+        } finally {
+            await mode.onDeactivate();
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['countdown', 'playing', 'return'])('queues an invite during %s until the stage closes', async (phase) => {
+        vi.useFakeTimers();
+        const mode = makeMode();
+        mode.isActive = true;
+        mode.isRunning = true;
+        enterLobby(mode);
+        const invites = new SteamInviteManager({
+            getCurrentMode: () => mode,
+            getCurrentModeId: () => mode.getModeId(),
+            on: () => () => {},
+        });
+        const toast = vi.spyOn(invites.toastManager, 'showInvite').mockImplementation(() => {});
+        mode.handleJoinLobby = vi.fn();
+        mode._showVictory = vi.fn();
+        mode._showFinalStandings = vi.fn();
+        mode.hud.victoryBeatMs = () => 2400;
+        mode.matchResultsModal = { hide: vi.fn(), show: vi.fn(), destroy: vi.fn() };
+        try {
+            await mode._setupMatchUI();
+            if (phase !== 'countdown') mode._activateMatch();
+            await invites._handleInvite({ lobbyId: 'invited' });
+            const invitation = toast.mock.calls[0][0];
+            expect(invitation.acceptText).toBe('Queue');
+            invitation.onAccept();
+            expect(mode.handleJoinLobby).not.toHaveBeenCalled();
+            if (phase === 'countdown') mode._activateMatch();
+            const result = { finalStats: [], isGameOver: true };
+            mode._recordAndShowResults(result);
+            emitMultiplayerEvent(MULTIPLAYER_EVENTS.GAME_OVER, result);
+            await vi.advanceTimersByTimeAsync(2300);
+            expect(mode.handleJoinLobby).not.toHaveBeenCalled();
+            if (phase === 'return') mode._returnToLobbyLocal();
+            else await vi.advanceTimersByTimeAsync(100);
+            expect(mode.handleJoinLobby).toHaveBeenCalledExactlyOnceWith('invited');
+            expect(mode._matchStage).toBeNull();
+            expect(invites.pendingInvites).toEqual([]);
+        } finally {
+            invites.destroy();
+            await mode.onDeactivate();
+            vi.useRealTimers();
+        }
+    });
+
+    it('leaving the results for another room cannot auto-return the next host session', async () => {
+        vi.useFakeTimers();
+        const mode = makeMode();
+        enterLobby(mode);
+        mode.steamNetworking = { isHost: true, broadcastToAll: vi.fn(), stopP2PPolling: vi.fn() };
+        mode.matchResultsModal = { hide: vi.fn(), show: vi.fn(), destroy: vi.fn() };
+        try {
+            mode._presentMatchResults({ finalStats: [], isGameOver: true });
+            mode.matchResultsModal.isVisible = true;
+            expect(mode._resultsAutoAdvanceTimer).toBeTruthy();
+            mode._releaseLobby();
+            enterLobby(mode);
+            await vi.advanceTimersByTimeAsync(46000);
+            expect(mode.steamNetworking.broadcastToAll).not.toHaveBeenCalled();
+            expect(mode.matchResultsModal.hide).toHaveBeenCalledOnce();
         } finally {
             await mode.onDeactivate();
             vi.useRealTimers();

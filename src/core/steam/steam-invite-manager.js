@@ -18,7 +18,6 @@ export class SteamInviteManager {
         this.pendingInvites = [];
         this.pendingInviteIds = new Set();
         this.joiningLobby = null;
-        this.pendingMatchUnsub = null;
         this.unsubscribers = [];
         this._gameEndedHandler = null;
         this._returnToMenuHandler = null;
@@ -41,6 +40,11 @@ export class SteamInviteManager {
         this.unsubscribers.push(
             this.gameModeManager.on('modeStopped', () => {
                 this._tryJoinPending('modeStopped');
+            }),
+            // GAME_OVER precedes the victory beat. A queued invite can only
+            // take over after this mode has retired the old match stage.
+            onMultiplayerEvent(MULTIPLAYER_EVENTS.MATCH_RELEASED, ({ mode }) => {
+                if (mode === this.gameModeManager.getCurrentMode()) this._tryJoinPending('matchEnd');
             }),
         );
 
@@ -101,27 +105,6 @@ export class SteamInviteManager {
 
         this.pendingInvites.push(invite);
         this.pendingInviteIds.add(invite.lobbyId);
-
-        const mode = this.gameModeManager.getCurrentMode();
-        const modeId = mode?.getModeId?.();
-
-        if (this.pendingMatchUnsub) {
-            this.pendingMatchUnsub();
-            this.pendingMatchUnsub = null;
-        }
-
-        if (modeId === GAME_MODES.ONLINE_MULTIPLAYER && mode?.isInMatch) {
-            this.pendingMatchUnsub = onMultiplayerEvent(
-                MULTIPLAYER_EVENTS.GAME_OVER,
-                () => {
-                    if (this.pendingMatchUnsub) {
-                        this.pendingMatchUnsub();
-                        this.pendingMatchUnsub = null;
-                    }
-                    this._tryJoinPending('matchEnd');
-                },
-            );
-        }
     }
 
     _removePendingInvite(lobbyId) {
@@ -145,7 +128,7 @@ export class SteamInviteManager {
 
         const modeId = mode.getModeId?.();
         if (modeId === GAME_MODES.ONLINE_MULTIPLAYER) {
-            return !!mode.isInMatch;
+            return mode.hasActiveMatch ?? !!mode.isInMatch;
         }
 
         return !!mode.isRunning;
@@ -205,10 +188,6 @@ export class SteamInviteManager {
         this.destroyed = true;
         this.unsubscribers.forEach((unsub) => unsub());
         this.unsubscribers = [];
-        if (this.pendingMatchUnsub) {
-            this.pendingMatchUnsub();
-            this.pendingMatchUnsub = null;
-        }
         if (this._gameEndedHandler) {
             window.removeEventListener('gameEnded', this._gameEndedHandler);
             this._gameEndedHandler = null;
