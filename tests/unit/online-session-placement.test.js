@@ -31,6 +31,42 @@ afterEach(() => {
 
 const advance = (ms) => advanceFrames(vi, session.wire, ms);
 
+it('publishes the new board to a peer and watcher before a stalled host draws again', async () => {
+    session = await buildSession(vi, { peerIds: ['P1', 'P2'], watcherIds: ['W'] });
+    const { host, peers: [owner, other, watcher], wire } = session;
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 517564);
+    // Hold only the host's next animation frame. Keep the actual timers,
+    // input handling, settlement and serialized transport on all four seats.
+    const loop = host.unifiedLoop;
+    const render = vi.spyOn(loop, 'onRender');
+    vi.spyOn(loop, 'loop').mockImplementationOnce(() => {});
+    host.broadcastGameState();
+    wire.drain();
+    const seq = host.snapshotSeq;
+    const cells = (game) => game.players.get('P1').gameState.boardGrid.map(
+        (row) => row.map(Boolean),
+    );
+    expect(cells(other).flat().filter(Boolean)).toHaveLength(0);
+    dropAtColumn(owner, 2);
+    await advance(112);
+    const placed = cells(owner);
+    expect(placed.flat().filter(Boolean)).toHaveLength(4);
+    expect(cells(host)).toEqual(placed);
+    expect(host.snapshotSeq).toBeGreaterThan(seq);
+    expect(cells(other)).toEqual(placed);
+    expect(cells(watcher)).toEqual(placed);
+    expect(render).not.toHaveBeenCalled();
+
+    await advance(888);
+    expect(host.snapshotSeq - seq).toBeLessThanOrEqual(host.STATE_SYNC_RATE + 1);
+    expect(render).not.toHaveBeenCalled();
+    loop.loop(performance.now());
+    await advance(32);
+    expect(render).toHaveBeenCalled();
+    expect(cells(other)).toEqual(placed);
+    expect(cells(watcher)).toEqual(placed);
+});
+
 function prepareGap(peer, columns) {
     return columns.reduce((previous, x) => previous.then(() => {
         dropAtColumn(peer, x);
