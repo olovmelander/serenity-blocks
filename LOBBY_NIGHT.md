@@ -753,3 +753,42 @@ changes outside this audit.
   Fresh profiles correctly selected Forest for unowned themes. Exclude
   those failed assertions from non-Forest results and seed disposable
   owned-theme profiles for the next sweep. Then investigate opponent HUD.
+
+### 04:12 CET · Opponent status and the first click
+
+- P2 f8d1799. The host, peer and spectator drew held seats without
+  the reliable roster's disconnect bit. Board samples omitted presence
+  or outlived reconnects. OnlineMultiplayerMode.js now reads the seat
+  on each path and overwrites reused slots. In keystone-multiplayer.css
+  a single Offline card takes precedence over Out / Next round while
+  the seat is held. Four new failures then 700/700 passing with
+  Vitest --maxWorkers=1 --no-cache tests/unit/{online-mp-*,online-session-*,opponent-watch*,*spectator*,online-match*,online-game-type*,out-card*,*keystone*}.test.js.
+  From r33 then r34, PORT=5193 CPUS=4 CACHEID=card bash "$d/shared.sh"
+  cardsNAME "$d/offline-cards.cjs". Real Chromium DOM with four tiles
+  reproduced two overlapping titles twice, then showed one per tile.
+  Verified screenshots of disconnect and return. Transport unchanged.
+- P2 d048907. Auto-watch treated a partial stats packet as a complete
+  living roster. It could miss a later respawn, keeping an eliminated
+  board in view. opponent-watch-manager.js checks the merged seat flags,
+  removing a Map, sort and strings per update. Two new red tests then
+  250/250 passed, including mutation and manual selection, via
+  Vitest tests/unit/{opponent-*,*spectator*,online-mp*,online-game-type*,online-match*,online-death*,online-spectate*,*roster*,*respawn*}.test.js. Same scoped lint debt in both fixes.
+  CPUS=4 RUNS=240 BLOCK=4096 bash "$d/watch-block.sh"
+  {r34,r35,r35,r34,r35,r34,r34,r35}:{7,1} > "$d/watch35.log"
+  then python3 "$d/watch-results.py" "$d/watch35.log". Node 24, 32,768
+  warm-up, 983,040 updateFromState calls per process, no DOM drawing.
+  Four trials per build, Chromium on other cores. Seven opponents mean
+  CPU 2.099 → 1.039 µs/call (−50.5%), batch wall median/p95/p99
+  1.824/5.502/7.916 → 0.933/2.029/5.541 µs per call, GC events
+  1,832 → 392. One opponent 0.362 → 0.135 µs CPU (−62.7%), 588 →
+  122 collections. Small absolute cost, isolated from frame rendering.
+- P1 c2026dd. Fast online entry with a skipped intro could start loading
+  default Forest before the deferred task selected the owned theme.
+  Sometimes Forest remained visible and other times both worlds loaded.
+  main.js now resolves the first choice under the cover, joins a pending
+  switch and respects newer choices, parked worlds and Windows safe mode.
+  Timers, shader paths and visual settings unchanged. Five new failures
+  then 550/550 passed with Vitest tests/unit/{main-*,game-mode-manager*,*startup*,*theme-manager*,*theme-resume*,*theme-switch*,*prewarm*,*theme-warm*,*lobby*,*menu*,*intro-overlay*,*loading-surface*,*level-journey*,*hub-entry*,*steam-invite*}.test.js.
+  Scoped lint unchanged. Architecture fitness and npm run typecheck
+  passed. Last verified code c2026dd. Next finish the 26 paired starts
+  and check entry costs, including the cold module import and first frame.
