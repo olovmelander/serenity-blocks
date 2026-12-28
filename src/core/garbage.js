@@ -9,6 +9,8 @@ import { removeClearedLines, findConnectedComponents } from './cascade-helpers.j
 import { isSolidRowId, solidRowId } from './solid-rows.js';
 import { BLIND_PIECE_TICKS, fullBlindTicks } from './blind.js';
 
+export { GarbageQueue } from './garbage-queue.js';
+
 /**
  * What an attack's rows become on the target (versus attack styles):
  * - LINES: garbage rows.
@@ -155,10 +157,6 @@ function determineAttackType(rules = {}) {
     return forced === ATTACK_TYPES.BLIND || forced === ATTACK_TYPES.FULL_BLIND
         ? forced
         : ATTACK_TYPES.LINES;
-}
-
-function cloneEntry(entry) {
-    return JSON.parse(JSON.stringify(entry));
 }
 
 export class GarbageAttack {
@@ -969,102 +967,4 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
         settleWaves,
         overflowCells,
     };
-}
-
-export class GarbageQueue {
-    /**
-     * @param {{ maxLines?: number }} [options] maxLines: most rows that may wait at once; rows
-     *   sent past it are dropped (versus play: VERSUS_MAX_PENDING_LINES).
-     */
-    constructor({ maxLines = Infinity } = {}) {
-        this.entries = [];
-        this.maxLines = maxLines > 0 ? maxLines : Infinity;
-    }
-
-    enqueue(entries) {
-        if (!entries) return;
-        if (Array.isArray(entries)) {
-            entries.forEach((entry) => this._push(entry));
-            return;
-        }
-        this._push(entries);
-    }
-
-    _push(entry) {
-        const capped = entry?.type === 'line' || entry?.type === 'blind';
-        if (capped && this.getCappedCount() >= this.maxLines) {
-            if (entry.type !== 'line') return;
-            // The burst this row belonged to now ends at the last of its rows that got in.
-            const last = this.entries[this.entries.length - 1];
-            if (last?.type === 'line' && last.attackId === entry.attackId && !last.isLastInBurst) {
-                last.isLastInBurst = true;
-                last.connectBelow = false;
-            }
-            return;
-        }
-        this.entries.push(cloneEntry(entry));
-    }
-
-    enqueueAttack(attack, context = {}) {
-        if (!attack) return;
-        const entries = attack.expandEntries(context);
-        this.enqueue(entries);
-    }
-
-    getTotalLines() {
-        return this.entries.reduce((sum, entry) => (entry.type === 'line' ? sum + 1 : sum), 0);
-    }
-
-    /** Pending blind pieces ('blind' entries). */
-    getBlindPieceCount() {
-        return this.entries.reduce((sum, entry) => (entry.type === 'blind' ? sum + 1 : sum), 0);
-    }
-
-    /** Entries that count toward maxLines: rows and blind pieces (full blinds do not). */
-    getCappedCount() {
-        return this.entries.reduce(
-            (sum, entry) => (entry.type === 'line' || entry.type === 'blind' ? sum + 1 : sum),
-            0,
-        );
-    }
-
-    isEmpty() {
-        return this.entries.length === 0;
-    }
-
-    /**
-     * Take the first burst of rows waiting. Blind entries ahead of it never hold it back: they
-     * wait for placed pieces (blind.js takeSpawnBlinds), the rows go in at the next spawn.
-     */
-    dequeueLineBurst() {
-        const start = this.entries.findIndex((entry) => entry.type === 'line');
-        if (start < 0) {
-            return [];
-        }
-
-        let end = start;
-        while (end < this.entries.length && this.entries[end].type === 'line') {
-            end++;
-            if (this.entries[end - 1].isLastInBurst) {
-                break;
-            }
-        }
-        return this.entries.splice(start, end - start);
-    }
-
-    clear() {
-        this.entries = [];
-    }
-
-    serialize() {
-        return this.entries.map((entry) => cloneEntry(entry));
-    }
-
-    static fromSerialized(payload, options) {
-        const queue = new GarbageQueue(options);
-        if (Array.isArray(payload)) {
-            payload.forEach((entry) => queue.enqueue(entry));
-        }
-        return queue;
-    }
 }
