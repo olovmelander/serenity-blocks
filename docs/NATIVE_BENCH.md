@@ -52,6 +52,10 @@ backend. `webgpu` requires WebGPU and `webgl2` requests the game's WebGL fallbac
 
 ## Read the results
 
+An unexpected GPU process exit invalidates the trial even when Electron recovers and
+the game keeps drawing. Keep the report with the exit reason, code and phase. Check
+driver and system logs before repeating the run.
+
 The command prints the new path under `artifacts/native-bench/`. Read `report.md` for a quick
 table and `report.json` for conditions, revision and dirty flag, CPU, OS, user agent, observed GPU,
 backend, phase details and errors. Each trial also has a raw JSON file if its worker reached the

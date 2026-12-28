@@ -62,6 +62,15 @@ const t0Wall = Date.now();
 let phaseNow = 'boot';
 const log = (...a) => console.log(`[bench-worker ${spec.themeId}]`, ...a);
 
+// Chromium can replace the GPU process without losing the page. That invalidates the
+// timings even if every subsequent probe succeeds. Listen before Electron is ready.
+let gpuFailure;
+app.on('child-process-gone', (_event, details) => {
+    if (details.type === 'GPU' && details.reason !== 'clean-exit') {
+        gpuFailure ??= `gpu-process-gone:${details.reason}:${details.exitCode} during ${phaseNow}`;
+    }
+});
+
 /** nvidia-smi at 200 ms while a window records; null when the tool is missing. */
 function startGpuSampler() {
     if (spec.gpuSampler === false) return { stop: async () => null };
@@ -114,6 +123,7 @@ async function main() {
         cores: os.cpus().length,
     };
     const writeCell = () => {
+        if (gpuFailure) cell.error ||= gpuFailure;
         fs.mkdirSync(path.dirname(spec.outPath), { recursive: true });
         fs.writeFileSync(spec.outPath, JSON.stringify(cell));
     };
