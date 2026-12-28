@@ -584,6 +584,8 @@ export function beginAsyncRenderPipelines(theme, {
     /** Composites created async behind a cover, until each lands (see uncoverComposite). */
     const heldComposites = [];
     const engagedListeners = [];
+    // Both an outgoing cover and a new entry can be waiting on this session.
+    const settlingFrames = new Set();
     let lastFrameStamp = null;
     const bump = (d) => {
         const n = Math.max(0, (inFlightByTheme.get(theme) ?? 0) + d);
@@ -800,16 +802,23 @@ export function beginAsyncRenderPipelines(theme, {
                 const budget = Math.max(0, maxMs - (performance.now() - t0));
                 const hasRaf = typeof requestAnimationFrame === 'function';
                 // eslint-disable-next-line no-await-in-loop
-                const stamp = await new Promise((r) => {
+                const stamp = await new Promise((resolve) => {
                     // rAF stops in a hidden/minimised window: the timer keeps the bound real.
-                    const timer = setTimeout(() => r(undefined), hasRaf ? Math.ceil(budget) : 16);
-                    if (hasRaf) {
-                        requestAnimationFrame((ts) => {
-                            clearTimeout(timer);
-                            r(ts);
-                        });
-                    }
+                    let timer;
+                    let frameId;
+                    const finish = (timestamp) => {
+                        if (!settlingFrames.delete(finish)) return;
+                        clearTimeout(timer);
+                        if (timestamp === undefined && frameId != null && typeof cancelAnimationFrame === 'function') {
+                            cancelAnimationFrame(frameId);
+                        }
+                        resolve(timestamp);
+                    };
+                    settlingFrames.add(finish);
+                    timer = setTimeout(() => finish(undefined), hasRaf ? Math.ceil(budget) : 16);
+                    if (hasRaf) frameId = requestAnimationFrame(finish);
                 });
+                if (!session.active) return true;
                 // The timer only bounds the wait: it is not a presented frame (with rAF around).
                 if (!hasRaf || stamp !== undefined) session.noteFrame(stamp);
                 if (session.isQuiet(quietFrames)) return true;
@@ -819,6 +828,7 @@ export function beginAsyncRenderPipelines(theme, {
         end() {
             if (session.active) {
                 session.active = false;
+                settlingFrames.forEach((finish) => finish(undefined));
                 heldComposites.length = 0;
                 resolveEnded();
                 sessions.delete(session);

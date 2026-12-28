@@ -1161,6 +1161,44 @@ describe('async-render-pipelines', () => {
                 return state;
             }
 
+            it('releases all parked waiters on retirement without disturbing another theme', async () => {
+                const cancel = vi.fn();
+                vi.stubGlobal('cancelAnimationFrame', cancel);
+                const old = beginAsyncRenderPipelines(makeTheme('forest'));
+                const next = beginAsyncRenderPipelines(makeTheme('next'));
+                const first = track(old.settle({ maxMs: 9000 }));
+                const second = track(old.settle({ maxMs: 5000 }));
+                const other = track(next.settle({ maxMs: 2000, quietFrames: 1 }));
+                old.end();
+                old.end();
+                await vi.advanceTimersByTimeAsync(0);
+
+                expect(first).toEqual({ settled: true, value: true });
+                expect(second).toEqual(first);
+                expect(other.settled).toBe(false);
+                expect(vi.getTimerCount()).toBe(1);
+                expect(cancel.mock.calls).toEqual([[1], [2]]);
+                parkedFrames.forEach((cb) => cb(100));
+                await vi.advanceTimersByTimeAsync(0);
+                expect(old.frame).toBe(0);
+                expect(next.frame).toBe(1);
+                expect(other.value).toBe(true);
+                expect(vi.getTimerCount()).toBe(0);
+            });
+
+            it('cancels a parked browser callback at the deadline, including frame handle zero', async () => {
+                const cancel = vi.fn();
+                vi.stubGlobal('cancelAnimationFrame', cancel);
+                requestAnimationFrame.mockReturnValueOnce(0);
+                const session = beginAsyncRenderPipelines(makeTheme('forest'));
+                const state = track(session.settle({ maxMs: 100 }));
+                await vi.advanceTimersByTimeAsync(100);
+                expect(state).toEqual({ settled: true, value: false });
+                expect(cancel).toHaveBeenCalledExactlyOnceWith(0);
+                session.end();
+                expect(cancel).toHaveBeenCalledOnce();
+            });
+
             it('resolves at maxMs rather than waiting forever for a frame', async () => {
                 const session = beginAsyncRenderPipelines(makeTheme('forest'));
                 const state = track(session.settle({ maxMs: 400, quietFrames: 6 }));
