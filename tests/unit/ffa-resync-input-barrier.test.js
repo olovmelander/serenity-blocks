@@ -315,6 +315,24 @@ describe('FFA exact-resync input barrier', () => {
         expect(game.resyncInputFrozen).toBe(true);
     });
 
+    it('does not let earlier PREPARE messages supersede the current request', () => {
+        const { game } = makePeer();
+        const flush = vi.fn();
+        const old = preparePayload();
+        const newer = preparePayload({ requestId: 'REQ_2' });
+        const latest = preparePayload({ requestId: 'REQ_3' });
+        beginPeerResyncBarrier(game, old, { flush });
+        beginPeerResyncBarrier(game, newer, { flush });
+        const barrier = beginPeerResyncBarrier(game, latest, { flush });
+        expect(beginPeerResyncBarrier(game, old, { flush })).toBeNull();
+        expect(beginPeerResyncBarrier(game, newer, { flush })).toBeNull();
+        expect(game.peerResyncInputBarrier).toBe(barrier);
+        expect(flush).toHaveBeenCalledTimes(3);
+        cancelResyncInputBarriers(game, 'host_changed');
+        expect(beginPeerResyncBarrier(game, old, { flush })).toMatchObject(old);
+        expect(flush).toHaveBeenCalledTimes(4);
+    });
+
     it('drains READY only at a freshly computed playing-idle syncpoint', () => {
         const { game } = makePeer();
         beginPeerResyncBarrier(game, preparePayload(), { flush: vi.fn() });
