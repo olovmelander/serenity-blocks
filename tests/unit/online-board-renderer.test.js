@@ -103,6 +103,15 @@ describe('online board renderer lifetime', () => {
         return mode.mainBoardScene;
     }
 
+    it('prepares shared graphics before admission even when an invite bypasses the menu', async () => {
+        const prepareForThemes = vi.fn();
+        mode.deps.themeManager = { webglRenderer: { prepareForThemes } };
+        await mode.onActivate();
+        expect(prepareForThemes).toHaveBeenCalledBefore(Phaser.Game);
+        expect(prepareForThemes).toHaveBeenCalledBefore(mode.showLobbyBrowser);
+        await mode.onDeactivate();
+    });
+
     it('boots ahead of the lobby, parks between rounds and starts each player with a clean scene', async () => {
         await mode.onActivate();
         expect(Phaser.Game).toHaveBeenCalledOnce();

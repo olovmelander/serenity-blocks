@@ -669,8 +669,9 @@ class SerenityBlocks {
             return;
         }
 
-        this.postMenuRendererStarted = true;
         updateStartupShellStatus('Preparing visual renderer');
+        this.webglRenderer?.prepareForThemes?.();
+        this.postMenuRendererStarted = true;
         this.startBackgroundScene();
     }
 
@@ -2409,6 +2410,7 @@ class SerenityBlocks {
         if (tm.switchDrainPromise) return tm.switchDrainPromise;
         // A later menu selection owns the world even while its scene is parked or rebuilding.
         if (tm.themeIntentGeneration || tm.activeTheme || tm.pendingThemeInstance || tm.pendingThemeName) return null;
+        this.webglRenderer?.prepareForThemes?.();
         const settings = this.settingsManager.get();
         let initialTheme = 'forest'; // default
         const startedAt = typeof performance !== 'undefined' && performance.now

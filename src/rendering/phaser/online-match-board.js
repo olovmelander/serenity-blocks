@@ -84,6 +84,8 @@ export function releaseOnlineRenderer(mode) {
 
 export async function prepareOnlineRenderer(mode) {
     if (!mode.deps?.phaserGame || renderers.has(mode)) return;
+    // A direct invite can bypass the menu's normal preparation.
+    mode.deps.themeManager?.webglRenderer?.prepareForThemes?.();
     const container = document.getElementById('online-main-board');
     if (!container) return;
     try {

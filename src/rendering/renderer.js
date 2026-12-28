@@ -93,12 +93,12 @@ export class WebGLRenderer {
         this._particleUpdateCounter = 0;
         this.lastFrameDrawCalls = 0;
 
-        // Most themes draw on independent canvases. The application can
-        // park this surface until the first layer or particle system.
-        if (!deferContext) this._ensureContext();
+        if (!deferContext) this.prepareForThemes();
     }
 
-    _ensureContext() {
+    // The menu can boot without this surface. Prepare before a world
+    // starts submitting frames so later switches reuse a ready context.
+    prepareForThemes() {
         if (this._disposed) return false;
         if (this.gl) return true;
         this.gl = this.canvas.getContext('webgl', {
@@ -353,7 +353,7 @@ export class WebGLRenderer {
     }
 
     addLayer(sourceCanvas, zIndex) {
-        if (!this._ensureContext()) return;
+        if (!this.prepareForThemes()) return;
         const quad = new TexturedQuad(this.gl, sourceCanvas, zIndex);
         this.texturedQuads.push(quad);
         this.texturedQuads.sort((a, b) => a.zIndex - b.zIndex);
@@ -639,7 +639,7 @@ export class WebGLRenderer {
      * @returns {ParticleSystem|null}
      */
     addCustomParticles(numParticles, themeConfig) {
-        if (!this._ensureContext()) return null;
+        if (!this.prepareForThemes()) return null;
         const system = new ParticleSystem(this.gl, numParticles, themeConfig);
         this.particleSystems.push(system);
         this.start();
@@ -670,7 +670,7 @@ export class WebGLRenderer {
         this.clearThemeResources();
 
         if (themeName === 'wolfhour') {
-            if (!this._ensureContext()) return;
+            if (!this.prepareForThemes()) return;
             // Background cosmic dust - very slow and subtle
             const cosmicDustBackConfig = {
                 behavior: 'ambient',

@@ -108,6 +108,17 @@ describe('shared background canvas restoration', () => {
         expect(requestAnimationFrame).not.toHaveBeenCalled();
     });
 
+    it('can prepare ahead of play so a later theme switch never creates its first context', () => {
+        const getContext = deferredRenderer();
+        shared.prepareForThemes();
+        expect(getContext).toHaveBeenCalledOnce();
+        shared.prepareForThemes();
+        shared.loadTheme('forest');
+        shared.loadTheme('wolfhour');
+        expect(getContext).toHaveBeenCalledOnce();
+        expect(shared.particleSystems).toHaveLength(6);
+    });
+
     it('allocates once for Wolfhour at the requested size and restores its six layers', () => {
         const getContext = deferredRenderer();
         shared.enableExternalRenderLoop(true);

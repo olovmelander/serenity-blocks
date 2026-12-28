@@ -135,6 +135,20 @@ describe('mode card startup across overlapping requests', () => {
         return theme;
     }
 
+    it('prepares the shared context before the first world can queue GPU work', async () => {
+        const theme = skippedIntro();
+        app.webglRenderer = { prepareForThemes: vi.fn() };
+        await app.loadInitialTheme();
+        expect(app.webglRenderer.prepareForThemes).toHaveBeenCalledBefore(theme.switchTheme);
+    });
+
+    it('prepares the shared context before starting the background scene on quick entry', () => {
+        app.webglRenderer = { prepareForThemes: vi.fn() };
+        app.startBackgroundScene = vi.fn();
+        SerenityBlocks.prototype.startPostMenuRenderer.call(app);
+        expect(app.webglRenderer.prepareForThemes).toHaveBeenCalledBefore(app.startBackgroundScene);
+    });
+
     it.each([
         ['online-multiplayer', false], ['single', true],
     ])('waits for playback at both %s entry gates with the intended fade policy', async (id, waitForFade) => {
