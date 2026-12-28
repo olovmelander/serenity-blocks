@@ -78,6 +78,16 @@ describe('keystone UI guards: visible slips (2026-11-30)', () => {
         expect(html).toContain('<div class="sk" id="hs-tabs" role="tablist"');
     });
 
+    it('leaves room to scroll Settings on short landscape phones', () => {
+        // At 568 × 250 the portrait layout's three rows put the scroll area below the sheet.
+        const landscape = block(
+            css('keystone-settings.css'),
+            '@media (max-width: 43.75em) and (max-height: 23em) and (orientation: landscape)',
+        );
+        expect(landscape).toMatch(/#settings-modal \.settings-header\s*\{\s*padding-block: 8px;/);
+        expect(landscape).toMatch(/#settings-modal \.settings-tab\s*\{\s*flex-basis: calc\(100% \/ 3 - 2px\);/);
+    });
+
     it('puts the queue\'s caption and the versus stats on night plates, legible over any world', () => {
         const caption = '#single-player-container .single-player-piece-previews {';
         const solo = block(css('keystone-solo.css'), `.single-player-stage[data-board='well'] ${caption}`);
@@ -455,7 +465,7 @@ describe('keystone UI guards: tokens that hold (2026-11-30, pass 4)', () => {
         const radii = declarations('border(?:-(?:top|bottom)-(?:left|right))?-radius');
         expect(radii.filter((d) => /\b9{3,4}px\b/.test(d.value)).map((d) => `${d.file}: ${d.value}`)).toEqual([]);
         // A literal equal to a token is written as the token (2 and 3 px hairlines stay literals).
-        const onScale = ['xs', 'sm', 'md', 'lg', 'xl'].map((size) => token('sb-r-' + size));
+        const onScale = ['xs', 'sm', 'md', 'lg', 'xl'].map((size) => token(`sb-r-${size}`));
         expect(onScale).toEqual(['6px', '10px', '14px', '18px', '24px']);
         expect(radii.filter((d) => d.value.split(/\s+/).some((part) => onScale.includes(part)))
             .map((d) => `${d.file}: ${d.value}`)).toEqual([]);

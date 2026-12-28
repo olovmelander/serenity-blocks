@@ -975,6 +975,23 @@
     }
 }
 
+/* A phone's browser controls can leave only 250px in landscape. Keep the six
+   tabs in two rows so the settings below them stay reachable. */
+@media (max-width: 43.75em) and (max-height: 23em) and (orientation: landscape) {
+    #settings-modal .settings-header {
+        padding-block: 8px;
+    }
+
+    #settings-modal .settings-tabs {
+        margin-bottom: 6px;
+    }
+
+    #settings-modal .settings-tab {
+        flex-basis: calc(100% / 3 - 2px);
+        padding-inline: var(--sb-space-1);
+    }
+}
+
 /* Touch-first devices: no key hints, so no footer either. */
 @media (hover: none) and (pointer: coarse) {
     #settings-modal .settings-foot {
