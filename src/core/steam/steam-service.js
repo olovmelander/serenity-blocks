@@ -63,6 +63,7 @@ class SteamService {
 
         // Offline queue
         this.offlineQueue = this._loadOfflineQueue();
+        this._cloudReplays = new Map();
         this.connectionState = electronApi ? 'offline' : 'no_steam';
         this.capabilities = {
             leaderboards: false,
@@ -856,6 +857,17 @@ class SteamService {
         return true;
     }
 
+    // A file has one current intent, whether a write or a delete. An older
+    // request may still return from IPC, but it no longer owns a retry.
+    _retireCloudReplay(filename) {
+        this._cloudReplays.delete(filename);
+        const before = this.offlineQueue.length;
+        this.offlineQueue = this.offlineQueue.filter((item) => (
+            (item.action !== 'cloudWrite' && item.action !== 'cloudDelete') || item.data?.filename !== filename
+        ));
+        if (this.offlineQueue.length !== before) this._saveOfflineQueue();
+    }
+
     _coalesceQueueEntry(entry) {
         const { action, data } = entry;
         if (!action) return false;
@@ -867,30 +879,8 @@ class SteamService {
             return -1;
         };
 
-        if (action === 'cloudWrite' && data?.filename) {
-            const idx = findIndex((item) => item.action === action && item.data?.filename === data.filename);
-            if (idx >= 0) {
-                this.offlineQueue[idx].data = data;
-                this.offlineQueue[idx].timestamp = Date.now();
-                this.offlineQueue[idx].attempts = 0;
-                this.offlineQueue[idx].nextAttemptAt = 0;
-                return true;
-            }
-            return false;
-        }
-
-        if (action === 'cloudDelete' && data?.filename) {
-            const idxWrite = findIndex((item) => item.action === 'cloudWrite' && item.data?.filename === data.filename);
-            if (idxWrite >= 0) {
-                this.offlineQueue.splice(idxWrite, 1);
-            }
-            const idx = findIndex((item) => item.action === action && item.data?.filename === data.filename);
-            if (idx >= 0) {
-                this.offlineQueue[idx].timestamp = Date.now();
-                this.offlineQueue[idx].attempts = 0;
-                this.offlineQueue[idx].nextAttemptAt = 0;
-                return true;
-            }
+        if ((action === 'cloudWrite' || action === 'cloudDelete') && data?.filename) {
+            this._retireCloudReplay(data.filename);
             return false;
         }
 
@@ -998,6 +988,9 @@ class SteamService {
                 continue;
             }
 
+            if (normalized.action === 'cloudWrite' || normalized.action === 'cloudDelete') {
+                this._cloudReplays.set(normalized.data?.filename, normalized);
+            }
             pending.push(normalized);
         }
 
@@ -1010,22 +1003,10 @@ class SteamService {
         console.log(`[SteamService] Flushing ${pending.length} queued actions...`);
         this.offlineQueue = deferred;
 
-        for (const item of pending) {
-            try {
-                const result = await this._invokeQueuedAction(item);
-                const success = this._isFlushResultSuccess(item.action, result);
-                if (success) {
-                    console.log(`[SteamService] ✅ Flushed: ${item.action}`);
-                    continue;
-                }
-                throw new Error(result?.error || 'Steam API unavailable');
-            } catch (err) {
-                console.warn(`[SteamService] ❌ Failed to flush: ${item.action}`, err.message);
-                item.attempts = Number(item.attempts || 0) + 1;
-                item.nextAttemptAt = Date.now() + this._getQueueBackoffMs(item.attempts);
-                this.offlineQueue.push(item);
-            }
-        }
+        // Preserve queue order across dependent stats and cloud actions.
+        let chain = Promise.resolve();
+        for (const item of pending) chain = chain.then(() => this._replayOfflineAction(item));
+        await chain;
 
         this._saveOfflineQueue();
 
@@ -1034,11 +1015,30 @@ class SteamService {
         }
     }
 
-    _invokeQueuedAction(item) {
-        if (item.action === 'cloudWrite') {
-            return this.cloudWrite(item.data.filename, item.data.data, { queueIfOffline: false });
+    async _replayOfflineAction(item) {
+        const cloud = item.action === 'cloudWrite' || item.action === 'cloudDelete';
+        const filename = item.data?.filename;
+        const current = () => this._cloudReplays.get(filename) === item;
+        if (cloud && !current()) return;
+        try {
+            const result = await this._invokeQueuedAction(item);
+            if (!this._isFlushResultSuccess(item.action, result)) {
+                throw new Error(result?.error || 'Steam API unavailable');
+            }
+        } catch (err) {
+            if (cloud && !current()) return;
+            console.warn(`[SteamService] Failed to flush: ${item.action}`, err.message);
+            item.attempts = Number(item.attempts || 0) + 1;
+            item.nextAttemptAt = Date.now() + this._getQueueBackoffMs(item.attempts);
+            this.offlineQueue.push(item);
+        } finally {
+            if (cloud && current()) this._cloudReplays.delete(filename);
         }
-        if (item.action === 'cloudDelete') return this.cloudDelete(item.data.filename);
+    }
+
+    _invokeQueuedAction(item) {
+        if (item.action === 'cloudWrite') return this._writeCloudFile(item.data.filename, item.data.data);
+        if (item.action === 'cloudDelete') return this._deleteCloudFile(item.data.filename);
         return ipcRenderer.invoke(`steam:${item.action}`, item.data);
     }
 
@@ -1731,6 +1731,12 @@ class SteamService {
             return { supported: false, success: false, queued };
         }
 
+        this._retireCloudReplay(filename);
+        return this._writeCloudFile(filename, data);
+    }
+
+    async _writeCloudFile(filename, data) {
+        if (!ipcRenderer || !this.isOnline) return { supported: false, success: false };
         try {
             const result = await ipcRenderer.invoke(STEAM_IPC.CLOUD_WRITE, filename, data);
             if (typeof result === 'boolean') return { supported: true, success: result };
@@ -1768,6 +1774,12 @@ class SteamService {
             return { queued: true };
         }
 
+        this._retireCloudReplay(filename);
+        return this._deleteCloudFile(filename);
+    }
+
+    async _deleteCloudFile(filename) {
+        if (!ipcRenderer || !this.isOnline) return { supported: false, success: false };
         try {
             const result = await ipcRenderer.invoke(STEAM_IPC.CLOUD_DELETE, filename);
             return { supported: typeof result === 'boolean', success: result === true };

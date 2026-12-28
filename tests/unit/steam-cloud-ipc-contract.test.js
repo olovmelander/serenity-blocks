@@ -169,6 +169,76 @@ describe('Steam Cloud service → preload → native handler contract', () => {
         });
     });
 
+    it('never retries an older delete over a newer offline save to the same file', async () => {
+        const cloud = createCloud();
+        const service = await createService(createNativeHarness({ cloud: cloud.api }));
+        service.isOnline = false;
+        await service.cloudDelete('settings.json');
+        await service.cloudWrite('settings.json', 'new');
+        service.isOnline = true;
+        await service._flushOfflineQueue();
+        service.offlineQueue.forEach((item) => { item.nextAttemptAt = 0; });
+        await service._flushOfflineQueue();
+        expect(cloud.files.get('settings.json')).toBe('new');
+        expect(cloud.api.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('leaves a failed delete retired when a later online write succeeds', async () => {
+        const cloud = createCloud();
+        const service = await createService(createNativeHarness({ cloud: cloud.api }));
+        service.isOnline = false;
+        await service.cloudDelete('settings.json');
+        service.isOnline = true;
+        await service._flushOfflineQueue();
+        expect(service.offlineQueue).toHaveLength(1);
+        await service.cloudWrite('settings.json', 'new');
+        service.offlineQueue.forEach((item) => { item.nextAttemptAt = 0; });
+        await service._flushOfflineQueue();
+        expect(cloud.files.get('settings.json')).toBe('new');
+    });
+
+    it('retires a failed write already in flight if the user deletes that file', async () => {
+        const cloud = createCloud();
+        const harness = createNativeHarness({ cloud: cloud.api });
+        const service = await createService(harness);
+        cloud.files.set('settings.json', 'old');
+        service.isOnline = false;
+        await service.cloudWrite('settings.json', 'replaying');
+        await service.cloudWrite('other.json', 'unrelated');
+        service.isOnline = true;
+        const deferred = Promise.withResolvers();
+        harness.ipc.invoke.mockReturnValueOnce(deferred.promise);
+        const flush = service._flushOfflineQueue();
+        await vi.waitFor(() => expect(harness.ipc.invoke).toHaveBeenCalled());
+        await service.cloudDelete('settings.json');
+        deferred.resolve(false);
+        await flush;
+        service.offlineQueue.forEach((item) => { item.nextAttemptAt = 0; });
+        await service._flushOfflineQueue();
+        expect(cloud.files.has('settings.json')).toBe(false);
+        expect(cloud.files.get('other.json')).toBe('unrelated');
+    });
+
+    it('skips a superseded delete still waiting behind an unrelated upload', async () => {
+        const cloud = createCloud();
+        const harness = createNativeHarness({ cloud: cloud.api });
+        const service = await createService(harness);
+        service.isOnline = false;
+        await service.cloudWrite('other.json', 'first');
+        await service.cloudDelete('settings.json');
+        service.isOnline = true;
+        const deferred = Promise.withResolvers();
+        harness.ipc.invoke.mockReturnValueOnce(deferred.promise);
+        const flush = service._flushOfflineQueue();
+        await vi.waitFor(() => expect(harness.ipc.invoke).toHaveBeenCalled());
+        await service.cloudWrite('settings.json', 'new');
+        deferred.resolve(true);
+        await flush;
+        expect(cloud.files.get('settings.json')).toBe('new');
+        expect(cloud.api.deleteFile).not.toHaveBeenCalled();
+        expect(service.offlineQueue).toHaveLength(0);
+    });
+
     it('replays queued writes and deletes through the same positional native contract', async () => {
         const cloud = createCloud();
         const harness = createNativeHarness({ cloud: cloud.api });
