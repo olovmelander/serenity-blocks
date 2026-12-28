@@ -106,3 +106,48 @@ Next retire outstanding line clears after a confirmed departure, host
 demotion or repaired round start. Repeat the browser runs with warmed
 dependencies. Vite reloaded preB, wireB and preC during startup, so those
 runs cannot establish latency or match correctness.
+
+## 10:00 CET · Recovery, entry and CPU
+
+Last journal 77b2dec. Last verified code 05a0ed7. Started the full
+uncached four-worker suite at 10:00:11. No uncommitted code. Pending
+full run, network matrix, production build and final gates.
+
+| Severity and commit | Evidence, cause and correction | Regression |
+| --- | --- | --- |
+| P0, 1686c57 | A P1 departure at 800 points could still win at 3,550 after the second clear animation. A P2 that missed the result and next start reported placement 5 of round 1 under round 2. A demoted temporary host could still clear the new board. presence.js, ffa-p2p-game-state.js and lobby-events.js retire the lock before relinquishing ownership. | 8 red to green with legacy and V2, then 331 passed in 14 files. Confirmed no new-round attack. |
+| P1, d94b759 | Two overlapping resumes built Forest twice. Reopen during import built it zero times. A canceled or stale fallback could replace a new pick. theme-manager.js shares equivalent starts and guards completion against suspension and selection changes. The first patch failed two older re-selection checks. Corrected both without changing those tests. | 7 new tests, 141 passed in 8 files. |
+| P1, 32cc392 | A simulated Steam invite before setup could vanish, run ahead of consent or re-open the browser after joining. GameModeManager.js exposes outstanding activation. steam-invite-manager.js waits and rechecks ownership, cancellation and match status. | 5 failing cases now pass, 127 passed in 11 files. Mocked platform calls only. |
+| P1, 90ee396 | Direct invites could start Forest before saved Specific, Level or Random selection. main.js supplies the existing safe-mode-aware initial picker to GameModeManager.js. Stopping while it loads cancels resume and join. | 4 failures fixed, 131 passed in 11 files. Unchanged 24 existing lint errors in main.js. |
+| P2, 0ca786e | The timeout fix added a browser global read. One intermediate change exceeded the frame driver gate. Use the same captured frame source for scheduling and cancellation. Simplified three original nested ternary violations. | physics.js clean, 184 passed. Lowered two architecture limits after passing, no raised limits. |
+| P2, 05a0ed7 | snapshot-interpolation.js copied every display field even during holds, clears and discrete transitions. Borrow the read-only sample in those cases. Keep motion in scratch storage. | Frozen source test, 148 passed in 10 files. Both files lint clean. |
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{online-session-{placement,input-handoff,final-boards,attack-parity,round-delivery,succession,departures,round-recovery,host-loss,match-lifecycle},ffa-{respawn,round-restart-reset},frag-tracker*,match-compatibility}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{theme-entry-failure,theme-manager-*,base-theme-resume-reveal,theme-resume-rebuild-contract,theme-prewarm-*,theme-transition-manager,online-*theme*,*lobby*theme*}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{steam-invite-manager-lifecycle,main-mode-selection,game-mode-manager-*,online-lobby-*,online-mode-*,online-play-notice,online-session-match-lifecycle}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{physics-*,cascade-resolver-differential,ffa-cascade-hold,online-session-attack-parity,online-session-placement,online-session-final-boards,match-compatibility,replay-*}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 tests/unit/{snapshot-interpolation*,online-*opponent*,*watch*,ffa-snapshot-cadence,online-session-spectator-migration,online-session-placement}.test.js
+```
+
+**Mixed version.** X1 used the GitHub checkpoint and candidate in
+both seat assignments, two resolver configurations. All 17 attack
+cases, 20 partitions, 84 migrations and 17 archived cases passed.
+All 192 result views in 48 games including 32 rematches agreed.
+
+**CPU replay.** One P1 view, seven opponents, 541 accepted snapshots,
+19.2 s, mild link (15–60 ms, 1% loss), seeds 517564 and 35122. Six warmups
+then 16 alternating runs per arm on CPU 1. Node 24, 90 ms interpolation
+delay. No drawing or network transport in timed sections. The two
+repetitions compared 81,179 render samples each at 60/144/400 Hz.
+All grids, previews, blind masks and visible piece fields matched.
+
+| Sampling | Total median CPU wall time for the trace, baseline → candidate | Reduction | Copies |
+| --- | --- | --- | --- |
+| 60 Hz | 9.51 → 4.16 ms | 56% | 7,973 → 2,134 |
+| 144 Hz | 19.76 → 7.06 ms | 64% | 19,110 → 5,113 |
+| 400 Hz | 46.58 → 16.85 ms | 64% | 53,095 → 14,238 |
+
+First repetition medians in ms were 9.35 → 4.06, 20.39 → 7.89 and
+47.61 → 17.89. At 60 Hz outliers overlapped, including one 50.82 ms
+candidate run under concurrent load. No desktop FPS inference.
