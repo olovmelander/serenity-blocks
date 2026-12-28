@@ -48,6 +48,7 @@ beforeEach(() => {
         detachShader: vi.fn(),
         isContextLost: () => lost,
         texImage2D: vi.fn(),
+        bufferData: vi.fn(),
         clear: vi.fn(),
         useProgram: vi.fn(),
         drawArrays: vi.fn(),
@@ -159,6 +160,46 @@ describe('shared background canvas restoration', () => {
         expect(gl.getAttribLocation).toHaveBeenCalledTimes(4);
         expect(gl.vertexAttribPointer.mock.calls.map(([location]) => location)).toEqual([1, 1]);
         expect(shared.lastFrameDrawCalls).toBe(2);
+    });
+
+    it('reuses unchanged particle buffers through skipped updates, then uploads respawns and restores', () => {
+        shared.enableExternalRenderLoop(true);
+        shared.qualityConfig = { particleUpdateInterval: 2 };
+        const system = shared.addCustomParticles(4, {
+            behavior: 'ambient', speed: 1, lifetime: Infinity, minAlpha: 0.1, maxAlpha: 0.8, minSize: 1, maxSize: 4,
+        });
+        const { gl } = shared;
+        const uploads = () => {
+            gl.bufferData.mockClear();
+            shared.renderFrame();
+            expect(shared.lastFrameDrawCalls).toBe(1);
+            return gl.bufferData.mock.calls.map(([, data]) => data);
+        };
+        const all = [system.positions, system.sizes, system.alphas];
+        expect(uploads()).toEqual(all);
+        expect(uploads()).toEqual([system.positions]);
+        expect(uploads()).toEqual([]);
+        expect(uploads()).toEqual([system.positions]);
+        system.spawnParticle(1);
+        expect(uploads()).toEqual(all);
+        expect(uploads()).toEqual([system.positions]);
+        restore();
+        expect(uploads()).toEqual(all);
+    });
+
+    const fadingBehaviors = ['firefly', 'spiraling-debris', 'crystal-growth', 'incense-smoke'];
+    it.each(fadingBehaviors)('refreshes dynamic alpha on every %s simulation step', (behavior) => {
+        shared.enableExternalRenderLoop(true);
+        const system = shared.addCustomParticles(4, {
+            behavior, speed: 1, lifetime: 200, minAlpha: 0.1, maxAlpha: 0.8, minSize: 1, maxSize: 4,
+        });
+        system.lifetimes.fill(200);
+        shared.renderFrame();
+        shared.gl.bufferData.mockClear();
+        shared.renderFrame();
+        const buffers = shared.gl.bufferData.mock.calls.map(([, data]) => data);
+        expect(buffers).toContain(system.alphas);
+        expect(buffers).toContain(system.positions);
     });
 
     it.each([true, false])('clears the last removed system once and wakes on new particles (external %s)', (flag) => {

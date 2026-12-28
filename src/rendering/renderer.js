@@ -223,10 +223,11 @@ class ParticleSystem {
         this.positionBuffer = gl.createBuffer();
         this.sizeBuffer = gl.createBuffer();
         this.alphaBuffer = gl.createBuffer();
-        // Locations belong to the linked program. Static sizes need their
-        // first upload again even when the particles themselves did not move.
+        // A new context needs every buffer even if the next tick skips physics.
         this.attribLocations = null;
+        this.positionBufferDirty = true;
         this.sizeBufferDirty = true;
+        this.alphaBufferDirty = true;
     }
 
     spawnParticle(i) {
@@ -243,8 +244,9 @@ class ParticleSystem {
         this.sizes[i] = Math.random() * (config.maxSize - config.minSize) + config.minSize;
         this.lifetimes[i] = config.lifetime === Infinity ? Infinity : Math.random() * config.lifetime;
 
-        // Mark size buffer dirty since we modified a particle's size
+        this.positionBufferDirty = true;
         this.sizeBufferDirty = true;
+        this.alphaBufferDirty = true;
 
         if (this.behavior === 'firefly') {
             this.positions[i * 2 + 1] = Math.random() * height * 0.9 + height * 0.1; // Spawn away from very top/bottom
@@ -368,6 +370,12 @@ class ParticleSystem {
     update() {
         const { width, height } = this.gl.canvas;
         const config = this.themeConfig;
+        this.positionBufferDirty = true;
+        // Other behaviors only assign opacity at spawn.
+        if (this.behavior === 'firefly' || this.behavior === 'spiraling-debris'
+            || this.behavior === 'crystal-growth' || this.behavior === 'incense-smoke') {
+            this.alphaBufferDirty = true;
+        }
 
         // Hoist: read each island's bounding rect ONCE per update (per frame) instead of
         // once per particle. Values are refreshed every frame, so layout tracking is preserved.
@@ -626,9 +634,12 @@ class ParticleSystem {
         };
         this.attribLocations = program.attribLocations;
 
-        // Position buffer - always dynamic (particles move every frame)
+        // Keep drawing on ticks between physics updates without copying unchanged arrays.
         gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.positions, gl.DYNAMIC_DRAW);
+        if (this.positionBufferDirty) {
+            gl.bufferData(gl.ARRAY_BUFFER, this.positions, gl.DYNAMIC_DRAW);
+            this.positionBufferDirty = false;
+        }
         gl.enableVertexAttribArray(this.attribLocations.position);
         gl.vertexAttribPointer(this.attribLocations.position, 2, gl.FLOAT, false, 0, 0);
 
@@ -643,9 +654,11 @@ class ParticleSystem {
         gl.enableVertexAttribArray(this.attribLocations.size);
         gl.vertexAttribPointer(this.attribLocations.size, 1, gl.FLOAT, false, 0, 0);
 
-        // Alpha buffer - always dynamic (alpha changes frequently for fading)
         gl.bindBuffer(gl.ARRAY_BUFFER, this.alphaBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.alphas, gl.DYNAMIC_DRAW);
+        if (this.alphaBufferDirty) {
+            gl.bufferData(gl.ARRAY_BUFFER, this.alphas, gl.DYNAMIC_DRAW);
+            this.alphaBufferDirty = false;
+        }
         gl.enableVertexAttribArray(this.attribLocations.alpha);
         gl.vertexAttribPointer(this.attribLocations.alpha, 1, gl.FLOAT, false, 0, 0);
     }
