@@ -248,3 +248,35 @@ e5c7061. Task branch only. The checkout remains free of unrelated edits.
   reached 311 destroyed rooms. After 350 local sends the history still
   had all 350. Replaying a full 100-line history rebuilt chat 101 times.
   Next isolate each UI lifetime, cap retained entries and test a batch draw.
+
+**01:02.** Verified 61206a4, fef90f6, e3e2fcb and a90cf3c. No branch
+changes outside this audit.
+
+- P1 fef90f6. OnlineMultiplayerMode now restores OnlineChat in one panel
+  render. Chromium development fixture, disposable 400×800 DOM, 270×340
+  scroll area, 100 synthetic lines, CPU 4, three warm-ups then 16 measured
+  restores per run. Six interleaved runs ABBAAB on r901 and the isolated
+  patch, other CPUs running two games. 101 → 1 renders. Same final 50
+  lines, latest local line and moderation. Mean 176.0 → 3.4 ms (−172.6,
+  −98.1%), median 175.0 → 2.4 ms, p95 274.5 → 9.8 ms. Component time.
+  Two red tests then 150 passed across 11 files.
+- P1 e3e2fcb. A permanent chat listener kept detached rooms alive. Each
+  real session owns its room and a visible room owns its subscriptions
+  and confirmation sheet. Drafts cannot cross from private to public on
+  any of the three surfaces. Same-room lobby and results drafts survive.
+  Four red tests then 275 passed. Chromium on the actual mode, 310 create /
+  show / destroy cycles, forced GC. After the first ten and after 310,
+  DOM nodes 4,695 → 71,893 before, 347 → 347 after. JS listeners 83 →
+  2,183 before, 13 → 13 after. 311 → 0 callbacks to destroyed rooms.
+  A delayed leave no longer closes the next room. No browser exceptions.
+- P1 a90cf3c. Lobby, results, game and relay now share the existing
+  100-message history limit. Activity and rendered chat bounded, plus
+  the welcome. Four red tests. After `vitest run --maxWorkers=2 --no-cache tests/unit/{*chat*,online-peer*,online-match*,ui-input-lifecycle,keyboard-text-entry*,core-menu-lifecycle,online-room*,online-results,mp-*,*lobby*,*sheet*,relay-network-unreachable}.test.js`,
+  279/279 across 20 files, typecheck and architecture passed. No added lint
+  findings. Repeated Chromium tests, 350 sends, all sent, 350 → 100 retained,
+  352 → 100 activity entries, old draft never transmitted. No page errors.
+- Other devtools traces caught compositor waits of 10,974–12,264 ms even
+  with no slow JS callback. Testing two separate changes to next-piece
+  painting against the frozen control. Three simulated 20-minute, eight-seat
+  games running on a90cf3c. Next handle delayed join handshake messages,
+  native session ordering and invite start. Recheck all multiplayer cases.
