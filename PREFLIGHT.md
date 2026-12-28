@@ -422,3 +422,105 @@ REVERSE=1 and label inverse, using appA as candidate. Then python3
 ab-stat.py order2,order3,inverse1,inverse4 order1,order4,inverse2,inverse3.
 Next verify input offsets on both protocols, repeat the full-theme
 comparison and investigate repaint cost. No failed Git checkpoints.
+
+## Opponent and theme recovery · 21:18 CET
+
+After 64d23ae. Local mock link only. No live Steam or native GPU claim.
+
+- P1 5df15af. A failing canvas in opponent-watch-manager.js stopped
+  drawing every subsequent tile and the spectator view. It could also
+  leave the previous signature on a cleared board or save half a glow
+  layer. Finish all boards, retry the failed ones even after a reversed
+  move, and continue surfacing errors. Four failures before, 332 passed.
+- P2 c5ddc13. The same renderer allocated a matrix per board, neighbor objects
+  and two lists per connected region. Reuse two typed buffers per
+  watcher. 333 tests passed plus a clean 15-test recheck with
+  node_modules/.bin/vitest run --maxWorkers=1 --no-cache
+  tests/unit/{*opponent*,*watch*,*spotlight*,*spectat*,*online-*board*,*online-*render*,*online-*match*,*online-*rematch*,*garbage*color*,*blind*,*context-loss*,*ffa-*render*,*canvas-*}.test.js
+  and opponent-watch-layers.test.js. Lint clean on both files.
+  taskset -c 4 node --single-threaded "$d/boards.mjs". All 1,000
+  random layouts (seed 281228), styles and positions matched the
+  control. Real grouping and draw code with stub canvas calls. Median
+  CPU µs per dirty board over 20 alternating pairs after six warm-ups.
+  Repetitions per batch in the script. Control/control deltas within 6%.
+
+| 10×20 visible board | 6cf8def2 → c5ddc13 | Change | Faster pairs |
+| --- | ---: | ---: | ---: |
+| Empty | 2.86 → 0.77 | −73.2% | 20 |
+| Two rows | 8.77 → 6.53 | −25.5% | 20 |
+| Ordinary stack | 69.04 → 62.27 | −9.8% | 18 |
+| Garbage | 59.39 → 47.71 | −19.7% | 19 |
+| Full | 66.95 → 55.48 | −17.1% | 19 |
+
+- P2 6d3e415. Cancelling entry could leave the old loading surface
+  covering a new world and an obsolete listener, timer or animation
+  frame. Pass the mode selection signal from main.js to theme-manager.js
+  and boot-warp-startup.js. Retire the cancelled cover immediately.
+  The selected mode keeps its full content and render waits per ADR 0020.
+  Five failures before. 687 passed with two workers and
+  tests/unit/{main-mode-selection,theme-render-verification,wait-for-theme-content-loaded}.test.js tests/unit/{theme-*manager*,theme-prewarm*,*warmup*,*boot-warp*,*intro*,*loading*,main-*,game-mode-manager*,*online-*renderer*,*online-*lobby*,*startup*,*theme-lifecycle*,*theme-switch*}.test.js
+  then 58 passed on the three direct files after fixing a lint ordering
+  error. Typecheck passed. Zero errors, 29 warnings on touched files.
+
+### Latency follow-up
+
+With d8128d1, PHASES=320 QA_CPU=4 bash phase-build.sh exact and
+python3 verify-build-phases.py exact 320 in qa-tools. Seed 517564.
+At 1 ms input offsets on three frame schedules, both drop owners,
+both protocols, all 3,840 paired inputs matched 6cf8def2 to the
+millisecond. First three builds, deliveries and interpolated boards
+identical. Median lock 1 ms, build 19, received 20.5, interpolated
+63. This covers the simulation with a clean link, before canvas work.
+
+Two separate Chromium processes. Forest High, 1280×720 DPR 1,
+SwiftShader, serial entry through the menu, 30 seconds in play, badwifi
+35122, seed 517564. In qa-tools for trees control / appB / appB /
+control (appB = d8c026c), labels hotA, hotB, hotBR, hotAR, run with
+CPUS=0,1,2,3 PROBE=timeline exported. bash preheat.sh TREE high
+then bash stall-sweep.sh TREE LABEL first1. python3 compact-high.py
+hot{A,B,BR,AR}_first1. Four sessions completed, 128/128 key checks,
+no unhandled errors. Receivers rejected 177/160/185/183 replayed full
+snapshots respectively. Resync probes held 439/791/338/700 ms.
+
+- Median list time over four clients per build rose 14.59 → 15.71 s
+  (+7.6%). Host start to play 41.60 → 45.80 s (+10.1%). Peak gaps
+  9.93 → 13.65 s. Worst queue wait 16.03 → 18.28 s. Only 8–22 frames
+  sampled per client. This remains a serious software-rendering limit.
+  Both protocols' packet timing checks above use a separate harness.
+  The real browser blocks on WebGL context creation, first shader
+  draws and the software GPU queue. Other jobs shared the CPU budget
+  during some runs. Keep the renderer warm before timed admission and
+  repeat independently. Never infer desktop FPS from these timings.
+
+### Board cost
+
+- P2 f2d737d. base-board-scene.js reused resolved visible colors in a
+  single array relative to the camera. One six-cell case needed 15 color
+  lookups before, now six. 1,364 tests passed in two workers with
+  tests/unit/{*phaser*,*board*scene*,*board-look*,*game-mode*,*infinity*,*stillfall*,*blind*,*local-multiplayer*,*online-*board*,*controller-view*,*canva*,*multiplayer-board*}.test.js
+  and all 500 randomized command buffers matched across camera bands
+  and fractional scales. taskset -c 4 node --single-threaded
+  "$d/phaser-grid.mjs". Seed 76423. Actual Phaser Graphics commands,
+  scene stand-in, no GPU. Repeated with lint fixes. CPU µs per dirty
+  redraw, six warm-ups then 20 alternating pairs. A same-code comparison
+  varied up to 8.2%. Treat checkerboard gains as noise.
+
+| Fixture | First comparison | Second comparison | Second change |
+| --- | ---: | ---: | ---: |
+| Two rows | 92.78 → 43.20 | 105.35 → 48.15 | −54.3% |
+| Garbage | 109.58 → 61.86 | 103.00 → 65.13 | −36.8% |
+| Full one color | 277.92 → 211.73 | 377.41 → 235.30 | −37.7% |
+| Stacked groups | 798.79 → 605.33 | 980.56 → 838.50 | −14.5% |
+| Checkerboard | 1203.74 → 1087.31 | 1333.40 → 1276.95 | −4.2% |
+
+- P2 cd29683. Gloss used a global Phaser reference instead of the
+  injected runtime. Zero blend commands instead of ADD then NORMAL
+  without a global script. Regression reproduced then 360 passed with
+  tests/unit/{*phaser*,*board*scene*,*board-look*,*landing-shadow*,*online-*board*,*canvas*,*opponent*,*tetromino*,*piece*style*,*piece*color*,*render-pipeline*,*fused*}.test.js
+  and two workers. Also clarified contour conditionals in both board
+  draw paths. Source lint 15 errors → zero, three warnings. The existing
+  phaser-retained-presentation test has 48 separate lint issues outside
+  the new tests and outside the source gate.
+
+Next compare retained memory at 48 rounds and verify board screenshots.
+No failed Git checkpoints.
