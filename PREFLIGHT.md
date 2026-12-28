@@ -524,3 +524,73 @@ snapshots respectively. Resync probes held 439/791/338/700 ms.
 
 Next compare retained memory at 48 rounds and verify board screenshots.
 No failed Git checkpoints.
+
+## Rematches and board presentation · 21:36 CET
+
+6aca67a saved the earlier results. Verified each following commit and
+status. Vitest as before, two workers except chat and panel with one.
+
+- P2 56b56e1 in base-board-scene.js. Reuse outlines when the visible
+  cell values, dimensions and world rows still match. One new failure
+  before, 767 passed after with tests/unit/{*phaser*,*board*scene*,*board-look*,*landing-shadow*,*online-*board*,*canvas*,*opponent*,*tetromino*,*piece*style*,*piece*color*,*render-pipeline*,*fused*}.test.js tests/unit/{*infinity*,*blind*,*local-multiplayer*,*render-frame*,*retained*,*board-*draw*,*stillfall*render*,*stillfall*scene*}.test.js.
+  Typecheck clean. 7e44f76 uses the installed emitter in the Phaser
+  fixture, clearing its 48 inherited test lint errors and one warning.
+  Two passes of 71 in tests/unit/phaser-*.test.js.
+- bash rim.sh control, seed 76423. Actual Phaser Graphics commands
+  in an isolated scene, 500 command buffers match. Six warmups and
+  20 alternating pairs of 80 frames per case with locks, clears, blind
+  and garbage. Median µs/frame from release to 56b56e1 below. Against
+  cd29683 alone the two noisiest cases, random reshuffle and garbage,
+  measured 8.7% and 7% slower. No display FPS inference.
+
+| Stack | Release | Updated | Change | Faster pairs |
+|---|---:|---:|---:|---:|
+| Groups | 577.15 | 198.33 | −65.6% | 19/20 |
+| Tiles | 651.58 | 346.68 | −46.8% | 20/20 |
+| Full | 410.58 | 150.34 | −63.4% | 13/20 |
+| Mixed | 566.23 | 140.95 | −75.1% | 18/20 |
+| Reshuffle | 748.10 | 642.80 | −14.1% | 18/20 |
+| Garbage | 168.74 | 94.20 | −44.2% | 16/20 |
+
+- CPUS=4 bash qa-tools/cycle.sh 41 cyd control pD pD control control pD
+  then python3 qa-tools/summary-cycles.py cyd control pD. pD = 56b56e1.
+  Chromium 156 ANGLE SwiftShader 400×800 DPR1 Phaser 60 cap, shadow
+  fixed at 5 s, line flash, combo and ripple. Five frames before effects,
+  two before disposal and four after. 246 boards, 240 restarts, no errors,
+  first/last screenshots identical across all six runs (12 raw pixel
+  digests starting 340c0038b5e9, also inspected visually). One renderer,
+  25 DOM nodes, four listeners after each run. Heap ~10.2 MiB.
+  Mean/median/p95/p99/max ms and count above 50 ms went from
+  4.57/3.35/11.70/14.9/15.7/0 to 5.08/3.2/10.3/36.8/88.5/1.
+  Busy machine, worse tail despite median −4.5%. Repeat in isolation.
+- P1 77aa34c ingame-chat.js. Movement keys triggered layout probes and
+  setup registered multiple handlers. Two failures → 437 passes
+  (tests/unit/{*chat*,*keyboard*,*lobby*,*focus*,*rematch*,*online-*input*,*session-teardown*,*input-controller*,*sheet-input*,*gamepad*}.test.js). 1,000 probes → zero, three handlers → one.
+- P2 d61e02a multiplayer/board-panel.js. Second 16 ms cap dropped updates
+  on Odyssey rivals and local fallback panels. At 30/60/120/144/240/400
+  supplied FPS, delivered 30/60/60/48/60/57 → all supplied ticks. No
+  change to online or main local boards. Five failures → 560 passes
+  (tests/unit/{multiplayer-board-panel,*phaser*,*board*scene*,*local-multiplayer*,*odyssey*board*,*odyssey*opponent*,*battle*,*fps*,*shared-effects*,*frame-rate*,*local-board*,*presentation-clock*,*odyssey-versus*}.test.js).
+- P0 340d953 OdysseyMode, odyssey-board-presentation and OdysseyHUD.
+  Map exit could wait indefinitely for the rival board observer. Abort
+  before awaiting, release on boot timeout (10 seconds), avoid starting
+  a duel with no opponent, allow retry. Four failures → 71 focused and
+  698 related passes (tests/unit/{*odyssey*mode*,*journey*flow*,*odyssey*duel*,*odyssey*board*,*odyssey*hud*,*odyssey*level*,*journey*entry*,*odyssey*round*,*odyssey*menu*,*odyssey*transition*,*loading*,*multiplayer-board-panel*,*phaser*}.test.js). Scoped lint and typecheck clean.
+
+48 rounds per build in Chromium with the theme suspended for attribution,
+800×480 DPR1. Two cores with other jobs elsewhere. Host, peer and watcher
+in separate browser contexts. Release → cd29683. Clean mock network,
+seed 35122, match seeds 517564 onwards. With CPUS=0,1 STATION_DIAG=1
+TRANSFER=1, use qa-tools/preheat.sh <arm> station, station-block.sh
+<arm> <tag> 48 netSeed=35122 and board-latency.py <tag> 48, then
+ab-stat.py heapA heapB. Both builds delivered 196/196 expected remote
+draws after 98 inputs, 47 rematches, one stale ping per build rejected.
+Median/p95/p99/max ms 102.8/257.5/508.8/838.6 → 109.1/255.7/407.2/422.2
+(+6.1/−0.7/−20/−49.6%). Three delays >500 ms → zero. Peak browser
+PSS 1581 → 1576 MiB. From round 2 to 48 after GC, total nodes steady
+at 27,446. Released build heap 143.15 → 145.61 MiB and listeners
+2145 → 2144. Updated 143.43 → 145.94 and 2147 → 2148, range at most
+one listener per page. No evidence of per-rematch listener accumulation.
+
+Next repeat both browser comparisons without competing workloads, then
+exercise exceptional shutdown paths. No failed Git checkpoints.
