@@ -342,11 +342,17 @@ export class LobbyWaitingRoom {
         }
 
         console.log('📋 Showing waiting room...');
+        // A returning room can have a different host. Refresh actions before
+        // exposing them, even if a busy renderer delays the first timer.
+        // Leave the first batch of avatar work until after the join greeting.
+        if (this.gameState?.players && this.gameState?.network) {
+            this.updateUI({ refreshPlayers: Boolean(this._lastPlayerListSig) });
+        }
         this.container.classList.remove('hidden');
         openLayer(this.container, () => this.leaveLobby(), { fieldsFirst: true });
         this.warnHostIfRelayUnreachable();
 
-        // Update UI after a brief delay to ensure DOM is ready
+        // Pick up initial replies, render history and focus the visible action.
         this.initialUpdateTimeout = setTimeout(() => {
             this.initialUpdateTimeout = null;
             if (!this.isVisible || !this.container) return;
@@ -441,21 +447,16 @@ export class LobbyWaitingRoom {
     /**
  * Update UI with current game state
  */
-    updateUI() {
+    updateUI({ refreshPlayers = true } = {}) {
         if (!this.gameState) {
             console.warn('⚠️ updateUI called but no gameState');
             return;
         }
 
         try {
-            // Update match info
-            this.updateMatchInfo();
-
-            // Update player list
-            this.updatePlayerList();
-
-            // Update controls
             this.updateControls();
+            this.updateMatchInfo();
+            if (refreshPlayers) this.updatePlayerList();
         } catch (err) {
             console.error('❌ Error updating waiting room UI:', err);
         }
@@ -712,19 +713,18 @@ export class LobbyWaitingRoom {
         const { isHost } = this.gameState;
         const players = Array.from(this.gameState.players.values());
         const hostId = this.gameState.network.hostSteamId;
-        const readyFlags = players.map((p) => Boolean(p.isReady || p.steamId === hostId));
-        const readyCount = readyFlags.filter(Boolean).length;
+        const readyCount = players.filter((p) => p.isReady || p.steamId === hostId).length;
         const minPlayers = 2; // Minimum 2 players to start
 
         // Ready meter: one cell per player, filled when ready (ready first).
         const total = players.length;
         const meter = this.$('ready-progress-fill');
         if (meter) {
-            const cells = readyFlags.slice().sort((a, b) => Number(b) - Number(a))
-                .map((ready) => (ready ? '<i class="is-filled"></i>' : '<i></i>')).join('');
+            const cells = '<i class="is-filled"></i>'.repeat(readyCount) + '<i></i>'.repeat(total - readyCount);
             if (meter.innerHTML !== cells) meter.innerHTML = cells;
             meter.classList.toggle('all-ready', total > 0 && readyCount === total);
-            meter.setAttribute('aria-label', `${readyCount} of ${total} players ready`);
+            const label = `${readyCount} of ${total} players ready`;
+            if (meter.getAttribute('aria-label') !== label) meter.setAttribute('aria-label', label);
         }
         const watching = this.gameState.getSpectatorCount ? this.gameState.getSpectatorCount() : 0;
         this.setText('ready-progress-label', `${readyCount} of ${total} ready${watching > 0 ? ` · ${watching} watching` : ''}`);
@@ -734,53 +734,53 @@ export class LobbyWaitingRoom {
         const waitingText = this.$('waiting-text');
         if (!readyBtn || !startBtn || !waitingText) return;
 
-        if (isHost) {
-            readyBtn.hidden = true;
-            startBtn.hidden = false;
+        const hideReady = Boolean(isHost || this.gameState.isSpectator);
+        if (readyBtn.hidden !== hideReady) readyBtn.hidden = hideReady;
+        if (startBtn.hidden !== !isHost) startBtn.hidden = !isHost;
 
+        let showReady = false;
+        if (isHost) {
             // The host can START as soon as there are >=2 players — readiness
             // is a courtesy signal, not a hard gate. One AFK/unready peer no longer blocks the
             // whole lobby; unready peers still receive the seed and start with everyone.
             const notReady = players.length - readyCount;
-            startBtn.disabled = players.length < minPlayers;
+            const disabled = total < minPlayers;
+            if (startBtn.disabled !== disabled) startBtn.disabled = disabled;
 
             if (players.length < minPlayers) {
                 const missing = minPlayers - players.length;
                 this.setText('waiting-text', `Waiting for ${missing} more ${missing === 1 ? 'player' : 'players'}`);
-                waitingText.className = 'waiting-indicator';
             } else if (notReady === 0) {
                 this.setText('waiting-text', 'Everyone is ready.');
-                waitingText.className = 'waiting-indicator ready';
+                showReady = true;
             } else {
                 this.setText('waiting-text', `${notReady} ${notReady === 1 ? 'player is' : 'players are'} not ready — you can start anyway.`);
-                waitingText.className = 'waiting-indicator';
             }
         } else if (this.gameState.isSpectator) {
             // Watching: not in the roster, so there is nothing to ready.
-            readyBtn.hidden = true;
-            startBtn.hidden = true;
             this.setText('waiting-text', 'You are watching. The match starts when the host is ready.');
-            waitingText.className = 'waiting-indicator';
         } else {
-            readyBtn.hidden = false;
-            startBtn.hidden = true;
-
             const localPlayer = this.gameState.getLocalPlayer();
             const ready = Boolean(localPlayer && localPlayer.isReady);
             if (readyBtn.textContent !== (ready ? 'Not ready' : 'Ready')) readyBtn.textContent = ready ? 'Not ready' : 'Ready';
-            readyBtn.setAttribute('aria-pressed', ready ? 'true' : 'false');
+            if (readyBtn.getAttribute('aria-pressed') !== String(ready)) {
+                readyBtn.setAttribute('aria-pressed', String(ready));
+            }
             readyBtn.classList.toggle('ready', ready);
             // Ready is the primary action until it is done; then undoing it is quiet.
             readyBtn.classList.toggle('sb-btn--primary', !ready);
             this.setText('waiting-text', ready ? 'You are ready. Waiting for the host to start.' : 'Press Ready when you are set.');
-            waitingText.className = `waiting-indicator${ready ? ' ready' : ''}`;
+            showReady = ready;
         }
+        const status = showReady ? 'waiting-indicator ready' : 'waiting-indicator';
+        if (waitingText.className !== status) waitingText.className = status;
     }
 
     /**
  * Toggle ready state
  */
     toggleReady() {
+        if (!this.isVisible || this.gameState.isHost || this.gameState.isSpectator) return;
         const localPlayer = this.gameState.getLocalPlayer();
         if (!localPlayer) return;
 
@@ -799,6 +799,7 @@ export class LobbyWaitingRoom {
  * Start the match (host only)
  */
     startMatch() {
+        if (!this.isVisible) return;
         if (!this.gameState.isHost) {
             console.warn('Only host can start match');
             return;
