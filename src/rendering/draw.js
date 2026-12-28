@@ -488,7 +488,7 @@ function findPieceCorners(piece) {
         row.forEach((cell, localX) => {
             if (cell > 0) {
                 const x = piece.x + localX;
-                const y = piece.y + localY;
+                const y = Math.floor(piece.y + localY);
 
                 // Check all 4 corners of this block
                 const blockCorners = [
@@ -501,12 +501,9 @@ function findPieceCorners(piece) {
                 blockCorners.forEach((corner) => {
                     const key = `${corner.x},${corner.y}`;
                     if (!visited.has(key)) {
-                        // Check if this is an outer corner (exposed to empty space)
-                        const isOuterCorner = isExposedCorner(corner, piece, localX, localY);
-                        if (isOuterCorner) {
-                            corners.push(corner);
-                            visited.add(key);
-                        }
+                        // Keep shared vertices once, in the original stagger order.
+                        corners.push(corner);
+                        visited.add(key);
                     }
                 });
             }
@@ -514,20 +511,6 @@ function findPieceCorners(piece) {
     });
 
     return corners;
-}
-
-/**
- * Checks if a corner is exposed to empty space
- * @param {Object} corner - Corner position {x, y}
- * @param {Object} piece - The piece
- * @param {number} localX - Local X in piece
- * @param {number} localY - Local Y in piece
- * @returns {boolean} True if corner is exposed
- */
-function isExposedCorner(corner, piece, localX, localY) {
-    // Simple heuristic: corners at piece boundaries are exposed
-    // This is a simplified version - could be enhanced
-    return true;
 }
 
 /**
@@ -549,7 +532,8 @@ function createBlockMergeGlows(piece, lockedPieces, containerElement = null) {
         row.forEach((cell, localX) => {
             if (cell > 0) {
                 const x = piece.x + localX;
-                const y = piece.y + localY;
+                // Match rebuildBoardGridFromPieces even if the snapshot has fractional gravity.
+                const y = Math.floor(piece.y + localY);
 
                 // Check all 4 adjacent positions
                 const adjacents = [
