@@ -1,6 +1,7 @@
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
+import { eventBus, EVENTS } from '../../src/events/event-bus.js';
 import { BaseTheme } from '../../src/themes/base-theme.js';
 import { ThemeManager } from '../../src/themes/theme-manager.js';
 
@@ -125,5 +126,71 @@ describe('resuming a warm theme', () => {
         expect(rebuild).not.toHaveBeenCalled();
         expect(renderer.render).toBe(render);
         expect(renderer.renderAsync).toBe(hook);
+    });
+});
+
+describe('theme readiness during mode entry', () => {
+    const changed = () => eventBus.emit(EVENTS.THEME_CHANGED, { themeName: 'busy' });
+    const ready = (activeTheme = null) => ThemeManager.prototype.waitForThemeReady.call({ activeTheme }, 100);
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.stubGlobal('requestAnimationFrame', vi.fn((fn) => setTimeout(fn, 16)));
+        vi.stubGlobal('cancelAnimationFrame', vi.fn(clearTimeout));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    it('keeps the original deadline if the window stops painting after a theme change', async () => {
+        const listeners = eventBus.listenerCount(EVENTS.THEME_CHANGED);
+        const result = vi.fn();
+        requestAnimationFrame.mockReturnValue(0);
+        ready().then(result);
+        await vi.advanceTimersByTimeAsync(95);
+        changed();
+        changed();
+        expect(eventBus.listenerCount(EVENTS.THEME_CHANGED)).toBe(listeners);
+        expect(requestAnimationFrame).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(4);
+        expect(result).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(result).toHaveBeenCalledExactlyOnceWith(false);
+        expect(cancelAnimationFrame).toHaveBeenCalledExactlyOnceWith(0);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('waits for the first frame and clears the deadline on a normal entry', async () => {
+        const result = vi.fn();
+        ready().then(result);
+        changed();
+        await vi.advanceTimersByTimeAsync(15);
+        expect(result).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(result).toHaveBeenCalledExactlyOnceWith(true);
+        expect(cancelAnimationFrame).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('can finish without an animation frame API', async () => {
+        vi.stubGlobal('requestAnimationFrame', undefined);
+        const waiting = ready();
+        changed();
+        await expect(waiting).resolves.toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('ignores a change after timeout and does not delay an already active theme', async () => {
+        const listeners = eventBus.listenerCount(EVENTS.THEME_CHANGED);
+        const waiting = ready();
+        await vi.advanceTimersByTimeAsync(100);
+        await expect(waiting).resolves.toBe(false);
+        changed();
+        await expect(ready({ isActive: true })).resolves.toBe(true);
+        expect(requestAnimationFrame).not.toHaveBeenCalled();
+        expect(eventBus.listenerCount(EVENTS.THEME_CHANGED)).toBe(listeners);
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

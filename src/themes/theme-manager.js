@@ -2937,26 +2937,24 @@ export class ThemeManager {
         }
 
         return new Promise((resolve) => {
-            let settled = false;
-            const timer = setTimeout(() => {
-                if (!settled) {
-                    settled = true;
-                    // Defined immediately below before this timer can run.
-                    // eslint-disable-next-line no-use-before-define
-                    unsubscribe();
-                    console.warn('[ThemeManager] Theme readiness timed out after', timeoutMs, 'ms');
-                    resolve(false);
-                }
-            }, timeoutMs);
-
-            const unsubscribe = eventBus.on(EVENTS.THEME_CHANGED, () => {
-                if (!settled) {
-                    settled = true;
+            // A backgrounded window can deliver THEME_CHANGED and then
+            // stop presenting frames. The original budget covers both.
+            let timer;
+            let frame = null;
+            const unsubscribe = eventBus.once(EVENTS.THEME_CHANGED, () => {
+                const ready = () => {
                     clearTimeout(timer);
-                    unsubscribe();
-                    requestAnimationFrame(() => resolve(true));
-                }
+                    resolve(true);
+                };
+                if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(ready);
+                else ready();
             });
+            timer = setTimeout(() => {
+                unsubscribe();
+                if (frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+                console.warn('[ThemeManager] Theme readiness timed out after', timeoutMs, 'ms');
+                resolve(false);
+            }, timeoutMs);
         });
     }
 
