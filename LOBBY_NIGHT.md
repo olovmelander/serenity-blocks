@@ -1078,3 +1078,42 @@ renderer and mock network, independent of production hardware.
   56902 drops, 18411 duplicates, 53798 reordered, 15220 reliable replays.
   Zero send / decode failures, stranded timers or exhausted retries.
   Next collect trialG, build at cd9f822 and rerun full regressions.
+
+**06:14, 28 December.** Previous log da9c7cb. Last code cd9f822.
+Tree clean during full run all51, 28174 passes so far, no failures yet.
+
+- TrialG, same command as trialF with r47 repeated four times. Both
+  passed 12/12 with all 384 inputs, no false timeouts. Median/p95 ms
+  from menu request to usable list 16503/25604 → 15080/21335, slowest
+  entry task per client 3060/5497 → 2708/3910. Recovery 436/678 → 405/771.
+  GPU queue wait 14018/18901 → 11269/16887 but maximum 22713. Median
+  samples 12 → 14, worst frame gaps 10975/13383 → 9258/10383. One
+  8106 ms task in trialG_1_r47_first1 included an 8100 ms Chromium
+  compositor commit with only 8 ms thread CPU. Large variance still
+  prevents direct hardware estimates. The 12 trials use independent
+  Chromium processes bridged by a simulated wire. No native Steam.
+- taskset -c 4 npm run build on cd9f822 passed in 122 s, 2475 modules,
+  1215 files. 589 MiB. Boot 3 chunks / 12 KB plus 4 / 1394 KB.
+  Bundle size warnings. Both artifact and shipped string gates passed.
+  CPUS=4 bash "$d/desktop-check.sh" r51 51. Electron 44.9.3 with Xvfb
+  and a disposable profile. Via preload with synthetic IPC both v1 and
+  v2 exactly matched 3072 snapshots advanced by 40 ms per tick plus
+  256 on real timers. No decode, validation, drop or send errors, no
+  packets remaining. Desktop D-Bus service warnings on this host.
+- CPUS=3,4 bash "$d/extended-browser.sh" QA51 ledger edges hud denied-pad
+  ok-pad cursor-sleep display slow missing denied offline. All 11
+  production scenarios passed. 800×480 initial, Minimal Forest, scale
+  0.5. Ledger across 18 sizes plus 52 edge cases at DPR 2, Infinity
+  HUD/minimap, fullscreen, keyboard with gamepad permission denied and
+  allowed, cursor sleep and wake. Inspected 320×568, 568×320 and
+  800×480 captures. Peak 944 MiB. The two injected song list problems
+  logged 1 and 2 expected errors, both recovered on the second request.
+  Missing and denied AudioContext remained playable. No listening test.
+- Current work isolated in scratch to protect the full run. Confirmed
+  duplicate avatar IPC and lost simultaneous writes. Six red tests plus
+  disconnect coverage, seven green on revised52. Also reproduced the
+  641×360 Start button hidden behind chat, inaccessible invites and
+  a clipped roster. One red layout guard. Prototype revised53 passed
+  68 Chromium checks with Steam-shaped test IDs. Next integrate after
+  all51, rerun checks, then pair production builds. A 48-match local
+  three-page run with alternating backward clock corrections is running.
