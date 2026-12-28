@@ -33,6 +33,7 @@ const VERSUS_RULE_FILES = [
     'src/core/multiplayer/ffa/respawn.js',
     'src/core/multiplayer/ffa/board-helpers.js',
     'src/core/garbage.js',
+    'src/core/garbage-queue.js',
     'src/core/blind.js',
 ];
 /** The hand-computed pins of the core rules (scoring, levels, garbage mapping). */
@@ -109,7 +110,7 @@ const PINNED = {
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    versusRules: '7e608822fa3b86be',
+    versusRules: 'b2465980125aafb7',
     ruleFixtures: '9b08f8be44d04a50',
 };
 
