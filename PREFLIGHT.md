@@ -4,6 +4,88 @@ Started 2026-12-28 19:34 CET. Finish by **2026-12-29 08:00:00 +01:00**
 in Europe/Stockholm (07:00 UTC), earlier if complete. This is a new
 session. Earlier overnight logs and their deadlines remain historical.
 
+## What changed for players
+
+The most important fixes protect progress and let a player get back to
+a match. In a simulated Steam session an old delete could erase a newer
+file. Switching accounts could also expose the wrong queued operation
+or the previous player's stats. Pending work now belongs to a specific
+account and file (d3bdd21, adaa01f, 041a498). The tests used disposable
+storage with the real handlers. No live Steam saves were touched.
+
+- **Online play.** A retry no longer erases a confirmed input boundary.
+  A completed request cannot freeze the same player a second time.
+  In the failing eight-seat run, one interruption fell from 1,856 to
+  1,072 ms, a 42% reduction in that case (5c97c37, 7f6e072). A failed draw on one
+  opponent now leaves other boards updating and can recover (5df15af).
+- **Rounds and modes.** Fixed timed ties and double-counted totals in
+  shared local match logic (0fe4904, 243e4b4). Leaving an Odyssey duel
+  can cancel an unfinished opponent load (340d953). Checkpoint replay
+  state no longer hides cells in the next normal game (25b143a).
+- **Touch and displays.** Scrolling the warning no longer dismisses it.
+  Short landscape screens keep the Settings tabs usable. Forest covers
+  the screen during rotation and the preview tiles stay inside the
+  queue. Verified 24 of 24 preview cases, previously zero (8efd4c7,
+  2a7634d, ec8394d, dc806e6). Desktop borderless uses the primary
+  work area, including its offset (31cadfe).
+- **Speed.** Bot planning used 14.3% less median CPU with 1,488 matching
+  choices (67b5d1a). Rebuilding outlines for a grouped stack took 198
+  instead of 577 microseconds, down 65.6% (56b56e1). All 500 sampled
+  Phaser command buffers matched. These are isolated costs. The
+  median time to show a remote move changed from 107.7 to 105.8 ms and varied with
+  run order. No reliable overall frame-rate or lobby gain established.
+
+## Verification and release limits
+
+**33,630 tests passed, zero failed, three conditional skips.**
+All 3,649 checks in the 233-file multiplayer group passed without
+skips. The recovery kit lists results by test file.
+The two tests for older Three.js bindings and the High-only shader
+test on Minimal are the same conditional skips as at the start.
+
+| Evidence | Coverage |
+|---|---|
+| Serialized mock multiplayer | All 20 partitions, 84 election variants, 192 mixed-version results and 410 impaired-link result views agreed. All 996 displayed deciding boards matched. |
+| Virtual endurance | 500 rematches with host migration, 1,000 disconnects, 3,000 matching result views. Also 1,000 mode starts and 500 theme switches with simulated dependencies and teardown checks. |
+| Deterministic gameplay | 1,646,088 placements across 52 seeds and six rates from 30 to 400 FPS in solo, Infinity and four-player local play. Matched the starting revision. |
+| Production browser | Single Player, Infinity, Serenity, Local Versus, restart, phone intro and rotation. Separate development tests used independent Chromium clients and an impaired mock network. |
+| Automated mode checks | Odyssey, Stillfall, Sukha Sessions, team and last-player rules, bots, menus, replay, gamepad handling and audio logic. Hardware and full campaign playthroughs remain open. |
+| Release tooling | Web build, Pages artifact, local unsigned Linux package, native symbol loading, types, boundaries and both dependency audits passed. Nine development advisories reduced to zero. |
+
+**Before a public release, in priority order**
+
+1. Investigate the 29 active input holds over one second that remain
+   in 60 simulated games. The worst was 1.84 s. Confirm the ordered
+   transport and capture delays with two live Steam clients. Keep the
+   safety checks that stop late input moving the wrong piece.
+2. Repeat cold launches and lobby entry on native graphics. One
+   software-rendered Electron run recovered from a GPU process exit.
+   The worker now rejects such trials (380aabc). The menu appeared
+   earlier in a small software test, while the subsequent list took
+   longer. Hardware FPS remains unmeasured. Keep the same effects and settings.
+3. Exercise real controllers, phone browsers and account switching.
+   The store build needs the release Steam AppID and privacy contact.
+   Review the remaining source lint debt, 56 errors and 2,773 warnings.
+   The stricter CI ceiling passes. No rules disabled.
+
+On the gaming PC use Node 24 LTS (24.15+), run `npm ci` in a fresh
+checkout of this branch, then `node scripts/native-bench.mjs`.
+See [the benchmark guide](docs/NATIVE_BENCH.md) for controlled runs,
+the multiplayer command and interpretation.
+
+**Local handoff** · `codex/serenity-preflight-2026-12-28` from
+6cf8def240cc2ccb824608b3122109063509dbfd. Final game code dc806e6,
+last engineering change 380aabc, suite checkpoint ec6076a. The report
+commit is listed by `git log -1 --oneline` and in FINAL-GIT.txt in
+the kit. The kit contains a verified incremental Git bundle, recovery
+instructions and compact evidence. Main, GitHub and Pages were left
+unchanged. No failed checkpoints or work in progress.
+
+## Starting point and chronological log
+
+The next actions below describe work at each checkpoint. The release
+limits above supersede earlier interim findings.
+
 - Clean working tree and index on codex/serenity-overnight-2026-12-27
   at 82b3f9c4, same tree as the merged main. No user edits or untracked
   files. Read AGENTS.md, architecture index and prior reports.
@@ -979,3 +1061,37 @@ recheck release readiness. No failed Git checkpoints.
   CPUS=0,1,2,3 WORKERS=4 bash "$d/qa-tools/full.sh" all with the
   tree clean, inspect named skips and multiplayer coverage, then
   verify the branch and recovery bundle.
+
+## Final checks · 2026-12-28 23:12 CET
+
+- The full run from ec6076a finished at 23:12:16 CET, before the
+  08:00 limit. No file changes during the run. Vitest 4.1.12 with
+  Node 24.22.3 on Linux AMD EPYC 9V45, four CPU equivalents. Used
+  taskset -c 0,1,2,3 npm test -- --maxWorkers=4 --no-cache --reporter=verbose
+  as above. 829.97 s. All 1,743 files passed. 33,630 passed (+199
+  vs 33,431 at 6cf8def), zero failures. Three skips confirmed in
+  three-precompile-live-restore.test.js (two r186-only checks)
+  and crystal-cave-shaders.test.js (High-only composite on Minimal).
+  No changes to those files.
+- python3 "$d/qa-tools/verify-results.py" "$d/qa-tools/all" verified
+  3,649 passed in all 233 selected multiplayer files, no skips. Matched
+  the file summary to all tracked Vitest paths. The review kit includes
+  evidence/checks/test-files.tsv, test-details.txt and full-suite.txt.
+  The source lint ratchet only scans src. The worker's separate inherited
+  lint output is recorded above.
+- Reviewed the cumulative diff from 6cf8def. No added lint disables or
+  skipped tests. The barrier test now requires the original READY time
+  and a pending resend, plus a single flush. No shipped game changes
+  since the final Vite build at dc806e6. Confirmed no further network
+  changes since the integrated simulations. No visual quality changes.
+- Verified restoration of all 667 new Git objects through ec6076a
+  in an isolated bare repository. Checked the kit paths and setup,
+  saved the comparison evidence and removed the temporary desktop
+  packages and profiles. The final bundle includes this report too.
+  From the extracted zip follow README.md with a complete checkout
+  containing 6cf8def. Use FINAL-GIT.txt to compare the restored tip.
+  Chronological log paths reference the original scratch run. The
+  bot archive is expanded under bot/ in the kit.
+- Next priority is to confirm GPU stability and delays in real Steam
+  matches before considering a release. No push or deployment requested
+  for this new session. All changes on the local task branch.
