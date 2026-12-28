@@ -83,6 +83,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.p2BoardScene = null;
         this.phaserGames = [];
         this._boardCreationGeneration = 0;
+        this._boardResizeFrame = null;
 
         // Canvas references for next pieces
         this.p1NextCanvases = [];
@@ -724,39 +725,19 @@ export class LocalMultiplayerMode extends BaseGameMode {
      * Handle window resize
      */
     onResize() {
-        // Recalculate block size based on new window dimensions
-        const newBlockSize = this._calculateDynamicBlockSize();
+        this.currentBlockSize = this._calculateDynamicBlockSize();
+        this._updateBoardCSSVariables(this.currentBlockSize);
 
-        // Always update to ensure smooth resizing
-        // if (this.currentBlockSize === newBlockSize) {
-        //     return;
-        // }
-
-        console.log(`[LocalMultiplayer] onResize called. Current: ${this.currentBlockSize}, New: ${newBlockSize}`);
-        this.currentBlockSize = newBlockSize;
-
-        // Update CSS variables for UI - this controls the visual size of the container
-        this._updateBoardCSSVariables(newBlockSize);
-
-        // Force a DOM reflow so the browser recalculates element sizes
-        // before Phaser checks the parent container dimensions
-        const gameArea = document.querySelector('.multiplayer-game-area');
-        if (gameArea) {
-            // Reading offsetHeight forces a synchronous reflow
-            void gameArea.offsetHeight;
-        }
-
-        // Phaser Scale.FIT will automatically handle the canvas scaling because the parent container size changed
-        // Use requestAnimationFrame to ensure the DOM has fully updated before refreshing Phaser
-        if (this.phaserGames && this.phaserGames.length > 0) {
-            requestAnimationFrame(() => {
-                this.phaserGames.forEach((game) => {
-                    if (game && game.scale) {
-                        game.scale.refresh();
-                    }
-                });
-            });
-        }
+        // A resize burst only needs one Phaser measurement of the latest layout.
+        // Leave layout to the browser until Scale.FIT reads the parent dimensions.
+        const games = this.phaserGames;
+        if (!games?.length || this._boardResizeFrame != null) return;
+        const generation = this._boardCreationGeneration;
+        this._boardResizeFrame = requestAnimationFrame(() => {
+            if (generation !== this._boardCreationGeneration) return;
+            this._boardResizeFrame = null;
+            games.forEach((game) => game?.scale?.refresh());
+        });
     }
 
     /**
@@ -1235,6 +1216,10 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     _destroySeparatePhaserGames() {
+        if (this._boardResizeFrame != null) {
+            cancelAnimationFrame(this._boardResizeFrame);
+            this._boardResizeFrame = null;
+        }
         destroyLocalMultiplayerBoards(this);
     }
 
