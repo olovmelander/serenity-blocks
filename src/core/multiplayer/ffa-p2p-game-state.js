@@ -132,6 +132,7 @@ import {
     buildStateSnapshot as buildFfaStateSnapshot,
     calculateStateDigest as calculateFfaStateDigest,
     hasSignificantStateChanges as ffaHasSignificantStateChanges,
+    rememberBroadcastState,
 } from './ffa/snapshot-codec.js';
 import {
     queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement, movementBufferBlocked,
@@ -2040,24 +2041,8 @@ export class FFAGameStateP2P {
         this.snapshotSeq += 1;
         this._lastStateBroadcastTime = sessionTimeMs();
 
-        // Update last broadcast state snapshots
-        for (const [steamId, player] of this.players) {
-            this.lastBroadcastState.set(steamId, {
-                score: player.gameState.score,
-                lines: player.gameState.lines,
-                level: player.gameState.level,
-                currentPieceY: player.gameState.currentPiece?.y,
-                currentPieceX: player.gameState.currentPiece?.x,
-                dropCounter: player.gameState.dropCounter,
-                garbagePending: player.garbageQueue.getTotalLines(),
-                frags: player.frags,
-                isAlive: player.isAlive,
-                awaitingSpawn: player.awaitingSpawn === true,
-                hotPotatoGeneration: this.hotPotatoState?.generation || 0,
-            });
-        }
-
         const state = this.buildStateSnapshot();
+        rememberBroadcastState(this, state);
         const skipPeers = this._getDownloadJoinBlockedPeers();
         this.network.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state, skipPeers.size > 0 ? { skipPeers } : {});
         if (this._netDiagEnabled) {

@@ -153,6 +153,36 @@ export function calculateStateDigest(players) {
 }
 
 /**
+ * Copy scalars from the outgoing frame. Pieces rotate in place and the pool
+ * can reuse a piece on the very next lock. Keep one record per seat.
+ * @param {any} game
+ * @param {AuthoritativeStateSnapshot} state
+ */
+export function rememberBroadcastState(game, state) {
+    for (const player of state.players) {
+        let last = game.lastBroadcastState.get(player.steamId);
+        if (!last) {
+            last = {};
+            game.lastBroadcastState.set(player.steamId, last);
+        }
+        last.score = player.score;
+        last.lines = player.lines;
+        last.level = player.level;
+        last.currentPieceX = player.currentPiece?.x;
+        last.currentPieceY = player.currentPiece?.y;
+        last.currentPieceType = player.currentPiece?.type;
+        last.rotation = player.currentPiece?.rotation;
+        last.piecesPlaced = player.piecesPlaced;
+        last.dropCounter = player.dropCounter;
+        last.garbagePending = player.garbagePending;
+        last.frags = player.frags;
+        last.isAlive = player.isAlive;
+        last.awaitingSpawn = player.awaitingSpawn;
+        last.hotPotatoGeneration = state.hotPotatoState?.generation || 0;
+    }
+}
+
+/**
  * Check if any player state has changed significantly since the last broadcast.
  * Used to avoid broadcasting when nothing has changed.
  * @param {any} game - the FFAGameStateP2P instance
@@ -188,6 +218,10 @@ export function hasSignificantStateChanges(game) {
             || lastState.level !== currentState.level
             || lastState.currentPieceY !== currentState.currentPiece?.y
             || lastState.currentPieceX !== currentState.currentPiece?.x
+            || lastState.currentPieceType !== currentState.currentPiece?.type
+            || lastState.rotation !== currentState.currentPiece?.rotation
+            || lastState.piecesPlaced !== currentState.piecesPlaced
+            || lastState.awaitingSpawn !== (player.awaitingSpawn === true)
             || lastState.dropCounter !== currentState.dropCounter
             || lastState.garbagePending !== player.garbageQueue.getTotalLines()
             || player.frags !== lastState.frags
