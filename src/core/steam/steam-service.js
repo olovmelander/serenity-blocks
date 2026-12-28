@@ -74,6 +74,7 @@ class SteamService {
 
         // Connection monitoring
         this.connectionCheckInterval = null;
+        this._connectionCheck = null;
         this.wasOnline = false;
 
         // Initialization state
@@ -139,6 +140,8 @@ class SteamService {
         emitInitFailed = false,
         source = 'unknown',
     } = {}) {
+        // A pushed status takes precedence over a check still waiting on IPC.
+        this._cancelConnectionCheck();
         const nextInitialized = !!status?.initialized;
         const nextPending = !!status?.pending;
         const hasIdentity = Boolean(
@@ -395,6 +398,8 @@ class SteamService {
      * Enter offline mode with cached/default data
      */
     _enterOfflineMode() {
+        this._cancelConnectionCheck();
+        this.wasOnline = false;
         this.initialized = false;
         this.isOnline = false;
         this.initPending = false;
@@ -460,8 +465,8 @@ class SteamService {
         }
 
         this.connectionCheckInterval = setInterval(async () => {
-            await this._checkConnection();
-            if (this.isOnline) this.records.flush();
+            const current = await this._checkConnection();
+            if (current && this.isOnline) this.records.flush();
         }, STEAM_CONNECTION.CHECK_INTERVAL_MS);
 
         console.log(`[SteamService] Connection monitoring started (every ${STEAM_CONNECTION.CHECK_INTERVAL_MS / 1000}s)`);
@@ -471,19 +476,31 @@ class SteamService {
      * Stop connection monitoring
      */
     _stopConnectionMonitoring() {
+        this._cancelConnectionCheck();
         if (this.connectionCheckInterval) {
             clearInterval(this.connectionCheckInterval);
             this.connectionCheckInterval = null;
         }
     }
 
-    /**
-     * Check if Steam is still connected
-     */
+    _cancelConnectionCheck() {
+        this._connectionCheck?.cancel();
+        this._connectionCheck = null;
+    }
+
+    /** A retired poll must neither publish a stale result nor flush records. */
     async _checkConnection() {
-        if (!ipcRenderer) {
-            return;
-        }
+        if (!ipcRenderer) return false;
+        this._cancelConnectionCheck();
+        const check = {};
+        this._connectionCheck = check;
+        const deadline = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Timeout')), STEAM_CONNECTION.TIMEOUT_MS);
+            check.cancel = () => {
+                clearTimeout(timer);
+                resolve(false);
+            };
+        });
 
         try {
             const isOnline = await Promise.race([
@@ -491,11 +508,14 @@ class SteamService {
                     try {
                         return await ipcRenderer.invoke(STEAM_IPC.CHECK_CONNECTION);
                     } catch (err) {
-                        return await ipcRenderer.invoke(STEAM_IPC.IS_INITIALIZED);
+                        if (this._connectionCheck !== check) return false;
+                        return ipcRenderer.invoke(STEAM_IPC.IS_INITIALIZED);
                     }
                 })(),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), STEAM_CONNECTION.TIMEOUT_MS)),
+                deadline,
             ]);
+            check.cancel();
+            if (this._connectionCheck !== check) return false;
 
             if (isOnline && !this.wasOnline) {
                 // Reconnected
@@ -505,8 +525,11 @@ class SteamService {
                 this.emit(STEAM_EVENTS.RECONNECTED);
                 this.emit(STEAM_EVENTS.CONNECTED);
                 await this._flushOfflineQueue();
+                if (this._connectionCheck !== check) return false;
                 await this.refreshStatsCache();
+                if (this._connectionCheck !== check) return false;
                 await this.refreshCapabilities();
+                if (this._connectionCheck !== check) return false;
                 this._updateConnectionState();
             } else if (!isOnline && this.wasOnline) {
                 // Disconnected
@@ -517,14 +540,19 @@ class SteamService {
                 this._updateConnectionState();
             }
         } catch (err) {
-            if (this.wasOnline) {
+            if (this._connectionCheck === check && this.wasOnline) {
                 console.log('[SteamService] ⚠️ Lost connection to Steam:', err.message);
                 this.isOnline = false;
                 this.wasOnline = false;
                 this.emit(STEAM_EVENTS.DISCONNECTED);
                 this._updateConnectionState();
             }
+        } finally {
+            check.cancel();
         }
+        if (this._connectionCheck !== check) return false;
+        this._connectionCheck = null;
+        return true;
     }
 
     /**

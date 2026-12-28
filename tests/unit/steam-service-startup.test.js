@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STEAM_EVENTS, STEAM_IPC } from '../../src/core/steam/steam-config.js';
+import {
+    afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { STEAM_CONNECTION, STEAM_EVENTS, STEAM_IPC } from '../../src/core/steam/steam-config.js';
 
 function createLocalStorageMock() {
     const store = new Map();
@@ -87,6 +89,69 @@ describe('SteamService startup state handling', () => {
     afterEach(() => {
         vi.useRealTimers();
         vi.unstubAllGlobals();
+    });
+
+    async function onlineService() {
+        const status = { initialized: true, connected: true, steamId: '23' };
+        const harness = createElectronApiHarness(status);
+        vi.stubGlobal('window', { electronAPI: harness.electronAPI });
+        const { SteamService } = await import('../../src/core/steam/steam-service.js');
+        const service = new SteamService();
+        await service._syncFromMainProcessStatus(status);
+        return { service, status, invoke: harness.electronAPI.invoke };
+    }
+
+    it('disarms the timeout as soon as the connection check succeeds or falls back', async () => {
+        const { service, invoke } = await onlineService();
+        const before = vi.getTimerCount();
+        await service._checkConnection();
+        invoke.mockRejectedValueOnce(new Error('older bridge'));
+        await service._checkConnection();
+        expect(invoke).toHaveBeenLastCalledWith(STEAM_IPC.IS_INITIALIZED);
+        expect(service.isOnline).toBe(true);
+        expect(vi.getTimerCount()).toBe(before);
+    });
+
+    it('keeps a fresh connection status when an older check reports disconnection', async () => {
+        const { service, status, invoke } = await onlineService();
+        const disconnected = vi.fn();
+        service.on(STEAM_EVENTS.DISCONNECTED, disconnected);
+        const deferred = Promise.withResolvers();
+        invoke.mockReturnValueOnce(deferred.promise);
+        const poll = service._checkConnection();
+        await service._syncFromMainProcessStatus(status);
+        deferred.resolve(false);
+        await poll;
+        expect(disconnected).not.toHaveBeenCalled();
+        expect(service.isOnline).toBe(true);
+    });
+
+    it('retires a pending check and its timer when monitoring stops', async () => {
+        const { service, invoke } = await onlineService();
+        const before = vi.getTimerCount();
+        const deferred = Promise.withResolvers();
+        invoke.mockReturnValueOnce(deferred.promise);
+        const poll = service._checkConnection();
+        service._stopConnectionMonitoring();
+        expect(vi.getTimerCount()).toBe(before);
+        deferred.resolve(false);
+        await poll;
+        expect(service.isOnline).toBe(true);
+    });
+
+    it('still reports a real timeout once and ignores the belated success', async () => {
+        const { service, invoke } = await onlineService();
+        const disconnected = vi.fn();
+        service.on(STEAM_EVENTS.DISCONNECTED, disconnected);
+        const deferred = Promise.withResolvers();
+        invoke.mockReturnValueOnce(deferred.promise);
+        const poll = service._checkConnection();
+        await vi.advanceTimersByTimeAsync(STEAM_CONNECTION.TIMEOUT_MS);
+        await poll;
+        deferred.resolve(true);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(service.isOnline).toBe(false);
+        expect(disconnected).toHaveBeenCalledOnce();
     });
 
     it('reports connecting while main-process Steam bootstrap is still pending', async () => {
