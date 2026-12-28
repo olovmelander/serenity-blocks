@@ -16,7 +16,7 @@ import { getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.j
 import { NetworkImpairmentHarness, resolveImpairmentBootConfig } from '../network/network-impairment.js';
 import { PeerLiveness } from '../network/peer-liveness.js';
 import { MAX_HOST_PACKET_BYTES, MAX_PEER_PACKET_BYTES, PeerIntake } from '../network/peer-intake.js';
-import { hydrateBinarySnapshot } from '../network/snapshot-contract.js';
+import { consumeBinaryDelta, hydrateBinarySnapshot } from '../network/snapshot-contract.js';
 import {
     decodeSnapshotFrameV2,
     encodeSnapshotFrameV2,
@@ -556,8 +556,6 @@ export class SteamNetworking {
             this.currentLobbyId = lobbyId;
             this.matchId = lobbyId;
             this.hostSteamId = await ipcRenderer.invoke('steam:getLobbyOwner', lobbyId);
-
-            return;
         } catch (err) {
             console.error('❌ Failed to join lobby:', err);
             throw err;
@@ -1236,6 +1234,49 @@ export class SteamNetworking {
         return true;
     }
 
+    /** Decode the shared body before either transport attaches its metadata. */
+    _decodeSnapshotBody(binaryBuffer, fromSteamId, isDelta) {
+        this.binaryDecoder ??= getBinaryDecoder();
+        if (!isDelta) {
+            this.packetStats.keyframesReceived += 1;
+            const packed = this.binaryDecoder.decodeSnapshot(binaryBuffer);
+            if (!packed) throw new Error('Decoded keyframe snapshot is empty');
+            return { packed, baseline: null };
+        }
+
+        this.packetStats.deltasReceived += 1;
+        const baseline = this.incomingSnapshotBaselines.get(fromSteamId);
+        if (!baseline) {
+            this.packetStats.missingBaselineDeltas += 1;
+            this._awaitKeyframe(fromSteamId, 'missing_delta_baseline');
+            return null;
+        }
+        const tick = this.binaryDecoder.peekDeltaBaselineTick(binaryBuffer);
+        if (tick != null && typeof baseline.tick === 'number') {
+            if (tick < baseline.tick) {
+                this.packetStats.staleDeltasDropped += 1;
+                return null;
+            }
+            if (tick > baseline.tick) {
+                this.packetStats.aheadOfBaselineDeltas += 1;
+                this._awaitKeyframe(fromSteamId, 'delta_ahead_of_baseline');
+                return null;
+            }
+        }
+
+        const packed = this.binaryDecoder.decodeDeltaSnapshot(binaryBuffer, baseline);
+        if (!packed) throw new Error('Decoded delta snapshot is empty');
+        return { packed, baseline };
+    }
+
+    _acceptSnapshotBody(fromSteamId, { packed, baseline }, metadata) {
+        this.undecodableDeltaRuns.delete(fromSteamId);
+        if (baseline) return consumeBinaryDelta(packed, baseline, metadata);
+        const snapshot = hydrateBinarySnapshot(packed, metadata);
+        this.incomingSnapshotBaselines.set(fromSteamId, packed);
+        return snapshot;
+    }
+
     _decodeEnvelopePayload(envelope, fromSteamId) {
         let { payload } = envelope;
 
@@ -1246,50 +1287,14 @@ export class SteamNetworking {
         if (payload && payload._binary === true && payload._data) {
             const wrapper = payload;
             try {
-                if (!this.binaryDecoder) {
-                    this.binaryDecoder = getBinaryDecoder();
-                }
                 const binaryBuffer = this._base64ToArrayBuffer(wrapper._data);
                 this._recordSnapshotPayloadBytes(
                     'received',
                     wrapper._encodedSize || binaryBuffer.byteLength,
                 );
-                /** @type {BinaryStateSnapshotV7|null} */
-                let packedSnapshot = null;
-                if (wrapper._delta) {
-                    this.packetStats.deltasReceived += 1;
-                    const baseline = this.incomingSnapshotBaselines.get(fromSteamId);
-                    if (!baseline) {
-                        this.packetStats.missingBaselineDeltas += 1;
-                        this._awaitKeyframe(fromSteamId, 'missing_delta_baseline');
-                        return { drop: true };
-                    }
-
-                    const deltaBaselineTick = this.binaryDecoder.peekDeltaBaselineTick(binaryBuffer);
-                    if (deltaBaselineTick != null && typeof baseline.tick === 'number') {
-                        if (deltaBaselineTick < baseline.tick) {
-                            this.packetStats.staleDeltasDropped += 1;
-                            return { drop: true };
-                        }
-                        if (deltaBaselineTick > baseline.tick) {
-                            this.packetStats.aheadOfBaselineDeltas += 1;
-                            this._awaitKeyframe(fromSteamId, 'delta_ahead_of_baseline');
-                            return { drop: true };
-                        }
-                    }
-
-                    const decodedDelta = this.binaryDecoder.decodeDeltaSnapshot(binaryBuffer, baseline);
-                    if (!decodedDelta) throw new Error('Decoded delta snapshot is empty');
-                    packedSnapshot = decodedDelta;
-                } else {
-                    this.packetStats.keyframesReceived += 1;
-                    const decodedSnapshot = this.binaryDecoder.decodeSnapshot(binaryBuffer);
-                    if (!decodedSnapshot) throw new Error('Decoded keyframe snapshot is empty');
-                    packedSnapshot = decodedSnapshot;
-                    this.incomingSnapshotBaselines.set(fromSteamId, packedSnapshot);
-                }
-                this.undecodableDeltaRuns.delete(fromSteamId);
-                payload = hydrateBinarySnapshot(packedSnapshot, {
+                const body = this._decodeSnapshotBody(binaryBuffer, fromSteamId, wrapper._delta);
+                if (!body) return { drop: true };
+                payload = this._acceptSnapshotBody(fromSteamId, body, {
                     digest: wrapper._digest,
                     roundGeneration: wrapper._gen,
                     migrationEpoch: wrapper._migrationEpoch,
@@ -1312,59 +1317,21 @@ export class SteamNetworking {
     _decodeRawSnapshotPayload(frame, fromSteamId) {
         const isDelta = frame.kind === SnapshotFrameKind.DELTA;
         try {
-            if (!this.binaryDecoder) {
-                this.binaryDecoder = getBinaryDecoder();
-            }
             const binaryBuffer = frame.body.slice().buffer;
             this._recordSnapshotPayloadBytes('received', binaryBuffer.byteLength);
 
-            /** @type {BinaryStateSnapshotV7|null} */
-            let packedSnapshot = null;
-            if (isDelta) {
-                this.packetStats.deltasReceived += 1;
-                const baseline = this.incomingSnapshotBaselines.get(fromSteamId);
-                if (!baseline) {
-                    this.packetStats.missingBaselineDeltas += 1;
-                    this._awaitKeyframe(fromSteamId, 'missing_delta_baseline');
-                    return { drop: true };
-                }
-
-                const deltaBaselineTick = this.binaryDecoder.peekDeltaBaselineTick(binaryBuffer);
-                if (deltaBaselineTick != null && typeof baseline.tick === 'number') {
-                    if (deltaBaselineTick < baseline.tick) {
-                        this.packetStats.staleDeltasDropped += 1;
-                        return { drop: true };
-                    }
-                    if (deltaBaselineTick > baseline.tick) {
-                        this.packetStats.aheadOfBaselineDeltas += 1;
-                        this._awaitKeyframe(fromSteamId, 'delta_ahead_of_baseline');
-                        return { drop: true };
-                    }
-                }
-
-                packedSnapshot = this.binaryDecoder.decodeDeltaSnapshot(binaryBuffer, baseline);
-                if (!packedSnapshot) throw new Error('Decoded protocol-v2 delta snapshot is empty');
-            } else {
-                this.packetStats.keyframesReceived += 1;
-                packedSnapshot = this.binaryDecoder.decodeSnapshot(binaryBuffer);
-                if (!packedSnapshot) throw new Error('Decoded protocol-v2 keyframe snapshot is empty');
-            }
-
-            if (packedSnapshot.players.length !== frame.acknowledgements.length) {
+            const body = this._decodeSnapshotBody(binaryBuffer, fromSteamId, isDelta);
+            if (!body) return { drop: true };
+            if (body.packed.players.length !== frame.acknowledgements.length) {
                 throw new Error('Protocol-v2 acknowledgement/player count changed during decode');
             }
             /** @type {Record<string, number>} */
             const acknowledgements = {};
-            packedSnapshot.players.forEach((player, index) => {
+            body.packed.players.forEach((player, index) => {
                 acknowledgements[player.steamId] = frame.acknowledgements[index];
             });
-            if (!isDelta) {
-                this.incomingSnapshotBaselines.set(fromSteamId, packedSnapshot);
-            }
-            this.undecodableDeltaRuns.delete(fromSteamId);
-
             return {
-                payload: hydrateBinarySnapshot(packedSnapshot, {
+                payload: this._acceptSnapshotBody(fromSteamId, body, {
                     digest: frame.digest,
                     roundGeneration: frame.roundGeneration,
                     migrationEpoch: frame.migrationEpoch,
@@ -2125,8 +2092,9 @@ export class SteamNetworking {
                 // migration: the peer promoted itself and rewrote its own hostSteamId, so
                 // every cross-host packet now mismatches). Throttled-warn so it's
                 // diagnosable instead of an invisible blackhole.
-                const reason = envelope.matchId !== this.matchId ? 'matchId'
-                    : (envelope.matchNonce !== this.matchNonce ? 'matchNonce' : 'hostSteamId');
+                let reason = 'hostSteamId';
+                if (envelope.matchId !== this.matchId) reason = 'matchId';
+                else if (envelope.matchNonce !== this.matchNonce) reason = 'matchNonce';
                 const now = Date.now();
                 this._envDropWarn = this._envDropWarn || {};
                 if (!this._envDropWarn[reason] || now - this._envDropWarn[reason] > 2000) {

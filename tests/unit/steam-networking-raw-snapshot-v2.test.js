@@ -242,6 +242,49 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
         });
     });
 
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('hands off only fresh delta boards on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, version);
+        const peer = makePeer(version);
+        const received = [];
+        peer.on(MessageTypes.GAME_STATE_FULL, (message) => received.push(message.data));
+        const send = (tick, type) => {
+            const state = makeSnapshot({ tick });
+            state.players[0].grid[23][2] = { type };
+            state.players[1].grid[23][3] = { type: 'T' };
+            state.players[0].currentPiece = {
+                type: 'I', x: 2, y: 1, rotation: 1,
+            };
+            host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state);
+            peer.handleMockP2PMessage(structuredClone(host.broadcastChannel.postMessage.mock.lastCall[0]));
+            vi.advanceTimersByTime(60);
+            return received.at(-1).players;
+        };
+        send(10, 'L');
+        const key = peer.incomingSnapshotBaselines.get(HOST_ID);
+        const saved = structuredClone(key);
+        const decode = vi.spyOn(peer.binaryDecoder, 'decodeDeltaSnapshot');
+        const [changed, stable] = send(11, 'O');
+        const raw = decode.mock.results[0].value.players;
+        expect(changed.grid).toBe(raw[0].grid);
+        expect(changed.lockedPieces).toBe(raw[0].lockedPieces);
+        expect(stable.grid).not.toBe(raw[1].grid);
+        expect(stable.lockedPieces).not.toBe(raw[1].lockedPieces);
+        const shape = structuredClone(changed.currentPiece.shape);
+        for (const board of [changed, stable]) {
+            board.lockedPieces[0].shape[0][0] = 9;
+            board.grid[23].find(Boolean).color = '#123456';
+        }
+        changed.currentPiece.shape[0][0] = 9;
+        expect(key).toEqual(saved);
+        const [next, other] = send(12, 'L');
+        expect(received.map((state) => state.tick)).toEqual([10, 11, 12]);
+        expect(next.currentPiece.shape).toEqual(shape);
+        expect(next.grid).toEqual(saved.players[0].grid);
+        expect(other.grid).toEqual(saved.players[1].grid);
+        expect(other.lockedPieces).toEqual(saved.players[1].lockedPieces);
+    });
+
     it.each(['real', 'mock'])('round-trips keyframe then delta through the %s ingress', (mode) => {
         const host = makeHost();
         const messages = broadcastKeyframeAndDelta(host);

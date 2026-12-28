@@ -84,8 +84,7 @@ function copyGarbageEntries(entries) {
  * Turn the packed binary-v7 body into the explicit shape accepted by the live
  * snapshot consumer.
  *
- * Steam networking retains the raw `snapshot` (a decoded keyframe, or a delta
- * reconstructed against one) as the delta baseline for future frames, and the
+ * Steam networking retains each raw keyframe to reconstruct later deltas. The
  * live consumer adopts some nested arrays BY REFERENCE and then mutates them —
  * so the returned object must not alias the retained baseline on any mutable
  * nested field, or the next delta reconstruction is poisoned (a silent desync).
@@ -105,31 +104,59 @@ function copyGarbageEntries(entries) {
  * @returns {StateSnapshot}
  */
 export function hydrateBinarySnapshot(snapshot, metadata = {}) {
+    return hydrate(snapshot, metadata);
+}
+
+/**
+ * Consume an unretained result of decodeDeltaSnapshot exactly once. A changed
+ * grid and its reconstructed pieces are wholly new, down to each shape.
+ * Unchanged boards belong to the keyframe. Active shapes can point into the
+ * shared rotation tables even on a changed board, so always copy them.
+ * @param {BinaryStateSnapshotV7} delta
+ * @param {BinaryStateSnapshotV7} keyframe The exact baseline passed to the decoder.
+ * @param {SnapshotHydrationMetadata} [metadata]
+ * @returns {StateSnapshot}
+ */
+export function consumeBinaryDelta(delta, keyframe, metadata = {}) {
+    return hydrate(delta, metadata, keyframe);
+}
+
+/**
+ * @param {BinaryStateSnapshotV7} snapshot
+ * @param {SnapshotHydrationMetadata} metadata
+ * @param {BinaryStateSnapshotV7} [keyframe]
+ * @returns {StateSnapshot}
+ */
+function hydrate(snapshot, metadata, keyframe) {
     const acknowledgements = metadata.acknowledgements || {};
     const potato = metadata.hotPotatoState === undefined ? snapshot.hotPotatoState : metadata.hotPotatoState;
 
     return {
         ...snapshot,
-        players: snapshot.players.map((player) => ({
-            ...player,
-            grid: copyGridDeep(player.grid),
-            currentPiece: copyPiece(player.currentPiece),
-            nextPieces: Array.isArray(player.nextPieces) ? player.nextPieces.slice() : player.nextPieces,
-            garbageEntries: copyGarbageEntries(player.garbageEntries),
-            lockedPieces: Array.isArray(player.lockedPieces)
-                ? player.lockedPieces.map(copyPiece)
-                : player.lockedPieces,
-            blind: player.blind && copyBlind(player.blind),
-            lastInputSeq: acknowledgements[player.steamId],
-            interruptedClear: player.interruptedClear && copyInterruptedClear(player.interruptedClear),
-            seat: player.seat && {
-                ...player.seat,
-                pending: player.seat.pending && structuredClone(player.seat.pending),
-                weights: player.seat.weights.map(([id, weight]) => /** @type {[string, number]} */ ([id, weight])),
-            },
-            lastAttackerId: player.seat?.holder,
-            lockSeq: player.seat?.lockSeq,
-        })),
+        players: snapshot.players.map((player, index) => {
+            const previous = keyframe?.players[index];
+            const fresh = previous && previous.grid !== player.grid && previous.lockedPieces !== player.lockedPieces;
+            return {
+                ...player,
+                grid: fresh ? player.grid : copyGridDeep(player.grid),
+                currentPiece: copyPiece(player.currentPiece),
+                nextPieces: Array.isArray(player.nextPieces) ? player.nextPieces.slice() : player.nextPieces,
+                garbageEntries: copyGarbageEntries(player.garbageEntries),
+                lockedPieces: !fresh && Array.isArray(player.lockedPieces)
+                    ? player.lockedPieces.map(copyPiece)
+                    : player.lockedPieces,
+                blind: player.blind && copyBlind(player.blind),
+                lastInputSeq: acknowledgements[player.steamId],
+                interruptedClear: player.interruptedClear && copyInterruptedClear(player.interruptedClear),
+                seat: player.seat && {
+                    ...player.seat,
+                    pending: player.seat.pending && structuredClone(player.seat.pending),
+                    weights: player.seat.weights.map(([id, weight]) => /** @type {[string, number]} */ ([id, weight])),
+                },
+                lastAttackerId: player.seat?.holder,
+                lockSeq: player.seat?.lockSeq,
+            };
+        }),
         roundGeneration: metadata.roundGeneration,
         migrationEpoch: metadata.migrationEpoch,
         digest: metadata.digest,
