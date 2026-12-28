@@ -92,6 +92,25 @@ describe('multiplayer keyboard focus across rapid screen changes', () => {
         expect(document.activeElement).toBe(dialog.chat);
     });
 
+    it('reopens at the first row and reveals the new host action after changing roles', async () => {
+        results.show({}, { isHost: false });
+        await Promise.resolve();
+        paint();
+        expect(document.activeElement).toBe(results.returnLobbyBtn);
+        results.hide();
+        const stats = { scrollTo: vi.fn() };
+        results.container.scrollTo = vi.fn();
+        results.container.querySelector = (selector) => (selector === '.match-results-stats' ? stats : null);
+        results.playAgainBtn.scrollIntoView = vi.fn();
+        results.show({}, { isHost: true });
+        await Promise.resolve();
+        paint();
+        expect(stats.scrollTo).toHaveBeenCalledWith(0, 0);
+        expect(results.container.scrollTo).toHaveBeenCalledWith(0, 0);
+        expect(document.activeElement).toBe(results.playAgainBtn);
+        expect(results.playAgainBtn.scrollIntoView).toHaveBeenCalledOnce();
+    });
+
     it('does not redirect a reopened chat field to Leave on the next frame', async () => {
         room.show();
         room.hide();

@@ -81,22 +81,22 @@ export class MatchResultsModal {
         this.container.innerHTML = `
       <!-- LEFT PANEL: Winner & Actions -->
       <div class="opponents-panel results-left-panel mr-panel">
-          <div class="results-header">
-             <p class="sb-eyebrow">Match complete</p>
-             <h2 class="results-title" id="match-results-title">Results</h2>
-             <p class="results-subtitle" id="match-results-subtitle"></p>
-          </div>
+          <div class="results-recap">
+            <div class="results-header">
+               <p class="sb-eyebrow">Match complete</p>
+               <h2 class="results-title" id="match-results-title">Results</h2>
+               <p class="results-subtitle" id="match-results-subtitle"></p>
+            </div>
 
-          <div class="match-results-winner">
-             <div class="winner-label">${mpIcon('crown', 14)}<span>Winner</span></div>
-             <div class="winner-avatar-container" id="winner-avatar-container">
-               <div class="winner-avatar-placeholder" aria-hidden="true">?</div>
-             </div>
-             <div class="winner-name" id="match-results-winner-name">–</div>
-             <div class="winner-meta" id="match-results-winner-meta"></div>
+            <div class="match-results-winner">
+               <div class="winner-label">${mpIcon('crown', 14)}<span>Winner</span></div>
+               <div class="winner-avatar-container" id="winner-avatar-container">
+                 <div class="winner-avatar-placeholder" aria-hidden="true">?</div>
+               </div>
+               <div class="winner-name" id="match-results-winner-name">–</div>
+               <div class="winner-meta" id="match-results-winner-meta"></div>
+            </div>
           </div>
-
-          <div class="results-spacer"></div>
 
           <div class="match-results-actions">
              <p class="host-hint" id="match-results-host-hint" aria-live="polite"></p>
@@ -297,16 +297,25 @@ export class MatchResultsModal {
 
         this.container.classList.remove('hidden');
         this.container.classList.add('visible');
+        // A reused table can still be scrolled to the last player or a
+        // secondary stat. Start each round at first place, preserving chat.
+        for (const selector of ['.results-recap', '.match-results-stats', '.match-results-kill-list']) {
+            this.container.querySelector(selector)?.scrollTo?.(0, 0);
+        }
         this.isVisible = true;
         openLayer(this.container, () => this.onReturnToLobby(), { fieldsFirst: true });
 
         // Use the current role if a rematch reopened results before the first paint.
         queueMicrotask(() => {
             if (!this.isVisible || getTopLayerElement() !== this.container) return;
-            if (this.container.contains(document.activeElement)
-                || document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
+            if (document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
+            const active = document.activeElement;
+            const previousAction = active === this.playAgainBtn || active === this.returnLobbyBtn;
+            if (this.container.contains(active) && !previousAction) return;
             const primary = this.isHost ? this.playAgainBtn : this.returnLobbyBtn;
-            primary?.focus();
+            this.container.scrollTo?.(0, 0);
+            primary?.focus({ preventScroll: true });
+            primary?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
         });
     }
 

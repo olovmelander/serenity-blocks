@@ -695,6 +695,14 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(mp).toContain('.lobby-player-grid:has(.player-kick-btn) { --seat-min: 11.5rem; }');
     });
 
+    it('keeps results actions outside the scrolling recap in short windows', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#match-results-modal .results-recap {')).toContain('overflow-y: auto;');
+        expect(block(mp, '\n#match-results-modal .match-results-actions {')).toContain('flex: none;');
+        expect(mp).toMatch(/#match-results-modal \.results-left-panel \{[^}]*max-height: none;/);
+        expect(mp).toMatch(/#match-results-modal \.match-kill-item \.victim \{[^}]*text-overflow: ellipsis;/);
+    });
+
     it('R3: results fit their rows; a long local table says there is more below', () => {
         const mp = css('keystone-multiplayer.css');
         const centre = block(mp, '\n#match-results-modal .results-center-panel {');
