@@ -257,38 +257,12 @@ export function createMultiplayerBoardScene(
             }
         }
 
-        /**
-         * Cleanup scene resources on shutdown
-         * **Phaser 4 Compatibility:** ✅ shutdown() lifecycle method unchanged
-         */
         shutdown() {
-            try {
-                console.log(`[MultiplayerBoardScene] Shutting down ${this.scene?.key || 'unknown'}`);
-
-                // Cleanup SharedEffects
-                if (this.effects) {
-                    this.effects.cleanup();
-                    this.effects = null;
-                }
-                this.sharedEffects = null;
-
-                super.shutdown();
-                this.labelText?.destroy();
-                this.scoreText?.destroy();
-                this.linesText?.destroy();
-                this.garbageText?.destroy();
-
-                // Clean up active particle systems (backup cleanup)
-                this.activeParticleSystems.forEach((emitter) => {
-                    try {
-                        emitter.destroy();
-                    } catch (error) {
-                        console.warn('[MultiplayerBoardScene] Error destroying particle emitter:', error);
-                    }
-                });
-                this.activeParticleSystems.clear();
-            } catch (error) {
-                console.error('[MultiplayerBoardScene] Error in shutdown():', error);
+            super.shutdown();
+            this.getPendingGarbage = null;
+            for (const key of ['labelText', 'scoreText', 'linesText', 'garbageText']) {
+                this._release(this[key]);
+                this[key] = null;
             }
         }
     };

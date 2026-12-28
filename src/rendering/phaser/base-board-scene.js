@@ -91,6 +91,7 @@ export function createBaseBoardScene(
 
             this.graphicsLayers = {
                 board: null, // Static layer: locked pieces (only redraws when board changes)
+                blind: null,
                 piece: null, // Dynamic layer: current piece, ghost, animations (redraws every frame)
                 fx: null, // Effects layer: particles, line clears, etc.
             };
@@ -2064,23 +2065,37 @@ export function createBaseBoardScene(
             }
         }
 
-        /**
-         * Remove listeners on shutdown.
-         */
+        // Phaser can already have destroyed a resource when it emits
+        // shutdown. One failing disposer must not strand the other owners.
+        _release(resource, method = 'destroy', ...args) {
+            try {
+                resource?.[method]?.(...args);
+            } catch (error) {
+                console.warn(`[BaseBoardScene] ${method} failed during cleanup`, error);
+            }
+        }
+
         shutdown() {
             this._lifecycleActive = false;
-            this.scale?.off?.('resize', this._invalidatePresentation);
-            this._reducedMotionQuery?.removeEventListener?.('change', this._invalidatePresentation);
+            this._release(this.sharedEffects ?? this.effects, 'cleanup');
+            this.effects = null;
+            this.sharedEffects = null;
+            this.activeParticleSystems?.forEach((system) => this._release(system));
+            this.activeParticleSystems?.clear();
+
+            this._release(this.scale, 'off', 'resize', this._invalidatePresentation);
+            this._release(this._reducedMotionQuery, 'removeEventListener', 'change', this._invalidatePresentation);
             this._reducedMotionQuery = null;
+            this._release(this.styleManager);
+            this.styleManager = null;
 
-            // Cleanup style manager
-            if (this.styleManager) {
-                this.styleManager.destroy();
-                this.styleManager = null;
+            // Layers belong to this board. Procedural textures are shared
+            // by sibling scenes and stay in the game's texture manager.
+            for (const key of Object.keys(this.graphicsLayers)) {
+                this._release(this.graphicsLayers[key]);
+                this.graphicsLayers[key] = null;
             }
-
-            // Final cleanup on shutdown
-            this._performPeriodicCleanup();
+            this.attachGraphicsLayerAliases();
             this._firstRenderEmitted = false;
             this.gameState = null;
             // The reusable scene outlives the session, including very tall
