@@ -932,3 +932,49 @@ changes outside this audit.
   above. Running matching trialF on r41 and finishing M39. Next test
   verifying completed GPU work during a slow Online reveal, while
   retaining the full wait when work is deferred, missing or in flight.
+
+**05:16, 28 December.** Previous log baf657a. Last verified code c854549.
+
+- bash "$d/coverage-matrix.sh" r39 M39 4 passed 86 simulated matches,
+  50 rematches, 410/410 results (28 spectator views), 623/623 resyncs.
+  237496 inputs applied, 2825 attacks, 558 deaths. 56902 drops, 18411
+  duplicates, 53798 reordered and 15220 reliable replays. No failed
+  sends or decodes. 16 timers at cleanup, zero after drain.
+- P2 11fa922. opponent-watch-manager.js allocated a concatenated key
+  per pending row in every watched and spotlight meter, and coercion
+  could leave a stale color when a non-string replaced a valid color.
+  Compare ordered string values, drop removed rows and recompute
+  height and classes only on total changes. One red test plus equal-count
+  queue replacement in opponent-watch-hud-performance. 299 passed,
+  no new scoped lint findings. No change to the queue or segment rules.
+- Node CPU 4 under contention. CPUS=4 RUNS=180 BLOCK=4096 bash
+  "$d/metertest.sh" r41:12 r43:12 r43:12 r41:12 r43:12 r41:12 r41:12
+  r43:12. Repeat for 0 and 24 lines. Four meters, 32768 warmup updates,
+  737280 measured per trial. At 12 lines median CPU per group of four
+  2.544 → 0.469 µs (−81.6%), aggregate GC events 9070 → 0. Wall median,
+  p95, p99 per update over batches 5.37/12.46/43.70 → 0.52/3.47/7.17 µs.
+  At 0 and 24 rows CPU 0.112 → 0.049 and 3.532 → 0.701 µs. Four initial
+  paints each run. Microbenchmark of the update code, no DOM paint cost.
+- P2 c0cd09c. The shared canvas parked its own loop, but BackgroundScene
+  still cleared and rebound it on every Phaser update. renderer.js now
+  returns while empty, clears on removing the final particle system and
+  resumes on the next layer or particles. Three red tests then 130 passed.
+- P2 c854549. Four per-shader status queries serialized compilation and
+  GL shaders and programs were left for GC. Check both linked programs,
+  retain diagnostics on failure, release intermediate and failed handles,
+  clean up current programs and forget invalid names on loss. Two red
+  tests then 149 passed. Both commits extend shared-renderer-restore.
+  Scoped lint unchanged at four errors and two warnings.
+- Reproduce in r43, r44, r45 with PORT=5197 CACHEID=cyclecode CPUS=4
+  REPEATS=12 bash "$d/shared.sh" NAME "$d/link45.cjs". 120 empty external
+  ticks, one independent context recovery and twelve with six Wolfhour
+  systems and an overlay, seed 414114. Clears 120 → 0 and program binds
+  240 → 0 in the empty ticks. Over 14 initializations, compile queries
+  56 → 0, link checks 28 → 28, shader releases 0 → 56. Zero GL errors.
+  All three builds rendered 91 draws. Identical pixels across restores
+  and versions (720×405, raw RGBA digest starts ccebbc411d3c).
+- Running trialF. An isolated prototype for a faster loaded-theme
+  reveal passed 73 pipeline tests. Four contended single-core Neon
+  District trials all hit the existing wait budget. No benefit yet,
+  keep it outside the game until verified in a controlled comparison.
+  Next finish full-theme checks and rerun the complete suite.
