@@ -238,3 +238,38 @@ mutable state. Finish endurance seeds and recheck all integrated paths.
 
 Next verify Steam startup and shutdown ownership, then retest remaining
 performance and quality issues. No failed Git checkpoints.
+
+## Session ownership · 20:37 CET
+
+- P1 60b7550a. SteamService startup could overlap, retire a successful
+  connection on late poll failure, or keep a listener after shutdown.
+  Bounded hung startup reads, coalesced 2 reads to 1, and invalidated
+  old callbacks. Six new tests failed before. 1,030 tests passed after.
+- P0 041a4986. A stale completion replaced a second account's line
+  count of 7 with 9,999. A pending delete could reach that other account.
+  Key the SteamService cache by app and account, check ownership during
+  retries and after reads. Leave unowned old cache data alone. Three
+  regressions failed before. Added a profile switch mid-flush. 1,034
+  passed after, 0 ESLint errors and 5 warnings in steam-service.js.
+- P1 8c6b30a3. steam-cloud-sync and record-publisher now detach the old
+  record manager. No callbacks, old writes or stats after replacement.
+  Both tests failed before. 1,036 passed after.
+- P1 4148432c. A retired sync kept downloading files or authorizing
+  recovery after a late restore, listing or damaged index read. Stop
+  serial visits on disposal. Three failed before. 1,039 passed after,
+  21 lifetime tests rechecked, 7 source ESLint errors cleared. Use
+  node_modules/.bin/vitest run --maxWorkers=2 --no-cache tests/unit/{*steam*,*offline*,*record-pub*,*connection*,*lobby*,*achievement*,*leaderboard*,*high-score*,*save-game*,*main-menu*,*desktop-startup*,*online-*gate*}.test.js
+  Tests use disposable state and simulated Steam responses.
+- QA_CPU=1 bash "$d/series.sh" extra adopt 281233 27 281234 67911.
+  Another two virtual hours on 7e8f6a55 passed, 48/48 final views.
+  Cumulative eight successful simulated hours over seven starting seeds,
+  192/192 final views. This includes the instrumented rerun.
+- P1 still open. In the 1,840 ms active hold starting at 288392 ms,
+  P3's READY waited 835 ms behind an earlier input batch in the ordered
+  channel. The host received it after 848 ms, then needed another
+  604 ms for both clears to settle. Three chunks sent at 289844 ms
+  waited behind an older full snapshot. Completion at 290232 ms.
+  Retain the safe input barrier and the complete board.
+
+Next measure garbage queue cost and verify burst and blind behavior.
+Network matrix netA running against 7e8f6a55. No missed commits.
