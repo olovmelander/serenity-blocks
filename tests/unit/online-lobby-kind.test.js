@@ -98,6 +98,37 @@ describe('a match in the list', () => {
         expect(html).toContain('btn-watch');
     });
 
+    it('scrolls the same action into view when a room moves, then falls back safely when it vanishes', () => {
+        const browser = Object.create(LobbyBrowser.prototype);
+        const button = (lobbyId, watch) => ({
+            dataset: { lobbyId },
+            classList: { contains: (name) => watch && name === 'btn-watch' },
+            focus: vi.fn(),
+        });
+        const active = button('1', true);
+        const other = button('2', false);
+        const join = button('1', false);
+        const watch = button('1', true);
+        const refresh = { focus: vi.fn() };
+        const buttons = [other, join, watch];
+        const list = { contains: () => true, querySelectorAll: () => buttons };
+        browser.container = { querySelector: (id) => (id === '#lobby-list' ? list : refresh) };
+        document.activeElement = active;
+        browser.lobbies = [listed({ id: '2' }), listed({ id: '1' })];
+        browser.renderLobbies();
+        expect(watch.focus).toHaveBeenCalledOnce();
+        expect(watch.focus.mock.calls[0][0]?.preventScroll).not.toBe(true);
+        expect(join.focus).not.toHaveBeenCalled();
+        expect(refresh.focus).not.toHaveBeenCalled();
+
+        document.activeElement = watch;
+        buttons.splice(1);
+        browser.lobbies.pop();
+        browser.renderLobbies();
+        expect(other.focus).not.toHaveBeenCalled();
+        expect(refresh.focus).toHaveBeenCalledOnce();
+    });
+
     it('is redrawn when its kind or its build changes', () => {
         const browser = Object.create(LobbyBrowser.prototype);
         const setter = vi.fn();
