@@ -14,7 +14,7 @@ import { rememberChatMessage } from '../core/multiplayer/chat-history.js';
 import { escapeAttribute, sanitizeCssColor } from '../utils/dom-safety.js';
 import { csIcon } from './components/cosmic-icons.js';
 import {
-    closeLayer, describeGoal, mpIcon, openLayer,
+    closeLayer, describeGoal, getTopLayerElement, mpIcon, openLayer,
 } from './components/mp-sheet.js';
 import { primaryMetric } from './scoreboard-metrics.js';
 import {
@@ -55,6 +55,7 @@ export class MatchResultsModal {
         this.isHost = false;
         this.localPlayerId = null;
         this.isVisible = false;
+        this._hideTimer = null;
         this.chatUnsub = null;
         this.chatHandler = null;
         this._autoReturnInterval = null; // cosmetic "returning to lobby in N s" ticker
@@ -255,6 +256,8 @@ export class MatchResultsModal {
     show(results, options = {}) {
         if (!results) return;
 
+        clearTimeout(this._hideTimer);
+        this._hideTimer = null;
         this.isHost = options.isHost === true;
         this.localPlayerId = options.localPlayerId || null;
         if (this.gameState !== options.gameState) {
@@ -297,15 +300,14 @@ export class MatchResultsModal {
         this.isVisible = true;
         openLayer(this.container, () => this.onReturnToLobby(), { fieldsFirst: true });
 
-        // Focus the one primary action (Rematch for the host, Back to lobby otherwise).
-        const primary = this.isHost ? this.playAgainBtn : this.returnLobbyBtn;
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => {
-                if (this.isVisible && primary && !this.container.contains(document.activeElement)) {
-                    primary.focus({ preventScroll: true });
-                }
-            });
-        }
+        // Use the current role if a rematch reopened results before the first paint.
+        queueMicrotask(() => {
+            if (!this.isVisible || getTopLayerElement() !== this.container) return;
+            if (this.container.contains(document.activeElement)
+                || document.getElementById?.('settings-modal')?.classList.contains('visible')) return;
+            const primary = this.isHost ? this.playAgainBtn : this.returnLobbyBtn;
+            primary?.focus();
+        });
     }
 
     /**
@@ -318,7 +320,9 @@ export class MatchResultsModal {
         this.isVisible = false;
         closeLayer(this.container);
 
-        setTimeout(() => {
+        clearTimeout(this._hideTimer);
+        this._hideTimer = setTimeout(() => {
+            this._hideTimer = null;
             if (!this.isVisible) {
                 this.container?.classList.add('hidden');
             }
@@ -458,9 +462,9 @@ export class MatchResultsModal {
         this._stopAutoReturnCountdown();
         if (!this.hostHint || !autoReturnMs || autoReturnMs <= 0) return;
         const baseHint = this._baseHint || '';
-        const endsAt = Date.now() + autoReturnMs;
+        const endsAt = performance.now() + autoReturnMs;
         const render = () => {
-            const remaining = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+            const remaining = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
             const suffix = `Back to the lobby in ${remaining} s`;
             this.hostHint.textContent = baseHint ? `${baseHint} ${suffix}.` : `${suffix}.`;
             if (remaining <= 0) this._stopAutoReturnCountdown();
@@ -491,19 +495,20 @@ export class MatchResultsModal {
 
         if (!steamId) return;
 
+        // A new round replaces the initial even for the same winner. Keep the
+        // current one visible if a late response or broken image arrives.
+        const initial = container.firstElementChild;
+        const current = () => this.isVisible && container.firstElementChild === initial;
         try {
             const avatarUrl = await steamService.getAvatar(steamId, 'large');
-            if (avatarUrl) {
+            if (avatarUrl && current()) {
                 const img = document.createElement('img');
                 img.className = 'winner-avatar-image';
-                img.src = avatarUrl;
                 img.alt = '';
-                img.onerror = () => {
-                    // Keep placeholder on error
-                    img.remove();
+                img.onload = () => {
+                    if (current()) initial.replaceWith(img);
                 };
-                container.innerHTML = '';
-                container.appendChild(img);
+                img.src = avatarUrl;
             }
         } catch (err) {
             console.warn('[MatchResultsModal] Failed to load winner avatar:', err.message);
@@ -554,6 +559,9 @@ export class MatchResultsModal {
  * Destroy modal
  */
     destroy() {
+        this.isVisible = false;
+        clearTimeout(this._hideTimer);
+        this._hideTimer = null;
         if (this.chatUnsub) {
             this.chatUnsub();
             this.chatUnsub = null;
