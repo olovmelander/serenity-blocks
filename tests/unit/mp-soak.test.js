@@ -33,6 +33,35 @@ describe('multiplayer soak reports', () => {
         expect(run.stdout).toContain('host -> p1');
     });
 
+    it('separates loading, online menu entry, lobby setup and the countdown', () => {
+        const run = runReport([host, peer], [], {
+            menu: true,
+            lobbyMs: 200,
+            entries: [
+                { tag: 'host', loadMs: 630, menuMs: 12000 },
+                { tag: 'p1', loadMs: 414, menuMs: 17000 },
+            ],
+        });
+        expect(run.status).toBe(0);
+        expect(run.stdout).toContain('host load=630ms menu=12000ms');
+        expect(run.stdout).toContain('p1 load=414ms menu=17000ms');
+        expect(run.stdout).toContain('lobby=200ms');
+        expect(run.stdout).toContain('startup=2000ms');
+    });
+
+    it('does not count the same page twice in a menu entry run', () => {
+        const entry = { tag: 'host', loadMs: 530, menuMs: 3600 };
+        const run = runReport([host, peer], [], { menu: true, lobbyMs: 200, entries: [entry, entry] });
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('missing menu entry');
+    });
+
+    it('fails a recording that lost a packet during decoding', () => {
+        const run = runReport([host, { ...peer, packetStats: { decodeFailures: 1 } }]);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain('p1 had a packet decode failure');
+    });
+
     it('checks the requested seed even when it is zero', () => {
         const run = runReport([host, peer], [], { seed: 0, ids: [{ seed: 0 }, { seed: 1 }] });
         expect(run.status).toBe(1);

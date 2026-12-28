@@ -14,6 +14,8 @@
 // --suspendTheme isolates board and network work on software-only machines.
 // A suspended run cannot measure full-game rendering performance.
 // --probeResync requests one live recovery per peer after the key checks.
+// --menu sends the online mode selection event on each page. Measure the
+// full transition through the loading overlay before creating the lobby.
 //
 // Per window it records the own board's changes, every opponent board it displays, 16 probe
 // key presses (applied inside the keydown event or not), frame times, long tasks, packet
@@ -233,6 +235,7 @@ async function runMatch(browser) {
     const seed = args.seed === undefined ? null : Number(args.seed);
     const suspendTheme = args.suspendTheme === true;
     const probeResync = args.probeResync === true;
+    const menu = args.menu === true;
     if (seed !== null && (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xFFFFFFFF || args.seed === true)) {
         throw new Error('--seed requires an unsigned 32-bit integer');
     }
@@ -241,6 +244,7 @@ async function runMatch(browser) {
     const wait = { timeout: 60000, polling: 150 };
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     const pages = [];
+    const entries = [];
     const logs = [];
     const open = async (index) => {
         const page = await context.newPage();
@@ -255,12 +259,14 @@ async function runMatch(browser) {
                 logs.push({ tag, kind: 'console', text: text.slice(0, 240) });
             }
         });
+        const loadingAt = performance.now();
         await page.goto(
             `${base}/?skipIntro=1${query(args.impair)}${query(args.extra)}`,
             { waitUntil: 'domcontentloaded' },
         );
         await page.waitForFunction(() => typeof window.localMpHost === 'function'
             && typeof window.localMpJoin === 'function', null, wait);
+        const loadMs = Math.round(performance.now() - loadingAt);
         if (suspendTheme) {
             await page.evaluate(() => {
                 // This opt-in diagnostic applies from the waiting room onward.
@@ -268,13 +274,36 @@ async function runMatch(browser) {
                 window.themeManager.resumeThemes = async () => {};
             });
         }
-        pages.push({ page, tag, index });
+        pages.push({
+            page, tag, index, loadMs,
+        });
     };
 
     // Load every client before opening a lobby so later boots do not
     // consume an earlier player's handshake or heartbeat window.
     const inOrder = (list, action) => list.reduce((prev, item) => prev.then(() => action(item)), Promise.resolve());
     await inOrder(Array.from({ length: players }, (_, i) => i), open);
+    if (menu) {
+        await inOrder(pages, async ({ page, tag, loadMs }) => {
+            const selectedAt = performance.now();
+            await page.evaluate(() => {
+                window.dispatchEvent(new CustomEvent('startGameWithMode', { detail: { mode: 'online-multiplayer' } }));
+            });
+            try {
+                await page.waitForFunction(() => {
+                    const mode = window.__getMode?.();
+                    return mode?.isRunning && mode.lobbyBrowser?.isVisible
+                        && !document.getElementById('cinematic-loading-overlay');
+                }, null, wait);
+            } catch (error) {
+                throw new Error(`${tag} did not reach the online lobby browser`, { cause: error });
+            }
+            const menuMs = Math.round(performance.now() - selectedAt);
+            entries.push({ tag, loadMs, menuMs });
+            console.log(`${tag} reached lobby browser in ${menuMs}ms`);
+        });
+    }
+    const lobbyAt = performance.now();
     const { page: host } = pages[0];
     const lobby = await host.evaluate((n) => window.localMpHost({ autoStart: false, maxPlayers: n }), players);
     if (!lobby) throw new Error('Host failed to create a mock lobby');
@@ -292,6 +321,7 @@ async function runMatch(browser) {
     }));
     await waitForPages('the full lobby roster', (n) => window.__getFfa()?.players?.size === n);
     const startedAt = performance.now();
+    const lobbyMs = Math.round(startedAt - lobbyAt);
     await host.evaluate(() => {
         const mode = window.__getMode();
         const config = mode.ffaGameState.matchConfig;
@@ -312,7 +342,11 @@ async function runMatch(browser) {
             game.startMatch = start;
         }
     }, seed);
-    await waitForPages('active play', () => window.__getFfa()?.gamePhase === 'playing');
+    // A snapshot can say "playing" before a peer finishes its countdown.
+    await waitForPages('active play', () => {
+        const game = window.__getFfa();
+        return game?.gamePhase === 'playing' && game.loopRunning && window.__getMode()?.isInMatch;
+    });
     const startupMs = Math.round(performance.now() - startedAt);
     await host.waitForTimeout(1500);
 
@@ -354,6 +388,9 @@ async function runMatch(browser) {
         seed,
         suspendTheme,
         probeResync,
+        menu,
+        entries,
+        lobbyMs,
         impair: query(args.impair).slice(1),
         extra: query(args.extra).slice(1),
         startupMs,
@@ -383,6 +420,12 @@ function report(dir) {
     console.log(`players=${raw.players} seconds=${raw.seconds} impair="${raw.impair}"`
         + ` extra="${raw.extra}" startup=${raw.startupMs}ms`);
     if (raw.seed != null) console.log(`seed=${raw.seed}`);
+    if (raw.lobbyMs != null) console.log(`lobby=${raw.lobbyMs}ms`);
+    if (raw.menu) {
+        for (const entry of raw.entries || []) {
+            console.log(`${entry.tag} load=${entry.loadMs}ms menu=${entry.menuMs}ms`);
+        }
+    }
     if (raw.suspendTheme) console.log('Theme suspended for board and network diagnostics');
     if (raw.probeResync) console.log('Includes a requested live resync on each peer');
     for (const r of raw.results.filter((row) => row.joinFailed || row.error)) {
@@ -488,6 +531,15 @@ function report(dir) {
     // Keep reporting partial evidence, but never let a failed join or a dead
     // renderer count as a successful run. Older reports lack the final roster.
     const issues = [];
+    if (raw.menu) {
+        const measured = (ms) => Number.isFinite(ms) && ms >= 0;
+        const timings = new Map((raw.entries || []).map((entry) => [entry.tag, entry]));
+        if (!measured(raw.lobbyMs) || !measured(raw.startupMs)
+            || raw.entries?.length !== raw.players || timings.size !== raw.players
+            || results.some(({ tag }) => !measured(timings.get(tag)?.loadMs) || !measured(timings.get(tag)?.menuMs))) {
+            issues.push('missing menu entry or lobby timing');
+        }
+    }
     if (results.length !== raw.players || new Set(results.map((r) => r.local)).size !== raw.players) {
         issues.push(`expected ${raw.players} distinct players`);
     }
@@ -502,6 +554,7 @@ function report(dir) {
         if (raw.probeResync && r.tag !== 'host' && !r.recovery?.completed?.length) {
             issues.push(`${r.tag} did not complete a live resync`);
         }
+        if (r.packetStats?.decodeFailures > 0) issues.push(`${r.tag} had a packet decode failure`);
     }
     if (raw.seed != null && (raw.ids?.length !== raw.players || raw.ids.some((entry) => entry.seed !== raw.seed))) {
         issues.push('initial seed mismatch');
