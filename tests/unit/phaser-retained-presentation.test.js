@@ -380,6 +380,22 @@ describe('retained Phaser presentation preserves real command buffers', () => {
         expect(scene.blindGraphics.clearCount).toBe(clears);
     });
 
+    it('drops an in-progress reveal when the board is replaced before the fade ends', () => {
+        vi.spyOn(performance, 'now').mockReturnValue(1000);
+        const gs = blindBoard();
+        const scene = board(gs);
+        scene.update(0, 16);
+        delete gs.boardGrid[23][0].blind;
+        gs.blind.version += 1;
+        scene.update(0, 16);
+        expect(scene.blindGraphics.commandBuffer.length).toBeGreaterThan(0);
+
+        gs.boardGrid = createBoardGrid();
+        scene.update(0, 16);
+        expect(scene._blindReveals).toEqual([]);
+        expect(scene.blindGraphics.commandBuffer).toEqual([]);
+    });
+
     it('fades nothing in when the board is replaced (a new round or an adopted board)', () => {
         const gs = blindBoard();
         const scene = board(gs);

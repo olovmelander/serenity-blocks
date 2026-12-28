@@ -896,7 +896,10 @@ export function createBaseBoardScene(
          * @param {Array<{x: number, y: number, id: string|number}>} shown cells drawn in this draw
          */
         _noteBlindCells(grid, hiddenNow, shown) {
-            if (this._hiddenGridRef === grid && this._hiddenPieceIds.size > 0) {
+            if (this._hiddenGridRef !== grid) {
+                // drawBlindReveal will also erase the last veil on the layer.
+                this._blindReveals.length = 0;
+            } else if (this._hiddenPieceIds.size > 0) {
                 const reduced = this._reducedMotionQuery?.matches === true;
                 const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
                 if (!reduced) {
@@ -2111,6 +2114,15 @@ export function createBaseBoardScene(
             this._animatedPiecesState = null;
             this._animatedPiecesDirty = true;
             this._resetBlindPresentation();
+        }
+
+        /** Reset the reusable well between rounds without stopping the scene. */
+        clearBoard() {
+            for (const layer of Object.values(this.graphicsLayers)) this._release(layer, 'clear');
+            this._resetBlindPresentation();
+            this._boardDirty = true;
+            this.activeParticleSystems?.forEach((system) => this._release(system));
+            this.activeParticleSystems?.clear();
         }
 
         /** Forget the hidden cells last drawn and any fade-in under way. */

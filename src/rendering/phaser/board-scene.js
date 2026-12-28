@@ -10,10 +10,7 @@
 
 import { ensureCircleTexture } from './utils/index.js';
 import { createBaseBoardScene } from './base-board-scene.js';
-import {
-    destroyParticleEmitter,
-    logParticleSystemInfo,
-} from './utils/particle-compat.js';
+import { logParticleSystemInfo } from './utils/particle-compat.js';
 import { SharedEffects } from './shared-effects.js';
 
 const LINE_CLEAR_PARTICLE_KEY = 'line-clear-particle';
@@ -204,24 +201,6 @@ export function createBoardScene(phaserLib = typeof window !== 'undefined' ? win
             super.syncFromGameState(gameState);
             this.gameState = gameState;
             this.updateHud(gameState);
-        }
-
-        /**
-         * Clear all graphics layers
-         * Call this when starting a new game to ensure clean slate
-         */
-        clearBoard() {
-            this.boardGraphics?.clear();
-            this.pieceGraphics?.clear();
-            this.effectsGraphics?.clear();
-
-            // Clear any active particle systems
-            this.activeParticleSystems?.forEach((system) => {
-                destroyParticleEmitter(system);
-            });
-            this.activeParticleSystems?.clear();
-
-            console.log('[BoardScene] Board cleared');
         }
 
         /**

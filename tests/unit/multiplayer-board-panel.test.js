@@ -47,6 +47,30 @@ function failRelease() {
     throw new Error('disposed by Phaser');
 }
 
+it.each([['solo', Solo], ['opponent', Panel]])('clears the %s blind layer on a round reset', (_, Scene) => {
+    const scene = new Scene();
+    const veil = { clear: vi.fn() };
+    scene.graphicsLayers.blind = veil;
+    scene.attachGraphicsLayerAliases();
+    scene._blindReveals.push({ x: 2, y: 8, startedAt: 123 });
+    scene._boardDirty = false;
+    scene.clearBoard();
+    expect(veil.clear).toHaveBeenCalledOnce();
+    expect(scene._blindReveals).toEqual([]);
+    expect(scene._boardDirty).toBe(true);
+    expect(scene.blindGraphics).toBe(veil);
+});
+
+it('resets the other layers when one is already disposed', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const scene = new Panel();
+    scene.graphicsLayers.board = { clear: failRelease };
+    scene.graphicsLayers.fx = { clear: vi.fn() };
+    scene.clearBoard();
+    expect(scene.graphicsLayers.fx.clear).toHaveBeenCalledOnce();
+    expect(warning).toHaveBeenCalledOnce();
+});
+
 it.each([['solo', Solo], ['opponent', Panel]])('retires the %s board after an effect fails to close', (_, Scene) => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const scene = new Scene();
