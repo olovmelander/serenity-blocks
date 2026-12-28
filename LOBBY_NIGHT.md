@@ -1245,3 +1245,37 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
   17 archived regressions. Network matrix still running. Next finish
   audio pairs, rerun the full suite with the two-CPU heartbeat diagnostic,
   then repeat paired input and full-theme two-client trials.
+
+**06:56, 28 December.** Previous log 7e3552a. Last verified code e099410.
+
+- M55 passed all 86 simulated matches, 50 rematches and 410/410 result
+  checks (28 spectators). Same totals as M39, including 623/623 resyncs,
+  56902 drops, 18411 duplicates and 53798 reordered. No failed sends or
+  decodes, exhausted retries, illegal inputs or timers after drain.
+- switch57, CPUS=0,1,3,4 bash "$d/ready-block.sh" switch57 with
+  r56/revised57 (identical to r57) in these orders. Ocean ABBA cold,
+  Wolfhour BAAB 7 s prewarm, Crystal Cave ABBA cold, Forest BAAB immediate.
+  All 16 succeeded including the formerly blocked cases. All used real
+  browser playback of local silent PCM, High 960×540, 0.6 volume. With
+  track changes, six per arm, audio wait median/p95 4639/4670 →
+  2591/2625 ms (−2048 ms, −44.1%). Fade-ins 2051/2053 ms in both.
+  Usable lobby 11485/14211 → 9942/13266 ms (median −1543 ms, −13.4%),
+  overlapping ranges. Ocean 13039 → 12819, Wolfhour 9079 → 7123,
+  Crystal Cave 12010 → 9942 ms. Same-track Forest 7455 → 7018 ms,
+  audio wait 0 → 0.5 ms. Only two trials per arm per theme. The wait
+  reduction is clear, the size of the end-to-end benefit varies.
+- P1 e099410. Injected null from HTMLCanvasElement.getContext during
+  opponent field initialization. A failed next-piece canvas threw and
+  aborted creation of the other six boards. A grid-only failure left
+  seven blank even after restoration. OpponentWatchManager skips failed
+  slots and retries on recovery, with a one-second fallback on the
+  existing loop. Three red tests, including the fallback while other
+  HUD elements are missing. 1110/1110 across 70 files. Scoped lint
+  20 → 19 errors, warnings unchanged, typecheck passed. missing58.cjs
+  via shared.sh on 276cab8 and e099410. No-failure, preview, grid or
+  both, all now have seven painted boards and 21 previews each, no errors.
+  preview.cjs, same 240 frames and exact pixels across 21 canvases.
+- Next freeze code for all58 and shift58, repeat the strict backwards
+  correction scenario on CPUs 3,4 with an independent timer and RAF
+  observer. Continue production timing, cross-version and full-theme
+  checks before the final 08:15 window.
