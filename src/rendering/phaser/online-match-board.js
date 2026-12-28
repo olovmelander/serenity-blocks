@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { createPhaserGame } from './game-boot.js';
 import { applyPhaserFrameRate, phaserBoardRuntimeConfig } from './frame-rate-policy.js';
 import { COLS, ROWS } from '../../core/constants.js';
 
@@ -10,7 +11,7 @@ function boardGame(mode, container, scene) {
     // Keep the local board resolution fixed and let CSS handle scaling.
     const width = COLS * 40;
     const height = ROWS * 40;
-    return new Phaser.Game({
+    return createPhaserGame(Phaser, {
         ...phaserBoardRuntimeConfig(mode.deps, Phaser.WEBGL),
         parent: container,
         width,

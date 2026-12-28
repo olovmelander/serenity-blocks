@@ -1,6 +1,7 @@
 import { COLS, ROWS, HIDDEN_ROWS } from '../../core/constants.js';
 import { createBoardEffectHandlers } from '../../core/game-modes/board-effect-callbacks.js';
 import { createMultiplayerBoardScene } from './multiplayer/board-panel.js';
+import { createPhaserGame } from './game-boot.js';
 import { applyPhaserFrameRate, phaserBoardRuntimeConfig } from './frame-rate-policy.js';
 
 /** One render-only board observing the bot's live GameState. It never advances gameplay. */
@@ -74,7 +75,7 @@ export class OdysseyOpponentBoard {
             }
         };
         try {
-            this.game = new Phaser.Game({
+            this.game = createPhaserGame(Phaser, {
                 width: COLS * 40,
                 height: ROWS * 40,
                 parent,

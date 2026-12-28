@@ -49,6 +49,7 @@ import {
 import { updateNextQueue, drawPiece as drawNextPiece } from './ui/next-queue-ui.js';
 import { WebGLRenderer } from './rendering/renderer.js';
 import { createBoardScene } from './rendering/phaser/board-scene.js';
+import { createPhaserGame } from './rendering/phaser/game-boot.js';
 import {
     applyPhaserFrameRate, phaserFrameRateConfig, installPhaserRuntime,
 } from './rendering/phaser/frame-rate-policy.js';
@@ -1415,7 +1416,6 @@ class SerenityBlocks {
                         return;
                     }
 
-                    // Store scene classes for dynamic instantiation
                     // Store on both game object (for mode access) and this (for internal use)
                     game.BoardSceneClass = BoardScene;
                     this.BoardSceneClass = BoardScene;
@@ -1456,7 +1456,7 @@ class SerenityBlocks {
         });
 
         // The board requires WebGL. Let startup surface the original failure.
-        this.phaserGame = new PhaserRef.Game(config);
+        this.phaserGame = createPhaserGame(PhaserRef, config);
         console.log('[Phaser 4 Init] Game instance created successfully');
     }
 
