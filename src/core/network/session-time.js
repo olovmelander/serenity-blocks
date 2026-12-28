@@ -40,12 +40,16 @@ export function createMatchLoadGrace(game) {
             since = last < until ? until - graceMs : -Infinity;
             until = now + graceMs;
         }
-        // A few frames can get through before the compositor blocks again.
-        // Remember a slow render clock for two seconds. Only evidence from
-        // BEFORE the gap qualifies, and only if a pulse is itself overdue.
+        // A full pulse without a new frame can precede a blocked first
+        // draw, even just after GO. Remember this for two seconds in case
+        // a few frames get through. Only evidence from BEFORE the gap
+        // qualifies, and only if a pulse is itself overdue.
         const loop = game.unifiedLoop;
-        if (game.loopRunning !== true || loop?.isRunning !== true) lastRenderStall = -Infinity;
-        else if (typeof loop.lastTime === 'number' && now - loop.lastTime >= graceMs) lastRenderStall = now;
+        if (game.loopRunning !== true || loop?.isRunning !== true) {
+            lastRenderStall = -Infinity;
+        } else if (typeof loop.lastTime === 'number' && (loop.lastTime <= last || now - loop.lastTime >= graceMs)) {
+            lastRenderStall = now;
+        }
         wasLoading = isLoading || now - lastRenderStall <= graceMs;
         last = now;
         return now < until ? since : null;

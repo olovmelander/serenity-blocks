@@ -146,15 +146,28 @@ describe('overdue presence checks before the first playable frame', () => {
         await stall(['H0', 'P1']);
     });
 
-    async function stallRenderer() {
+    async function stallRenderer(duration = 3500) {
         await startSessionMatch(vi, session);
         for (const game of [session.host, ...session.peers]) {
             // rAF has stopped but the heartbeat and the independent fixed
             // simulation still run. The compositor blocks the main thread next.
             game.unifiedLoop = { isRunning: true, lastTime: performance.now() };
         }
-        await step(vi, session.wire, 3500);
+        await step(vi, session.wire, duration);
     }
+
+    it('drains traffic when the renderer misses a pulse before its first two seconds', async () => {
+        const { host, peers: [peer], wire } = session;
+        await stallRenderer(1800);
+        delay(7527);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(false);
+        expect(host.players.get('P1').isDisconnected).toBe(false);
+        wire.drain();
+        await step(vi, wire, 3000);
+        expect(exits).toEqual([]);
+        expect(peer.network.hostSteamId).toBe('H0');
+    });
 
     it('drains traffic when the first GPU commit blocks after GO', async () => {
         const { host, peers: [peer], wire } = session;
@@ -191,6 +204,16 @@ describe('overdue presence checks before the first playable frame', () => {
             clearInterval(draw);
         }
     }
+
+    it('does not delay an early election when the renderer advanced at every pulse', async () => {
+        const { peers: [peer], wire } = session;
+        await stallRenderer(0);
+        await resumeFrames(1800);
+        wire.blackhole('H0');
+        delay(7527);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(peer.hostMigration.isElectionInProgress).toBe(true);
+    });
 
     it.each([6374, 18000])('drains traffic if the compositor blocks for %i ms just after frames resume', async (ms) => {
         const { host, peers: [peer], wire } = session;
