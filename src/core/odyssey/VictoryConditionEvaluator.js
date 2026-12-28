@@ -74,6 +74,9 @@ export class VictoryConditionEvaluator {
         case 4:
             this.trackedMetrics.quads++;
             break;
+        default:
+            // Larger cascade waves count toward total lines only.
+            break;
         }
     }
 

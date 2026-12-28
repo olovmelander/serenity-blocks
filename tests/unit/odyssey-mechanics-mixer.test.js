@@ -13,6 +13,15 @@
 import { describe, it, expect } from 'vitest';
 import { MechanicsMixer } from '../../src/core/odyssey/MechanicsMixer.js';
 
+it('falls back to standard rules for a name inherited by the rules object', () => {
+    const mixer = new MechanicsMixer();
+    mixer.setBaseMode('infinity');
+    mixer.setBaseMode('constructor');
+    expect(mixer.baseMode).toBe('standard');
+    expect(mixer.getScoringMode()).toBe('standard');
+    expect(mixer.hasCascades()).toBe(true);
+});
+
 /** Minimal Odyssey level config shape consumed by configureFromLevel. */
 const level = ({ baseMode = 'standard', levelProgression = true, previewCount } = {}) => ({
     mechanics: {
