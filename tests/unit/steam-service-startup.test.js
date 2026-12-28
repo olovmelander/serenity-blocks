@@ -154,6 +154,108 @@ describe('SteamService startup state handling', () => {
         expect(disconnected).toHaveBeenCalledOnce();
     });
 
+    const connectedClient = {
+        initialized: true, connected: true, pending: false, steamId: '23',
+    };
+
+    async function boot(status) {
+        const harness = createElectronApiHarness(status);
+        vi.stubGlobal('window', { electronAPI: harness.electronAPI });
+        const { SteamService } = await import('../../src/core/steam/steam-service.js');
+        const service = SteamService.getInstance();
+        const ready = vi.fn();
+        service.on(STEAM_EVENTS.READY, ready);
+        const { invoke } = harness.electronAPI;
+        const reads = () => invoke.mock.calls.filter(([channel]) => channel === STEAM_IPC.GET_CONNECTION_STATUS);
+        return {
+            service, harness, invoke, reads, ready,
+        };
+    }
+
+    it('reads startup status once after binding listeners and announces readiness once', async () => {
+        const { service, reads, ready } = await boot(connectedClient);
+        expect(await service.initialize()).toBe(true);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(reads()).toHaveLength(1);
+        expect(ready).toHaveBeenCalledOnce();
+    });
+
+    it('stops retrying a failed read once a live connection arrives', async () => {
+        const { service, harness, reads } = await boot({ initialized: false, pending: false });
+        const starting = service.initialize();
+        await vi.advanceTimersByTimeAsync(100);
+        await harness.emit('steam:status', connectedClient);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(await starting).toBe(true);
+        expect(service.isOnline).toBe(true);
+        expect(reads()).toHaveLength(1);
+    });
+
+    it('ignores a stale pending-poll failure after the desktop signals ready', async () => {
+        const { service, harness, invoke } = await boot({ initialized: false, pending: true });
+        await service.initialize();
+        const poll = setInterval.mock.calls.find(([, ms]) => ms === 1500)[0];
+        const deferred = Promise.withResolvers();
+        invoke.mockReturnValueOnce(deferred.promise);
+        const polling = poll();
+        await harness.emit('steam:status', connectedClient);
+        deferred.resolve({ initialized: false, pending: false });
+        await polling;
+        expect(service.isOnline).toBe(true);
+        expect(service.getStatus().pending).toBe(false);
+    });
+
+    it('cancels the pending fallback and detaches desktop listeners on shutdown', async () => {
+        const { service, harness } = await boot({ initialized: false, pending: true });
+        await service.initialize();
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+        await service.shutdown();
+        await harness.emit('steam:status', connectedClient);
+        await harness.emit('steam:lobbyJoinRequested', { lobbyId: 'stale' });
+        expect(service.isOnline).toBe(false);
+        expect(service.pendingInvites).toEqual([]);
+        expect(clearInterval).toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('ends a pending retry on shutdown without requesting a new status', async () => {
+        const { service, reads } = await boot({ initialized: false, pending: false });
+        const starting = service.initialize();
+        await vi.advanceTimersByTimeAsync(100);
+        await service.shutdown();
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(await starting).toBe(false);
+        expect(reads()).toHaveLength(1);
+    });
+
+    it('settles when a startup bridge never responds and releases the final timeout', async () => {
+        const { service, invoke, reads } = await boot({ initialized: false, pending: false });
+        const hanging = Promise.withResolvers();
+        invoke.mockImplementation((channel) => (
+            channel === STEAM_IPC.GET_CONNECTION_STATUS ? hanging.promise : Promise.resolve(null)
+        ));
+        const result = vi.fn();
+        const starting = service.initialize().then(result);
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(result).toHaveBeenCalledExactlyOnceWith(false);
+        expect(reads()).toHaveLength(3);
+        expect(vi.getTimerCount()).toBe(0);
+        hanging.resolve(connectedClient);
+        await starting;
+        expect(service.isOnline).toBe(false);
+    });
+
+    it('preserves a desktop connection that arrived before an explicit initialization', async () => {
+        const { service, harness, reads } = await boot({ initialized: false, pending: false });
+        await vi.advanceTimersByTimeAsync(1);
+        await harness.emit('steam:status', connectedClient);
+        const starting = service.initialize();
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(await starting).toBe(true);
+        expect(reads()).toHaveLength(1);
+    });
+
     it('reports connecting while main-process Steam bootstrap is still pending', async () => {
         const harness = createElectronApiHarness({
             initialized: false,
