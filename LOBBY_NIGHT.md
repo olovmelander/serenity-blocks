@@ -1159,3 +1159,41 @@ Tree clean during full run all51, 28174 passes so far, no failures yet.
   zero missed controls or badge overlaps. Inspected 641×360 and 320×568
   with 20 px text. Next diagnose the heartbeat loss, compare production
   timing and test clipboard failures and long results tables.
+
+**06:32, 28 December.** Previous log f5c8d86. Last verified code 6364e02.
+
+- CPUS=0,1,2,3 CLOCK_STATS=1 CLOCK_JUMP_MS=-3600000 TRANSFER=1 bash
+  "$d/station-block.sh" r51 shift51c 48 'netImpair=badwifi&netSeed=35122'.
+  Two Chromium pages and watcher, theme paused for isolation. All 48
+  rounds and 98 board/grid/paint checks passed, median observed 880 ms.
+  The two refresh deltas in round 21 were 568/393 ms. 96 samples
+  median/p95/max 358/848/1249 ms. 496 drops, 44 duplicates, 269
+  reorders, 199 reliable resends, 128 rejects accounted for by old pings
+  or duplicate/delayed pings, pongs and snapshots. No page errors.
+  Retained listeners 722/708/714 and frame counts unchanged. Post-GC
+  heap changes +1.55/+1.05/−0.11 MiB, peak browser PSS 1570 MiB.
+  This does not resolve the isolated five-second gap on two busy CPUs.
+- P2 2035203. Missing clipboard showed a checkmark, permission errors
+  were silent and stale IDs could still be copied. Reset confirmation on
+  hide, new click, ID or privacy change, allow manual selection and
+  report the outcome to assistive technology. Six red tests, seven
+  green, 1104 passed in 63 related files. Typecheck passed, scoped lint
+  0 errors, 22 → 21 warnings. copy54.cjs via shared.sh on 320/641/1280/
+  1920 widths with a stub only. All four failed before, passed after.
+  All 68 preserved-scroll profile checks still passed.
+- P1 6364e02. A pending focus callback on a destroyed results panel
+  threw on null.contains. A late winner portrait could replace the new
+  one, a failed image removed the initial, and a one-hour correction
+  made a 30 s reminder show 3627 s. MatchResultsModal now checks the
+  active layer, drops old timers, keeps the current initial until its
+  image loads and measures elapsed time on the monotonic clock. Six red
+  tests. Corrected the test DOM double for HTML escaping, then 932 tests
+  passed in 60 files. Typecheck passed. Scoped lint clean of errors
+  with nine existing warnings. resultLife55.cjs before four violations
+  and a page exception, after zero of either.
+- Build at bff9954 passed in 113 s, 2475 modules and 1215 files. Same
+  chunk warning. Boot, artifact and shipped string gates passed. Paired
+  production timings in progress on those assets. Next fix results
+  layout and retained focus. results56.cjs on 6364e02 found 39/68
+  primary actions clipped and 34/68 stale focus targets after role
+  changes. All controls were reachable by scripted scrollIntoView.
