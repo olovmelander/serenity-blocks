@@ -117,6 +117,70 @@ describe('mode card startup across overlapping requests', () => {
 
     afterEach(() => app.cleanupHandlers.forEach((cleanup) => cleanup()));
 
+    function skippedIntro(backgroundMode = 'Specific') {
+        app.settingsManager = { get: () => ({ backgroundMode, backgroundTheme: 'neon-district' }) };
+        const theme = app.themeManager;
+        Object.assign(theme, {
+            themesSuspended: true,
+            activeThemeName: 'forest',
+            themeIntentGeneration: 0,
+            getRandomTheme: vi.fn(() => 'sunset'),
+            restartLevelJourney: vi.fn(() => 'ocean'),
+            switchTheme: vi.fn(async (name) => {
+                theme.themeIntentGeneration += 1;
+                theme.pendingThemeName = name;
+            }),
+        });
+        return theme;
+    }
+
+    it.each([
+        ['Specific', 'neon-district'], ['Level', 'ocean'], ['Random', 'sunset'],
+    ])('loads the %s choice before a fast online start and skips the late idle load', async (policy, name) => {
+        const theme = skippedIntro(policy);
+        const online = {
+            ...single,
+            getModeId: () => 'online-multiplayer',
+            onActivate: vi.fn(() => { online.isActive = true; }),
+            onStart: vi.fn(() => { online.isRunning = true; }),
+        };
+        manager.registerMode(online);
+        await select('online-multiplayer');
+        expect(online.onStart).toHaveBeenCalledOnce();
+        expect(theme.switchTheme).toHaveBeenCalledBefore(online.onStart);
+        expect(theme.pendingThemeName).toBe(name);
+        await app.loadInitialTheme();
+        expect(theme.switchTheme).toHaveBeenCalledExactlyOnceWith(name);
+        expect(theme.getRandomTheme).toHaveBeenCalledTimes(policy === 'Random' ? 1 : 0);
+        expect(theme.restartLevelJourney).toHaveBeenCalledTimes(policy === 'Level' ? 1 : 0);
+    });
+
+    it('joins a pending selection and never replays startup over a later user choice', async () => {
+        const theme = skippedIntro('Random');
+        const loading = deferred();
+        theme.switchDrainPromise = loading.promise;
+        const idle = app.loadInitialTheme();
+        const card = select('single');
+        await Promise.resolve();
+        expect(single.onStart).not.toHaveBeenCalled();
+        theme.themeIntentGeneration = 1;
+        theme.switchDrainPromise = null;
+        loading.settle();
+        await Promise.all([idle, card]);
+        expect(single.onStart).toHaveBeenCalledOnce();
+        expect(theme.getRandomTheme).not.toHaveBeenCalled();
+        expect(theme.switchTheme).not.toHaveBeenCalled();
+    });
+
+    it('does not replace a parked theme, even if a different world is in settings', async () => {
+        const theme = skippedIntro();
+        theme.pendingThemeName = 'wolfhour';
+        await select('infinity');
+        await app.loadInitialTheme();
+        expect(replacement.onStart).toHaveBeenCalledOnce();
+        expect(theme.switchTheme).not.toHaveBeenCalled();
+    });
+
     it('keeps the latest choice when the previous card is still preparing the theme', async () => {
         const preload = deferred();
         app.themeManager.preloadAsyncRenderPipelines = vi.fn().mockReturnValueOnce(preload.promise);

@@ -786,24 +786,14 @@ class SerenityBlocks {
 
         this.scheduleDeferredStartupTask('initial-theme-warmup', async () => {
             if (this.coveredThemeWarm) await this.coveredThemeWarm;
-            if (this.isCleaningUp) return;
-            if (this.themeManager?.activeTheme || this.themeManager?.pendingThemeInstance) {
-                return;
-            }
-
-            await this.loadInitialTheme();
-            await reportDesktopStartupPhase('initial-theme-ready');
+            if (await this.loadInitialTheme()) await reportDesktopStartupPhase('initial-theme-ready');
         }, {
             delayMs: 120,
             timeout: 2200,
         });
 
-        // AAA "compile shaders during the loading screen" pattern: after the initial
-        // theme is loaded and the intro reveal has settled, warm the first gameplay
-        // theme's WebGPU pipelines in the background (hidden, non-disruptive) so the
-        // first mode entry is an instant ~15ms resume instead of a ~1s cold createScene
-        // freeze under the loading overlay. Best-effort — an animated loading cover
-        // protects any theme that isn't warm yet. Disable with ?noThemeWarm=1.
+        // Warm the first world's pipelines behind the menu unless ?noThemeWarm=1.
+        // The animated loading cover protects a click that beats this task.
         this.scheduleDeferredStartupTask('initial-theme-prewarm', () => this.coveredThemeWarm || warmOutsideHub(this), {
             delayMs: 1800,
             timeout: 12000,
@@ -2400,10 +2390,13 @@ class SerenityBlocks {
         console.log('✅ GameModeManager initialized');
     }
 
-    /**
-     * Load initial theme based on settings
-     */
+    /** Intro, idle work and a fast first click share the same initial selection. */
     async loadInitialTheme() {
+        const tm = this.themeManager;
+        if (this.isCleaningUp || !tm || tm.isDisposed) return null;
+        if (tm.switchDrainPromise) return tm.switchDrainPromise;
+        // A later menu selection owns the world even while its scene is parked or rebuilding.
+        if (tm.themeIntentGeneration || tm.activeTheme || tm.pendingThemeInstance || tm.pendingThemeName) return null;
         const settings = this.settingsManager.get();
         let initialTheme = 'forest'; // default
         const startedAt = typeof performance !== 'undefined' && performance.now
@@ -2714,8 +2707,12 @@ class SerenityBlocks {
                     await this._withStartupBudget(tm?.preloadAsyncRenderPipelines?.(), 2000, 'mode pipeline preload');
                     if (!selection.isCurrent()) return;
                 }
-                if (tm?.switchDrainPromise) {
-                    await this._withStartupBudget(tm.switchDrainPromise, 3000, 'theme switch drain');
+                // With a skipped intro, the idle load can lose to resumeThemes()
+                // and leave the default Forest on screen in place of the saved world.
+                const switching = tm?.switchDrainPromise
+                    || (overlayShown && tm?.themesSuspended && !isPackagedWindowsSafeMode() && this.loadInitialTheme());
+                if (switching) {
+                    await this._withStartupBudget(switching, 3000, 'theme switch drain');
                     if (!selection.isCurrent()) return;
                 }
                 progress('prepared');
@@ -5017,8 +5014,7 @@ async function bootstrap() {
             }
             if (!safeMode && deferInitialThemeLoad && startedApp.loadInitialTheme) {
                 scheduleBrowserIdleTask(async () => {
-                    await startedApp.loadInitialTheme();
-                    await reportDesktopStartupPhase('initial-theme-ready');
+                    if (await startedApp.loadInitialTheme()) await reportDesktopStartupPhase('initial-theme-ready');
                 }, { delayMs: 900, timeout: 3200 });
             }
             // Enable gamepad navigation for game mode selection
