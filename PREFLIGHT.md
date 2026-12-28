@@ -764,3 +764,58 @@ the context prevented a second 2.3-second allocation in these trials.
 
 Next run the integrated simulations against 9c00349 and verify the
 foreground sweeps. The 20-minute Git checks remain in effect.
+
+## Integrated stress and failure recovery · 22:24 CET
+
+- 7c22d31 recorded code through 9c00349. From that checkout used the kit
+  README commands, with final replacing core for the replay output folder.
+  All 52 seeds agreed across all six frame rates and with the base commit.
+  349,416 solo, 355,728 Infinity and 940,944 local placements. lifeB
+  repeated the 1,000 mode and 500 theme trials with no retained timers,
+  listeners or cached worlds. 500 endurance rooms, 500 repairs and 500
+  rematches with host promotion, 1,000 disconnects, 3,000 agreed views.
+  Heap after GC at the end 15.40 MB. Same test doubles as earlier.
+- lastHour, eight simulated Wi-Fi seats. 281229 then 522072 then 573842.
+  All 24 views agreed, 158,623 applied inputs, 3,372 rejected inputs,
+  zero timers after drain. Across latest on five link seeds still 538
+  requests, 519 holds, 266.992 s active holds, 29 above one second,
+  p95 1,024 ms and max 1,840 ms. No gain for this particular workload.
+  X4 passed 17 recovery checks, 20 partitions, 84 election variants,
+  17 other regressions, all 192 mixed-build views. Network simulations
+  continued during isolated WebGL failure work. No changes to the code
+  they exercise. Steamworks.js transport only exposes a single channel.
+- P1 946f4c1. Failed canvas uploads in background-textured-quad.js leaked
+  the new texture and could abandon restore or the current draw. Keep the
+  previous image through a failed resize, redraw healthy layers and retry
+  with the right dimensions. Three failed, 76 passed.
+- P1 bc287e7. renderer.js and background-particle-system.js. A shader
+  failure during restore left null program uniforms for the next draw,
+  and 19 stale handles at shutdown. Release partial allocations, clear
+  old handles while lost, retry from the existing loop with 250 ms to
+  5 s backoff. Four failed then 80 passed. 49c6dec followed up when a
+  layer added during loss encountered a null texture. Keep the source
+  until restore. One failed then 81 passed. All three groups used
+  node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{*shared-renderer*,*gpu-resilience*,*context-loss*,*renderer-resilience*,*gl-restore*,*background*,*startup-error*,*theme-resume*,*performance-render*,*texture*}.test.js
+  and scoped ESLint. Chromium shared.sh as above, realRestoreLayers with
+  layer-cycle.cjs and faultRestoreLayers with layer-failure.cjs on the
+  bc287e7 tree. Five actual WebGL losses in each. The latter injected a
+  null vertex buffer, upload exception, shader status failure, null
+  particle buffer and null texture coordinate buffer on successive
+  restores. Both matched all nine release pixel hashes and draw counts
+  with zero GL errors, including 40 further scene changes.
+- P2 ed2dbe9. Preflight found the Odyssey abort fix was four lines above
+  the 4,133-line ceiling. Consolidate the duplicate entry/return timing
+  calculations and heavy theme sets in odyssey-transition-budget.js.
+  A standalone test needed the existing board-juice mock, so grouped the
+  eight cases with the level session tests. All passed before and after.
+  node "$d/timings.mjs" matched 9,720 decisions against 6cf8def. Fitness
+  passes, OdysseyMode 4,054 lines by the check. 155 passed, zero scoped
+  source lint errors, one worker with tests/unit/{odyssey-level-session-lifecycle,odyssey-portal*,journey-*-transition,odyssey-world-return*,odyssey-journey-pacing,*opponent-presentation*,odyssey-*-entry*,*odyssey-duel*}.test.js
+
+Foreground test sequence control, fa36fa2, fa36fa2, control (finalA, finalB,
+finalBR, finalAR). Median menu log 4,692.5 → 2,797.5 ms, menu to list
+13,769.5 → 15,034.5 ms, host menu to playing 40,205 → 45,330 ms.
+Worst per-page queue median 10,935 → 9,948.5 ms. 64/64 immediate input
+checks per build. Small sample, some one-worker unit tests on a different
+CPU during this run. Next isolate context timing on identical source and
+recheck release readiness. No failed Git checkpoints.
