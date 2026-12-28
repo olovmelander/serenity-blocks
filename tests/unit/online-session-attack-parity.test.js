@@ -408,6 +408,36 @@ describe('online attack parity with independent production loops', () => {
         expect(local.currentPiece.x).toBe(remote.currentPiece.x);
     });
 
+    it.each([
+        [96, false], [160, false], [96, true],
+    ])('compares a burst caught up on the next lock (delay %i ms, wrong holes %s)', async (delay, corrupt) => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+        const { host, peers: [peer], wire } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1630);
+        await dropSequence([host], [0, 2, 6, 8, 0], 352);
+        host.network.setNetworkImpairment({ enabled: true, minDelayMs: delay, maxDelayMs: delay });
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 320, maxDelayMs: 320 });
+
+        dropAtColumn(host, 4);
+        await advance(160);
+        dropAtColumn(peer, 0);
+        await advance(352);
+        const player = peer.getLocalPlayer();
+        expect(player.garbageQueue.getTotalLines()).toBe(1);
+        if (corrupt) player.garbageQueue.entries[0].holeMask = 0b0011000000;
+        dropAtColumn(peer, 6);
+        await advance(640);
+        const remote = host.players.get('P1').gameState;
+        expect(remote.boardGrid.at(-1).filter(Boolean)).toHaveLength(8);
+        if (corrupt) expect(player.gameState.boardGrid).not.toEqual(remote.boardGrid);
+        else expect(player.gameState.boardGrid).toEqual(remote.boardGrid);
+        expect(player.gameState.score).toBe(remote.score);
+        await advance(1200);
+        expect(peer.network.packetStats.resyncRequestsSent).toBe(corrupt ? 1 : 0);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE, (m) => m.to === 'P1')).toBe(corrupt ? 1 : 0);
+        expect(player.gameState.boardGrid).toEqual(remote.boardGrid);
+    });
+
     it.each([2, 3])('checks the full fall past a delayed lift with an O at column %i', async (column) => {
         session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5'] });
         const { host, peers: [peer, ...others] } = session;

@@ -216,6 +216,10 @@ export function insertLocalGarbagePrediction(game, steamId) {
                 ...VERSUS_GARBAGE_OPTIONS,
                 debug: game.debugGarbage,
             });
+            if (steamId === game.localPlayerId && result?.success && !result.topOut && !result.overflowCells
+                && !result.settledSteps && result.settleClearedRows?.length === 0) {
+                game._peerBoardHistory?.recordLift(gameState.piecesPlaced, burst.length, game.roundGeneration);
+            }
             if (result?.settleSummary) routeSettleAttack(game, steamId, result.settleSummary);
 
             // Dispatch event for UI feedback

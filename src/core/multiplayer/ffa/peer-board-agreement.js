@@ -67,6 +67,40 @@ function historyKey(preview, placement) {
 
 /** @typedef {{preview: string, score: unknown, lines: unknown, rows: string|null, pieceTicks?: number}} PieceRecord */
 
+/**
+ * A burst may reach the peer one lock after the host. A delayed host sample
+ * then shows the previous well lifted by those rows. Require that exact shift,
+ * the same garbage (including colours) and just one new tetromino on top.
+ * @param {string} before
+ * @param {string} after
+ * @param {number} count
+ * @param {Record<string, any>} view
+ * @param {Record<string, any>} own
+ */
+function matchesLift(before, after, count, view, own) {
+    const grid = own.boardGrid;
+    const base = before.length - count;
+    if (base < 0 || before.length !== after.length || grid?.length !== before.length
+        || !before.startsWith('\0'.repeat(count)) || !after.startsWith(before.slice(count))
+        || own.lines !== view.lines || own.isProcessingPhysics || own.isGameOver
+        || own.currentPiece?.type !== view.nextPieces[0] || view.garbageEntries?.length !== 0
+        || !view.isAlive || view.awaitingSpawn || view.interruptedClear) return false;
+    let added = 0;
+    for (let y = 0; y < grid.length; y++) {
+        if (grid[y]?.length !== view.grid[y].length) return false;
+        for (let x = 0; x < grid[y].length; x++) {
+            const local = grid[y][x];
+            const host = view.grid[y][x];
+            if (!local && !host) continue;
+            if (!host) {
+                if (y >= base || local.type !== view.currentPiece.type) return false;
+                added++;
+            } else if (!local || local.type !== host.type || (y >= base && local.color !== host.color)) return false;
+        }
+    }
+    return added === 4;
+}
+
 export class PeerBoardHistory {
     constructor(limit = HISTORY_LIMIT) {
         this.limit = limit;
@@ -74,6 +108,18 @@ export class PeerBoardHistory {
         this.roundGeneration = null;
         /** @type {Map<string, PieceRecord>} */
         this.byPiece = new Map();
+        /** @type {{placement: number, count: number}|null} */
+        this.lastLift = null;
+    }
+
+    /**
+     * Called only for a clean lift, before spawning increments the placement.
+     * @param {number} placement
+     * @param {number} count
+     * @param {number} roundGeneration
+     */
+    recordLift(placement, count, roundGeneration) {
+        if (roundGeneration === this.roundGeneration) this.lastLift = { placement, count };
     }
 
     /**
@@ -83,7 +129,7 @@ export class PeerBoardHistory {
      */
     record(gameState, roundGeneration = 0) {
         if (roundGeneration !== this.roundGeneration) {
-            this.byPiece.clear();
+            this.clear();
             this.roundGeneration = roundGeneration;
         }
         if (!gameState || gameState.isProcessingPhysics === true) return;
@@ -104,9 +150,10 @@ export class PeerBoardHistory {
     /**
      * The host's copy of this player against our record of the same piece.
      * @param {Record<string, any>|null|undefined} hostView
+     * @param {Record<string, any>} [own]
      * @returns {'agree'|'differ'|null} null when we have no record of that piece
      */
-    compare(hostView) {
+    compare(hostView, own) {
         const preview = pieceSequenceKey(hostView);
         if (!preview || !hostView) return null;
         let mine;
@@ -128,12 +175,18 @@ export class PeerBoardHistory {
         const ticks = hostView.blind?.pieceTicks;
         if (ticks != null && mine.pieceTicks != null && ticks !== mine.pieceTicks) return 'differ';
         const rows = occupiedRows(hostView.grid);
-        if (rows !== null && mine.rows !== null && rows !== mine.rows) return 'differ';
+        if (rows !== null && mine.rows !== null && rows !== mine.rows) {
+            const lift = this.lastLift;
+            if (lift && lift.placement === hostView.piecesPlaced && own && own.piecesPlaced === lift.placement + 1
+                && matchesLift(mine.rows, rows, lift.count, hostView, own)) return 'agree';
+            return 'differ';
+        }
         return 'agree';
     }
 
     clear() {
         this.byPiece.clear();
+        this.lastLift = null;
     }
 }
 
@@ -176,7 +229,7 @@ export function checkPeerBoardAgreement(game, state, now) {
     const falseTopOut = own?.isGameOver && player?.isAlive && hostView?.isAlive
         && !hostView.awaitingSpawn && hostView.currentPiece && !hostView.interruptedClear
         && hostView.piecesPlaced >= own.piecesPlaced && hostView.lastInputSeq >= (game.inputSequence || 0);
-    let verdict = falseTopOut ? 'differ' : history.compare(hostView);
+    let verdict = falseTopOut ? 'differ' : history.compare(hostView, own);
     if (verdict === 'differ' && tryLateGarbage(game, state, hostView)) {
         history.record(own, generation);
         verdict = history.compare(hostView);
