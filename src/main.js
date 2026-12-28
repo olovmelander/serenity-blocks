@@ -2711,8 +2711,7 @@ class SerenityBlocks {
                     await this._withStartupBudget(tm?.preloadAsyncRenderPipelines?.(), 2000, 'mode pipeline preload');
                     if (!selection.isCurrent()) return;
                 }
-                // With a skipped intro, the idle load can lose to resumeThemes()
-                // and leave the default Forest on screen in place of the saved world.
+                // After a skipped intro, load the saved world before resumeThemes can select Forest.
                 const switching = tm?.switchDrainPromise
                     || (overlayShown && tm?.themesSuspended && !isPackagedWindowsSafeMode() && this.loadInitialTheme());
                 if (switching) {

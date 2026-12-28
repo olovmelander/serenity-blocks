@@ -1604,9 +1604,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
 
         // Update opponent boards
         if (this.opponentWatchManager) {
-            // Draw the grid, falling piece and previews from one sample.
-            // A raw snapshot here can show the next lock before the board
-            // catches up, even between two consecutive render frames.
+            // Sample the grid, piece and previews together so the queue cannot jump a lock ahead.
             const opponents = normalizedPlayers
                 .filter((p) => p.id !== this.steamNetworking.steamId)
                 .map(({
