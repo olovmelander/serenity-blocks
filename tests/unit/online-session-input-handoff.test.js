@@ -112,3 +112,61 @@ it('restores fixed clock input ownership after a temporary variable clock', asyn
     await advance(500);
     expectResponsive(host, player, 1);
 });
+
+function fixedTaps(player) {
+    const queued = [];
+    player.setLocalInputHooks({
+        advanceFixed() {
+            if (queued.length) tap(player, queued.shift());
+        },
+    });
+    return queued;
+}
+
+it.each([96, 720])('keeps fixed inputs valid on both sides of a %i ms temporary host window', async (delay) => {
+    const { host, peers: [successor, player], wire } = await openRoom(true);
+    // Exercise the real adapter. The local board ordinal may differ from
+    // the peer's projected network tick after an exact state replacement.
+    const queued = fixedTaps(player);
+    queued.push(1);
+    await advance(320);
+    expectResponsive(host, player, 1);
+    wire.partition = new Set(['H0']);
+    await advance(6800);
+    expect(player._fixedTickEnabled).toBe(false);
+    tap(player);
+    await advance(delay);
+    expect(successor.players.get('P2').lastInputSeq).toBe(2);
+    wire.partition = null;
+    await advance(2256);
+    expect(player._fixedTickEnabled).toBe(true);
+    expectResponsive(host, player, 1);
+    queued.push(-1);
+    await advance(480);
+    expect(queued).toHaveLength(0);
+    expect(host.players.has('P2')).toBe(true);
+    expectResponsive(host, player, 2);
+    expect(host.players.get('P2').gameState.currentPiece.x).toBe(4);
+});
+
+it.each(['host', 'peer'])('keeps the fixed input timeline continuous after a missed %s update', async (side) => {
+    const { host, peers: [, player] } = await openRoom(true);
+    const queued = fixedTaps(player);
+    const { unifiedLoop } = side === 'host' ? host : player;
+    const update = vi.spyOn(unifiedLoop, 'onUpdate').mockImplementation(() => {});
+    await advance(512);
+    update.mockRestore();
+    queued.push(1);
+    await advance(160);
+    expectResponsive(host, player, 1);
+    if (side === 'host') expect(player.network.requestResync('H0', 'desync_detected')).toBe(true);
+    await advance(128);
+    queued.push(-1);
+    await advance(128);
+    queued.push(1);
+    await advance(920);
+    expect(queued).toHaveLength(0);
+    expect(host.players.has('P2')).toBe(true);
+    expectResponsive(host, player, 3);
+    expect(host.players.get('P2').gameState.currentPiece.x).toBe(5);
+});

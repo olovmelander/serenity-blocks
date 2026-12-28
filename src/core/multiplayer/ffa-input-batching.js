@@ -43,6 +43,14 @@ export function rememberFfaInput(game, input) {
     ring[(input.seq - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD] = input;
 }
 
+/** A board replacement can rewind local time, never an input already sent. */
+export function lastFfaFixedInputTick(game) {
+    const ring = producerHistory.get(game);
+    if (!ring || !game.inputSequence) return 0;
+    const input = ring[(game.inputSequence - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD];
+    return input?.seq === game.inputSequence && Number.isSafeInteger(input.fixedTickOrdinal) ? input.simTick : 0;
+}
+
 export function handOffFfaInputs(game, previousHostId, newHostId, source) {
     if (!previousHostId || game.isSpectator || game.gamePhase !== 'playing') return;
     const saved = fixedProducer.get(game);
