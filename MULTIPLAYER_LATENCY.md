@@ -172,3 +172,49 @@ It falls back to exact recovery under changed holes, colour or migration.
 Next action is to finish the in-progress local suite and integrate the
 tested trial. Compare the full matrix again with unchanged stream and
 frame assertions. All trial files so far are outside the checkout.
+
+## Committed repairs · 00:31 CET
+
+The publication checkpoint is 73be705a. The latest verified local code
+is 5ce40b78. The working tree and index were clean after each code change
+was saved, except for the three in-progress row repair files visible at
+7d7be65d. No changes were made to the protocol version, visuals or effects.
+
+- 7d7be65d. The suite started at 883745d9 reported 33,639 passed, three
+  skipped and one failure. The protocol source check rejected both uses
+  of a local alias at READY send sites. Replaced both with the declared
+  MessageTypes constant. No rule change. The first targeted retry timed
+  out scanning sources in 40.7 s while sharing a heavily loaded core.
+  With a separate CPU and the same 30 s limit, 240 tests in 14 files and
+  ESLint passed. The first suite finished after this edit was staged.
+  A new complete run is required at the clean code checkpoint.
+- 5ce40b78. In src/core/multiplayer/ffa/peer-board-agreement.js observe the
+  queue before adopting the host snapshot when either player is one lock
+  ahead. In late-garbage.js retain at most one displaced burst per seat.
+  Never requeue the rows. Require a later snapshot at the same spawn, host,
+  round, migration, life, attack, input and piece cursor. With full counters
+  the new path additionally requires an observed non-clearing lock. Try
+  only the previously queued rows on a detached board and require the whole
+  well, colours, piece grouping, stats, preview and reachable pose to match.
+  A mismatch still gets exact recovery. No blind or Hot Potato shortcut.
+  The two previously failing cases pass. The three negative cases still
+  get exactly one full recovery each. All 1,272 tests in 80 files plus
+  scoped ESLint passed. Corrected seven object-property formatting errors
+  found on an earlier trial before integration.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{protocol-*,online-session-round-recovery,*resync*}.test.js
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{online-session*,*garbage*,*attack*,*agreement*,*resync*,*migration*,*snapshot*,*hot-potato*,*versus*,*blind*,match-compatibility*}.test.js
+node_modules/.bin/eslint src/core/multiplayer/ffa/resync-input-barrier-adapter.js src/core/multiplayer/ffa/late-garbage.js src/core/multiplayer/ffa/peer-board-agreement.js tests/unit/online-session-attack-parity.test.js
+```
+
+A separate experiment tried consuming an old burst when the same snapshot
+already had a new one pending. Link 27 wifi, game 517564 at 52,280 ms
+avoided a resync, but the first ten wifi links (30 matches per variant)
+had 541 → 580 repair requests, 294,752 → 317,840 ms cumulative active holds,
+26 → 30 over one second and a 1,472 → 2,224 ms maximum. The later matches
+can diverge after different packets are sent. Left that change out.
+
+Next action is integrated verification on the local branch, including a
+new full run, mixed-version play, the long session, the held-out link
+seeds, deployment artifact checks and repeated two-browser entry tests.
