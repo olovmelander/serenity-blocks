@@ -83,6 +83,23 @@ describe('Odyssey modifier definitions (C2)', () => {
         const stack = new ModifierStack();
         stack.activate(['invisible']);
         expect(stack.getActive()).toHaveLength(0); // unknown modifier is dropped
+        expect(stack.isActive('invisible')).toBe(false);
+    });
+
+    it('applies each known modifier once and isolates the active list from level edits', () => {
+        const stack = new ModifierStack();
+        const ids = ['speed-up', 'mirror', 'speed-up', 'constructor'];
+        stack.activate(ids);
+        ids.length = 0;
+        const state = { dropInterval: 900 };
+        stack.applyToGameState(state);
+        expect(state.dropInterval).toBe(600);
+        expect(stack.getActiveIds()).toEqual(['speed-up', 'mirror']);
+        stack.getActiveIds().pop();
+        expect(stack.isActive('mirror')).toBe(true);
+        expect(stack.getDisplayInfo().map((entry) => entry.id)).toEqual(['speed-up', 'mirror']);
+        stack.clear();
+        expect(stack.getActiveIds()).toEqual([]);
     });
 });
 

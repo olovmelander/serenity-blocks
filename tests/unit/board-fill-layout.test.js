@@ -59,6 +59,17 @@ describe('the board\'s share of the window', () => {
         expect(top.value).toContain('var(--sp-column-h)');
     });
 
+    it('keeps the next tiles inside the bar while rotating the solo board', () => {
+        const tiles = declarations(solo, 'transition-property')
+            .find(({ selector }) => selector.endsWith('#single-player-container .player-next-piece'));
+        // The shared card animates width and height for 200 ms, but the bar resizes immediately.
+        expect(tiles).toBeDefined();
+        const properties = tiles.value.split(',').map((property) => property.trim());
+        expect(properties).toContain('opacity');
+        expect(properties).toContain('transform');
+        for (const size of ['all', 'height', 'width']) expect(properties).not.toContain(size);
+    });
+
     it('drops the old card\'s frost, which blurred the theme round the queue', () => {
         let value;
         solo.walkRules((rule) => {

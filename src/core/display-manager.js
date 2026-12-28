@@ -11,6 +11,7 @@ export class DisplayManager {
         this.isElectron = this.detectElectron();
         this.fullscreenChangeCallbacks = [];
         this.appliedDisplayMode = null; // the window mode applyDisplayMode last set
+        this.pendingMode = null;
     }
 
     /**
@@ -51,7 +52,7 @@ export class DisplayManager {
 
         try {
             const displays = await window.electronDisplay?.getDisplays?.();
-            return displays;
+            return Array.isArray(displays) ? displays : [];
         } catch (error) {
             console.error('[DisplayManager] Failed to get displays:', error);
             return [];
@@ -104,35 +105,30 @@ export class DisplayManager {
         }
 
         try {
+            const bridge = window.electronDisplay;
+            let applied;
             switch (mode) {
             case 'fullscreen':
-                await window.electronDisplay?.setFullscreen?.(true);
+                applied = await bridge?.setFullscreen?.(true);
                 break;
 
             case 'borderless':
-                await window.electronDisplay?.setBorderless?.(resolution);
+                applied = await bridge?.setBorderless?.(resolution);
                 break;
 
             case 'windowed':
             default:
-                await window.electronDisplay?.setWindowed?.(resolution);
+                applied = await bridge?.setWindowed?.(resolution);
                 break;
             }
 
-            console.log(`[DisplayManager] Display mode set to: ${mode}`);
-            return true;
+            return applied === true;
         } catch (error) {
             console.error('[DisplayManager] Failed to set display mode:', error);
             return false;
         }
     }
 
-    /**
-     * Change window resolution (windowed mode only)
-     * @param {number} width
-     * @param {number} height
-     * @returns {Promise<boolean>}
-     */
     /**
      * Set the window mode only when it differs from the one last applied here. Render
      * quality, anti-aliasing and FPS-counter changes share the display-settings apply
@@ -144,10 +140,26 @@ export class DisplayManager {
      * @returns {Promise<boolean>} Whether the mode is in place
      */
     async applyDisplayMode(mode, resolution = null) {
-        if (mode === this.appliedDisplayMode) return true;
-        const applied = await this.setDisplayMode(mode, resolution);
-        if (applied !== false) this.appliedDisplayMode = mode;
-        return applied !== false;
+        const previous = this.pendingMode;
+        if (previous && previous.mode === mode) return previous.done;
+        if (!previous && mode === this.appliedDisplayMode) return true;
+
+        // A window change already sent to the OS cannot be cancelled. Let it
+        // finish, then apply only the newest selection against the actual result.
+        const request = { mode };
+        this.pendingMode = request;
+        const apply = async () => {
+            if (previous) await previous.done;
+            if (this.pendingMode !== request) return false;
+            if (mode === this.appliedDisplayMode) return true;
+            const applied = await this.setDisplayMode(mode, resolution);
+            if (applied) this.appliedDisplayMode = mode;
+            return applied;
+        };
+        request.done = apply().finally(() => {
+            if (this.pendingMode === request) this.pendingMode = null;
+        });
+        return request.done;
     }
 
     async setResolution(width, height) {
@@ -157,9 +169,8 @@ export class DisplayManager {
         }
 
         try {
-            await window.electronDisplay?.setResolution?.(width, height);
-            console.log(`[DisplayManager] Resolution set to: ${width}×${height}`);
-            return true;
+            const applied = await window.electronDisplay?.setResolution?.(width, height);
+            return applied === true;
         } catch (error) {
             console.error('[DisplayManager] Failed to set resolution:', error);
             return false;
@@ -349,17 +360,14 @@ export class DisplayManager {
      * @returns {Promise<boolean>}
      */
     async validateResolution(width, height, display = null) {
-        if (!display) {
-            display = await this.getPrimaryDisplay();
-        }
-
-        if (!display) {
+        const target = display ?? await this.getPrimaryDisplay();
+        if (!target?.workArea) {
             console.warn('[DisplayManager] No display available for validation');
             return false;
         }
 
-        const maxWidth = display.workArea.width;
-        const maxHeight = display.workArea.height;
+        const maxWidth = target.workArea.width;
+        const maxHeight = target.workArea.height;
 
         const isValid = width <= maxWidth && height <= maxHeight && width > 0 && height > 0;
 

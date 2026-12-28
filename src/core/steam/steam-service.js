@@ -63,6 +63,7 @@ class SteamService {
 
         // Offline queue
         this.offlineQueue = this._loadOfflineQueue();
+        this._cloudReplays = new Map();
         this.connectionState = electronApi ? 'offline' : 'no_steam';
         this.capabilities = {
             leaderboards: false,
@@ -74,6 +75,7 @@ class SteamService {
 
         // Connection monitoring
         this.connectionCheckInterval = null;
+        this._connectionCheck = null;
         this.wasOnline = false;
 
         // Initialization state
@@ -94,12 +96,18 @@ class SteamService {
         this.FRIENDS_CACHE_TTL = 60000; // 1 minute
 
         // Stats cache (local mirror for leaderboards + offline)
+        this._profile = null;
         this.statsCache = this._loadStatsCache();
         this.statsCacheTimestamp = 0;
 
         // Invite queue (for events that arrive before listeners attach)
         this.pendingInvites = [];
         this._ipcListenersInitialized = false;
+        this._unsubscribeIpc = [];
+        this._closed = false;
+        this._statusRevision = 0;
+        this._wakeStartup = null;
+        this._listenerQuery = null;
 
         // Pending resolution poll (handles race between main-process bootstrap
         // completion and renderer IPC listener registration)
@@ -124,12 +132,14 @@ class SteamService {
      * Returns immediately, fires events on completion
      */
     async initialize() {
+        if (this._closed) return false;
         // Prevent multiple initializations
         if (this.initPromise) {
             return this.initPromise;
         }
 
-        this.initPending = !!electronApi;
+        if (this.initComplete && !this._listenerQuery) return this.isOnline;
+        if (!this.initComplete) this.initPending = !!electronApi;
         this._updateConnectionState();
         this.initPromise = this._doInitialize();
         return this.initPromise;
@@ -139,6 +149,11 @@ class SteamService {
         emitInitFailed = false,
         source = 'unknown',
     } = {}) {
+        if (this._closed) return false;
+        const revision = ++this._statusRevision;
+        this._wakeStartup?.();
+        // A pushed status takes precedence over a check still waiting on IPC.
+        this._cancelConnectionCheck();
         const nextInitialized = !!status?.initialized;
         const nextPending = !!status?.pending;
         const hasIdentity = Boolean(
@@ -174,6 +189,7 @@ class SteamService {
             this.appId = Number(status.appId);
         }
 
+        this._selectProfile();
         this.initialized = nextInitialized;
         this.initPending = nextPending && !nextConnected;
         this.isOnline = nextConnected;
@@ -181,9 +197,8 @@ class SteamService {
         this.initComplete = true;
 
         // Stop pending poll once we have a definitive state
-        if (!this.initPending) {
-            this._stopPendingResolutionPoll();
-        }
+        if (this.initPending) this._startPendingResolutionPoll();
+        else this._stopPendingResolutionPoll();
 
         if (nextInitialized) {
             this._cachePlayerData();
@@ -193,13 +208,17 @@ class SteamService {
         if (!nextConnected && this.records) this.records.cloudOwner = null;
         if (nextConnected) {
             await this.refreshCapabilities();
+            if (revision !== this._statusRevision) return this.isOnline;
             await this._flushOfflineQueue();
+            if (revision !== this._statusRevision) return this.isOnline;
             await this.refreshStatsCache();
+            if (revision !== this._statusRevision) return this.isOnline;
             this.records.flush();
         } else if (!nextPending) {
             await this.refreshCapabilities();
         }
 
+        if (revision !== this._statusRevision) return this.isOnline;
         this._updateConnectionState();
 
         // Allow re-emit of READY when sync comes from a fallback or post-listener
@@ -247,59 +266,53 @@ class SteamService {
         console.log('[SteamService] Initializing...');
         this._setupIpcListeners();
 
-        for (let attempt = 1; attempt <= STEAM_RETRY.MAX_ATTEMPTS; attempt++) {
-            try {
-                const status = await electronApi.invoke(STEAM_IPC.GET_CONNECTION_STATUS);
-                if (status?.initialized || status?.pending) {
-                    const isConnected = await this._syncFromMainProcessStatus(status, {
-                        source: `initialize:attempt-${attempt}`,
-                    });
+        return this._attemptStartup(1);
+    }
 
-                    if (status?.pending && !isConnected) {
-                        console.log('[SteamService] ⏳ Waiting for Steam connection...');
-                        this._startPendingResolutionPoll();
+    // Only one initial query or retry delay can be pending. A pushed status
+    // or shutdown wakes the caller immediately, even if the bridge is hung.
+    _startupDelay(ms) {
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => this._wakeStartup?.(), ms);
+            this._wakeStartup = () => {
+                clearTimeout(timer);
+                this._wakeStartup = null;
+                resolve(null);
+            };
+        });
+    }
 
-                        // Hard fallback: if still pending after 20s, force a fresh
-                        // sync then fail gracefully to offline mode.
-                        this._pendingHardFallbackTimer = setTimeout(async () => {
-                            if (!this.initPending) return;
-                            try {
-                                const freshStatus = await electronApi.invoke(STEAM_IPC.GET_CONNECTION_STATUS);
-                                if (freshStatus) {
-                                    await this._syncFromMainProcessStatus(freshStatus, {
-                                        source: 'pending-hard-fallback-20s',
-                                    });
-                                }
-                            } catch (_) { /* best-effort */ }
-                            if (this.initPending) {
-                                console.log('[SteamService] Hard fallback: giving up after 20s');
-                                this.initPending = false;
-                                this._stopPendingResolutionPoll();
-                                this._enterOfflineMode();
-                                this._updateConnectionState();
-                                this.emit(STEAM_EVENTS.INIT_FAILED, { source: 'hard-fallback-timeout' });
-                            }
-                        }, 20000);
-                    } else if (status?.pending) {
-                        console.log('[SteamService] ✅ Steam client ready while startup verification finishes');
-                    } else if (isConnected) {
-                        console.log(`[SteamService] ✅ Connected: ${this.playerName} (${this.steamId})`);
-                    } else {
-                        console.log(`[SteamService] ⚠️ Steam available but offline: ${this.playerName} (${this.steamId})`);
-                    }
+    async _readStartupStatus(source) {
+        const revision = this._statusRevision;
+        let status;
+        try {
+            status = await Promise.race([
+                this._startupDelay(STEAM_CONNECTION.TIMEOUT_MS),
+                electronApi.invoke(STEAM_IPC.GET_CONNECTION_STATUS),
+            ]);
+        } catch (error) {
+            console.warn('[SteamService] Startup status failed:', error.message);
+        } finally {
+            this._wakeStartup?.();
+        }
+        if (this._closed || revision !== this._statusRevision) return this.isOnline;
+        if (!status?.initialized && !status?.pending) return null;
+        return this._syncFromMainProcessStatus(status, { source });
+    }
 
-                    return isConnected;
-                }
-            } catch (err) {
-                console.warn(`[SteamService] Init attempt ${attempt}/${STEAM_RETRY.MAX_ATTEMPTS} failed:`, err.message);
-            }
+    async _attemptStartup(attempt) {
+        const revision = this._statusRevision;
+        const first = this._listenerQuery;
+        this._listenerQuery = null;
+        const result = await (first ?? this._readStartupStatus(`initialize:attempt-${attempt}`));
+        if (this._closed) return false;
+        if (this.initComplete || result !== null || revision !== this._statusRevision) return this.isOnline;
 
-            // Wait before retry (exponential backoff)
-            if (attempt < STEAM_RETRY.MAX_ATTEMPTS) {
-                const delay = STEAM_RETRY.BASE_DELAY_MS * Math.pow(2, attempt - 1);
-                console.log(`[SteamService] Retrying in ${delay}ms...`);
-                await new Promise((r) => setTimeout(r, delay));
-            }
+        if (attempt < STEAM_RETRY.MAX_ATTEMPTS) {
+            await this._startupDelay(STEAM_RETRY.BASE_DELAY_MS * 2 ** (attempt - 1));
+            if (this._closed) return false;
+            if (revision !== this._statusRevision) return this.isOnline;
+            return this._attemptStartup(attempt + 1);
         }
 
         // All retries failed
@@ -322,23 +335,25 @@ class SteamService {
 
         this._ipcListenersInitialized = true;
 
-        // Immediately query current status after listeners are registered.
-        // Handles the race where steam:status fires before renderer ES modules
-        // finish loading and register these listeners.
-        queueMicrotask(async () => {
-            try {
-                const status = await electronApi.invoke(STEAM_IPC.GET_CONNECTION_STATUS);
-                if (status && (status.initialized || status.pending)) {
-                    await this._syncFromMainProcessStatus(status, {
-                        source: 'post-listener-registration-sync',
-                    });
-                }
-            } catch (err) {
-                console.warn('[SteamService] Post-listener sync failed:', err.message);
-            }
+        // A desktop status may have arrived before renderer modules loaded.
+        // Share this read with initialize() instead of racing it.
+        queueMicrotask(() => {
+            if (this._closed || this.initPromise || this.initComplete) return;
+            this._listenerQuery = this._readStartupStatus('post-listener-registration-sync').catch((error) => {
+                console.warn('[SteamService] Post-listener sync failed:', error.message);
+                return null;
+            });
         });
 
+        const listen = (channel, handler) => {
+            const unsubscribe = ipcRenderer.on(channel, (event, payload) => {
+                if (this._closed) return undefined;
+                return handler(event, payload);
+            });
+            if (typeof unsubscribe === 'function') this._unsubscribeIpc.push(unsubscribe);
+        };
         const acceptInvite = (payload) => {
+            if (this._closed) return;
             const invite = {
                 lobbyId: payload?.lobbyId ? String(payload.lobbyId) : null,
                 friendSteamId: payload?.friendSteamId ? String(payload.friendSteamId) : null,
@@ -356,13 +371,13 @@ class SteamService {
             }
             Promise.resolve(ipcRenderer.invoke('steam:ackInvite', invite.lobbyId)).catch(() => {});
         };
-        ipcRenderer.on('steam:lobbyJoinRequested', (_event, payload) => acceptInvite(payload));
+        listen('steam:lobbyJoinRequested', (_event, payload) => acceptInvite(payload));
         const pullInvites = () => Promise.resolve(ipcRenderer.invoke('steam:pendingInvites')).then((pending) => {
             if (Array.isArray(pending)) pending.forEach(acceptInvite);
         }).catch(() => {});
 
         pullInvites();
-        ipcRenderer.on('steam:status', async (event, payload) => {
+        listen('steam:status', async (event, payload) => {
             if (payload?.initialized) pullInvites();
             const shouldEmitInitFailed = this.initPending
                 && !payload?.pending
@@ -373,7 +388,7 @@ class SteamService {
             });
         });
 
-        ipcRenderer.on('steam:serverConnection', async (event, payload) => {
+        listen('steam:serverConnection', async (event, payload) => {
             if (!this.initialized && !this.initPending) {
                 return;
             }
@@ -395,6 +410,8 @@ class SteamService {
      * Enter offline mode with cached/default data
      */
     _enterOfflineMode() {
+        this._cancelConnectionCheck();
+        this.wasOnline = false;
         this.initialized = false;
         this.isOnline = false;
         this.initPending = false;
@@ -410,6 +427,7 @@ class SteamService {
             this.steamId = STEAM_DEFAULTS.STEAM_ID;
             this.playerName = STEAM_DEFAULTS.PLAYER_NAME;
         }
+        this._selectProfile();
         this.capabilities = {
             leaderboards: false,
             cloud: false,
@@ -460,8 +478,8 @@ class SteamService {
         }
 
         this.connectionCheckInterval = setInterval(async () => {
-            await this._checkConnection();
-            if (this.isOnline) this.records.flush();
+            const current = await this._checkConnection();
+            if (current && this.isOnline) this.records.flush();
         }, STEAM_CONNECTION.CHECK_INTERVAL_MS);
 
         console.log(`[SteamService] Connection monitoring started (every ${STEAM_CONNECTION.CHECK_INTERVAL_MS / 1000}s)`);
@@ -471,19 +489,31 @@ class SteamService {
      * Stop connection monitoring
      */
     _stopConnectionMonitoring() {
+        this._cancelConnectionCheck();
         if (this.connectionCheckInterval) {
             clearInterval(this.connectionCheckInterval);
             this.connectionCheckInterval = null;
         }
     }
 
-    /**
-     * Check if Steam is still connected
-     */
+    _cancelConnectionCheck() {
+        this._connectionCheck?.cancel();
+        this._connectionCheck = null;
+    }
+
+    /** A retired poll must neither publish a stale result nor flush records. */
     async _checkConnection() {
-        if (!ipcRenderer) {
-            return;
-        }
+        if (!ipcRenderer) return false;
+        this._cancelConnectionCheck();
+        const check = {};
+        this._connectionCheck = check;
+        const deadline = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Timeout')), STEAM_CONNECTION.TIMEOUT_MS);
+            check.cancel = () => {
+                clearTimeout(timer);
+                resolve(false);
+            };
+        });
 
         try {
             const isOnline = await Promise.race([
@@ -491,11 +521,14 @@ class SteamService {
                     try {
                         return await ipcRenderer.invoke(STEAM_IPC.CHECK_CONNECTION);
                     } catch (err) {
-                        return await ipcRenderer.invoke(STEAM_IPC.IS_INITIALIZED);
+                        if (this._connectionCheck !== check) return false;
+                        return ipcRenderer.invoke(STEAM_IPC.IS_INITIALIZED);
                     }
                 })(),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), STEAM_CONNECTION.TIMEOUT_MS)),
+                deadline,
             ]);
+            check.cancel();
+            if (this._connectionCheck !== check) return false;
 
             if (isOnline && !this.wasOnline) {
                 // Reconnected
@@ -505,8 +538,11 @@ class SteamService {
                 this.emit(STEAM_EVENTS.RECONNECTED);
                 this.emit(STEAM_EVENTS.CONNECTED);
                 await this._flushOfflineQueue();
+                if (this._connectionCheck !== check) return false;
                 await this.refreshStatsCache();
+                if (this._connectionCheck !== check) return false;
                 await this.refreshCapabilities();
+                if (this._connectionCheck !== check) return false;
                 this._updateConnectionState();
             } else if (!isOnline && this.wasOnline) {
                 // Disconnected
@@ -517,14 +553,19 @@ class SteamService {
                 this._updateConnectionState();
             }
         } catch (err) {
-            if (this.wasOnline) {
+            if (this._connectionCheck === check && this.wasOnline) {
                 console.log('[SteamService] ⚠️ Lost connection to Steam:', err.message);
                 this.isOnline = false;
                 this.wasOnline = false;
                 this.emit(STEAM_EVENTS.DISCONNECTED);
                 this._updateConnectionState();
             }
+        } finally {
+            check.cancel();
         }
+        if (this._connectionCheck !== check) return false;
+        this._connectionCheck = null;
+        return true;
     }
 
     /**
@@ -542,12 +583,28 @@ class SteamService {
         const MAX_POLLS = 10; // 15 seconds max
         let pollCount = 0;
 
+        this._pendingHardFallbackTimer = setTimeout(async () => {
+            if (!this.initPending || this._closed) return;
+            const revision = this._statusRevision;
+            try {
+                const status = await electronApi.invoke(STEAM_IPC.GET_CONNECTION_STATUS);
+                if (revision !== this._statusRevision || !this.initPending) return;
+                if (status) await this._syncFromMainProcessStatus(status, { source: 'pending-hard-fallback-20s' });
+            } catch (_) { /* best-effort */ }
+            if (this.initPending && !this._closed) {
+                this._stopPendingResolutionPoll();
+                this._enterOfflineMode();
+                this._updateConnectionState();
+                this.emit(STEAM_EVENTS.INIT_FAILED, { source: 'hard-fallback-timeout' });
+            }
+        }, 20000);
+
         this._pendingPollTimer = setInterval(async () => {
+            if (this._closed) return;
             pollCount++;
 
             if (!this.initPending || this.isOnline || pollCount > MAX_POLLS) {
-                clearInterval(this._pendingPollTimer);
-                this._pendingPollTimer = null;
+                this._stopPendingResolutionPoll();
 
                 if (pollCount > MAX_POLLS && this.initPending) {
                     console.log('[SteamService] Pending resolution timed out after polling');
@@ -558,25 +615,14 @@ class SteamService {
                 return;
             }
 
+            const revision = this._statusRevision;
             try {
                 const status = await electronApi.invoke(STEAM_IPC.GET_CONNECTION_STATUS);
-
-                if (status?.initialized && !status?.pending) {
-                    // Main process has a definitive answer
-                    await this._syncFromMainProcessStatus(status, {
-                        source: `pending-poll:${pollCount}`,
-                    });
-                    clearInterval(this._pendingPollTimer);
-                    this._pendingPollTimer = null;
-                } else if (!status?.initialized && !status?.pending) {
-                    // Steam init failed on main process side
-                    this.initPending = false;
-                    this._enterOfflineMode();
-                    this._updateConnectionState();
-                    this.emit(STEAM_EVENTS.INIT_FAILED, { source: 'pending-poll-failed' });
-                    clearInterval(this._pendingPollTimer);
-                    this._pendingPollTimer = null;
-                }
+                if (revision !== this._statusRevision || !this.initPending || status?.pending) return;
+                await this._syncFromMainProcessStatus(status, {
+                    emitInitFailed: true,
+                    source: status?.initialized ? `pending-poll:${pollCount}` : 'pending-poll-failed',
+                });
             } catch (err) {
                 console.warn('[SteamService] Pending poll error:', err.message);
             }
@@ -655,8 +701,10 @@ class SteamService {
             return this.capabilities;
         }
 
+        const revision = this._statusRevision;
         try {
             const caps = await ipcRenderer.invoke(STEAM_IPC.GET_CAPABILITIES);
+            if (revision !== this._statusRevision || !this.isOnline) return this.capabilities;
             if (caps && typeof caps === 'object') {
                 this.capabilities = {
                     leaderboards: !!caps.leaderboards,
@@ -669,6 +717,7 @@ class SteamService {
                 this._updateConnectionState();
             }
         } catch (err) {
+            if (revision !== this._statusRevision || !this.isOnline) return this.capabilities;
             console.warn('[SteamService] Failed to refresh capabilities:', err.message);
             this.capabilitiesLoaded = true;
             this.capabilities = {
@@ -693,20 +742,23 @@ class SteamService {
     }
 
     async retryConnection() {
-        if (!ipcRenderer) {
+        if (!ipcRenderer || this._closed) {
             return false;
         }
 
+        const revision = this._statusRevision;
         try {
             this.initPending = true;
             this._updateConnectionState();
             const status = await ipcRenderer.invoke(STEAM_IPC.GET_CONNECTION_STATUS);
+            if (this._closed || revision !== this._statusRevision) return this.isOnline;
             if (status?.initialized || status?.pending) {
                 return this._syncFromMainProcessStatus(status, {
                     source: 'retry-connection',
                 });
             }
         } catch (err) {
+            if (this._closed || revision !== this._statusRevision) return this.isOnline;
             console.warn('[SteamService] Retry connection failed:', err.message);
         }
 
@@ -779,6 +831,7 @@ class SteamService {
         const entry = {
             action,
             data,
+            profile: this._profile,
             timestamp: Date.now(),
             attempts: 0,
             nextAttemptAt: 0,
@@ -828,41 +881,31 @@ class SteamService {
         return true;
     }
 
+    // A file has one current intent, whether a write or a delete. An older
+    // request may still return from IPC, but it no longer owns a retry.
+    _retireCloudReplay(filename) {
+        this._cloudReplays.delete(`${this._profile}:${filename}`);
+        const before = this.offlineQueue.length;
+        this.offlineQueue = this.offlineQueue.filter((item) => (
+            item.profile !== this._profile || item.data?.filename !== filename
+            || (item.action !== 'cloudWrite' && item.action !== 'cloudDelete')
+        ));
+        if (this.offlineQueue.length !== before) this._saveOfflineQueue();
+    }
+
     _coalesceQueueEntry(entry) {
         const { action, data } = entry;
         if (!action) return false;
 
         const findIndex = (predicate) => {
             for (let i = this.offlineQueue.length - 1; i >= 0; i--) {
-                if (predicate(this.offlineQueue[i])) return i;
+                if (this.offlineQueue[i].profile === entry.profile && predicate(this.offlineQueue[i])) return i;
             }
             return -1;
         };
 
-        if (action === 'cloudWrite' && data?.filename) {
-            const idx = findIndex((item) => item.action === action && item.data?.filename === data.filename);
-            if (idx >= 0) {
-                this.offlineQueue[idx].data = data;
-                this.offlineQueue[idx].timestamp = Date.now();
-                this.offlineQueue[idx].attempts = 0;
-                this.offlineQueue[idx].nextAttemptAt = 0;
-                return true;
-            }
-            return false;
-        }
-
-        if (action === 'cloudDelete' && data?.filename) {
-            const idxWrite = findIndex((item) => item.action === 'cloudWrite' && item.data?.filename === data.filename);
-            if (idxWrite >= 0) {
-                this.offlineQueue.splice(idxWrite, 1);
-            }
-            const idx = findIndex((item) => item.action === action && item.data?.filename === data.filename);
-            if (idx >= 0) {
-                this.offlineQueue[idx].timestamp = Date.now();
-                this.offlineQueue[idx].attempts = 0;
-                this.offlineQueue[idx].nextAttemptAt = 0;
-                return true;
-            }
+        if ((action === 'cloudWrite' || action === 'cloudDelete') && data?.filename) {
+            this._retireCloudReplay(data.filename);
             return false;
         }
 
@@ -965,11 +1008,14 @@ class SteamService {
                 continue;
             }
 
-            if (!this._isQueueActionSupported(normalized.action)) {
+            if (normalized.profile !== this._profile || !this._isQueueActionSupported(normalized.action)) {
                 deferred.push(normalized);
                 continue;
             }
 
+            if (normalized.action === 'cloudWrite' || normalized.action === 'cloudDelete') {
+                this._cloudReplays.set(`${normalized.profile}:${normalized.data?.filename}`, normalized);
+            }
             pending.push(normalized);
         }
 
@@ -982,22 +1028,10 @@ class SteamService {
         console.log(`[SteamService] Flushing ${pending.length} queued actions...`);
         this.offlineQueue = deferred;
 
-        for (const item of pending) {
-            try {
-                const result = await this._invokeQueuedAction(item);
-                const success = this._isFlushResultSuccess(item.action, result);
-                if (success) {
-                    console.log(`[SteamService] ✅ Flushed: ${item.action}`);
-                    continue;
-                }
-                throw new Error(result?.error || 'Steam API unavailable');
-            } catch (err) {
-                console.warn(`[SteamService] ❌ Failed to flush: ${item.action}`, err.message);
-                item.attempts = Number(item.attempts || 0) + 1;
-                item.nextAttemptAt = Date.now() + this._getQueueBackoffMs(item.attempts);
-                this.offlineQueue.push(item);
-            }
-        }
+        // Preserve queue order across dependent stats and cloud actions.
+        let chain = Promise.resolve();
+        for (const item of pending) chain = chain.then(() => this._replayOfflineAction(item));
+        await chain;
 
         this._saveOfflineQueue();
 
@@ -1006,11 +1040,35 @@ class SteamService {
         }
     }
 
-    _invokeQueuedAction(item) {
-        if (item.action === 'cloudWrite') {
-            return this.cloudWrite(item.data.filename, item.data.data, { queueIfOffline: false });
+    async _replayOfflineAction(item) {
+        const cloud = item.action === 'cloudWrite' || item.action === 'cloudDelete';
+        const key = `${item.profile}:${item.data?.filename}`;
+        const current = () => this._cloudReplays.get(key) === item;
+        if (cloud && !current()) return;
+        try {
+            // An earlier IPC request can outlast the account that started this flush.
+            if (item.profile !== this._profile || !this.isOnline) {
+                this.offlineQueue.push(item);
+                return;
+            }
+            const result = await this._invokeQueuedAction(item);
+            if (!this._isFlushResultSuccess(item.action, result)) {
+                throw new Error(result?.error || 'Steam API unavailable');
+            }
+        } catch (err) {
+            if (cloud && !current()) return;
+            console.warn(`[SteamService] Failed to flush: ${item.action}`, err.message);
+            item.attempts = Number(item.attempts || 0) + 1;
+            item.nextAttemptAt = Date.now() + this._getQueueBackoffMs(item.attempts);
+            this.offlineQueue.push(item);
+        } finally {
+            if (cloud && current()) this._cloudReplays.delete(key);
         }
-        if (item.action === 'cloudDelete') return this.cloudDelete(item.data.filename);
+    }
+
+    _invokeQueuedAction(item) {
+        if (item.action === 'cloudWrite') return this._writeCloudFile(item.data.filename, item.data.data);
+        if (item.action === 'cloudDelete') return this._deleteCloudFile(item.data.filename);
         return ipcRenderer.invoke(`steam:${item.action}`, item.data);
     }
 
@@ -1021,19 +1079,21 @@ class SteamService {
         try {
             const stored = localStorage.getItem(STEAM_STORAGE_KEYS.OFFLINE_QUEUE);
             const parsed = stored ? JSON.parse(stored) : [];
-            // Preserve unowned pre-release work for inspection. It carries neither consent
-            // nor a stable run identity, so it cannot safely update a real account.
-            const legacy = Array.isArray(parsed) && parsed.filter((item) => ['uploadScore', 'incrementStat', 'setStat', 'setStatMax', 'unlockAchievement'].includes(item?.action));
-            if (legacy?.length && !localStorage.getItem('steamLegacyPendingArchive')) localStorage.setItem('steamLegacyPendingArchive', stored);
+            if (!Array.isArray(parsed)) return [];
+            // Only the cloud synchronizer can reconcile a saved intent with a
+            // newer remote file. An old raw delete is as unsafe as a raw write.
+            // Preserve the first unowned legacy queue for inspection.
+            const unowned = new Set([
+                'cloudWrite', 'cloudDelete', 'uploadScore', 'incrementStat', 'setStat', 'setStatMax', 'unlockAchievement',
+            ]);
+            if (parsed.some((item) => unowned.has(item?.action)) && !localStorage.getItem('steamLegacyPendingArchive')) {
+                localStorage.setItem('steamLegacyPendingArchive', stored);
+            }
             const ttlMs = 7 * 24 * 60 * 60 * 1000;
             const now = Date.now();
-            if (!Array.isArray(parsed)) return [];
-            // The cloud sync keeps its own saved pending list. A cloud write saved here came from
-            // an older build: replayed before the first cloud read, it would overwrite what
-            // another device saved with this device's document (steam-cloud-sync.js).
             return parsed
                 .map((item) => this._normalizeQueueEntry(item))
-                .filter((item) => item && !['cloudWrite', 'uploadScore', 'incrementStat', 'setStat', 'setStatMax', 'unlockAchievement'].includes(item.action) && now - (item.timestamp || now) <= ttlMs);
+                .filter((item) => item && !unowned.has(item.action) && now - (item.timestamp || now) <= ttlMs);
         } catch (err) {
             return [];
         }
@@ -1058,9 +1118,22 @@ class SteamService {
     // Stats Cache (local mirror)
     // ============================================================
 
+    _selectProfile() {
+        const profile = this.steamId ? `${this.appId ?? ''}/${this.steamId}` : null;
+        if (profile === this._profile) return;
+        this._profile = profile;
+        this.statsCache = this._loadStatsCache();
+        this.statsCacheTimestamp = 0;
+    }
+
+    // Leave the pre-profile mirror intact. Its owner is unknown.
+    _statsCacheKey() {
+        return `${STEAM_STORAGE_KEYS.STATS_CACHE}/${this._profile ?? 'offline'}`;
+    }
+
     _loadStatsCache() {
         try {
-            const stored = localStorage.getItem(STEAM_STORAGE_KEYS.STATS_CACHE);
+            const stored = localStorage.getItem(this._statsCacheKey());
             return stored ? JSON.parse(stored) : {};
         } catch (err) {
             return {};
@@ -1069,7 +1142,7 @@ class SteamService {
 
     _saveStatsCache() {
         try {
-            localStorage.setItem(STEAM_STORAGE_KEYS.STATS_CACHE, JSON.stringify(this.statsCache || {}));
+            localStorage.setItem(this._statsCacheKey(), JSON.stringify(this.statsCache || {}));
         } catch (err) {
             console.warn('[SteamService] Failed to save stats cache:', err.message);
         }
@@ -1095,17 +1168,8 @@ class SteamService {
             return this.statsCache || {};
         }
 
-        try {
-            const stats = await this.getStats();
-            if (stats && typeof stats === 'object') {
-                this.statsCache = { ...(this.statsCache || {}), ...stats };
-                this.statsCacheTimestamp = Date.now();
-                this._saveStatsCache();
-            }
-        } catch (err) {
-            console.warn('[SteamService] Failed to refresh stats cache:', err.message);
-        }
-
+        // getStats owns the guarded merge and persists it once.
+        await this.getStats();
         return this.statsCache || {};
     }
 
@@ -1156,7 +1220,16 @@ class SteamService {
      */
     async shutdown() {
         console.log('[SteamService] Shutting down...');
+        if (this._closed) return;
+        this._closed = true;
+        this._statusRevision += 1;
+        this.isOnline = false;
+        this.wasOnline = false;
+        this.initPending = false;
+        this._wakeStartup?.();
+        this._stopPendingResolutionPoll();
         this._stopConnectionMonitoring();
+        this._unsubscribeIpc.splice(0).forEach((unsubscribe) => unsubscribe());
         this._saveOfflineQueue();
         this.listeners.clear();
 
@@ -1522,8 +1595,10 @@ class SteamService {
             return null;
         }
 
+        const revision = this._statusRevision;
         try {
             const value = await ipcRenderer.invoke(STEAM_IPC.GET_STAT, name);
+            if (revision !== this._statusRevision || !this.isOnline) return null;
             if (value !== null && value !== undefined) {
                 this._setCachedStat(name, value);
             }
@@ -1607,8 +1682,10 @@ class SteamService {
             return {};
         }
 
+        const revision = this._statusRevision;
         try {
             const stats = await ipcRenderer.invoke(STEAM_IPC.GET_STATS, names);
+            if (revision !== this._statusRevision || !this.isOnline) return {};
             if (stats && typeof stats === 'object') {
                 this.statsCache = { ...(this.statsCache || {}), ...stats };
                 this.statsCacheTimestamp = Date.now();
@@ -1701,6 +1778,12 @@ class SteamService {
             return { supported: false, success: false, queued };
         }
 
+        this._retireCloudReplay(filename);
+        return this._writeCloudFile(filename, data);
+    }
+
+    async _writeCloudFile(filename, data) {
+        if (!ipcRenderer || !this.isOnline) return { supported: false, success: false };
         try {
             const result = await ipcRenderer.invoke(STEAM_IPC.CLOUD_WRITE, filename, data);
             if (typeof result === 'boolean') return { supported: true, success: result };
@@ -1738,6 +1821,12 @@ class SteamService {
             return { queued: true };
         }
 
+        this._retireCloudReplay(filename);
+        return this._deleteCloudFile(filename);
+    }
+
+    async _deleteCloudFile(filename) {
+        if (!ipcRenderer || !this.isOnline) return { supported: false, success: false };
         try {
             const result = await ipcRenderer.invoke(STEAM_IPC.CLOUD_DELETE, filename);
             return { supported: typeof result === 'boolean', success: result === true };

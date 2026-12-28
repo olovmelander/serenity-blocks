@@ -26,6 +26,7 @@ export function cleanupApplication(app) {
         attemptCleanup(() => app.phaserGame?.destroy?.(true));
         app.phaserGame = null;
         app.boardScene = null;
+        attemptCleanup(() => app.cleanupBoardPreviews?.());
         for (const manager of [app.themeManager, app.inputController, app.soundManager]) {
             attemptCleanup(() => manager?.cleanup?.());
         }

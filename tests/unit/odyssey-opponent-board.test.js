@@ -282,6 +282,35 @@ describe('Odyssey canonical opponent observer', () => {
         expect(harness.observer.disposed).toBe(true);
     });
 
+    it.each(['abort', 'timeout'])('releases a stalled HUD observer on %s and permits retry', async (reason) => {
+        const harness = createObserver();
+        const hud = Object.create(OdysseyHUD.prototype);
+        Object.assign(hud, { botBoardHost: harness.parent, isPaused: false, opponentBoard: null });
+        const controller = new AbortController();
+        vi.useFakeTimers();
+        try {
+            const pending = hud.prepareOpponentBoard(harness.state, { signal: controller.signal });
+            await vi.waitFor(() => expect(fixture.games).toHaveLength(1));
+            if (reason === 'abort') controller.abort();
+            await vi.advanceTimersByTimeAsync(reason === 'abort' ? 0 : 10000);
+            expect(fixture.games[0].destroy).toHaveBeenCalledWith(true);
+            await expect(pending).resolves.toBeNull();
+            expect(hud.getOpponentBoard()).toBeNull();
+            expect(fixture.listeners.has('settingsChanged')).toBe(false);
+            expect(vi.getTimerCount()).toBe(0);
+            const retry = hud.prepareOpponentBoard(harness.state);
+            await vi.waitFor(() => expect(fixture.games).toHaveLength(2));
+            fixture.games[0].boot();
+            fixture.games[1].boot();
+            expect((await retry).scene).toBe(fixture.scenes[1]);
+            expect(fixture.scenes[0].syncFromGameState).not.toHaveBeenCalled();
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            hud.getOpponentBoard()?.dispose();
+            vi.useRealTimers();
+        }
+    });
+
     it('prepares the HUD opponent host with the same live state and current pause state', async () => {
         const harness = createObserver();
         const hud = Object.create(OdysseyHUD.prototype);

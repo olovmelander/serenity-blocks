@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import {
+    describe, expect, it, vi,
+} from 'vitest';
 import { SteamNetworking } from '../../src/core/steam/steam-networking.js';
 import { getBinaryEncoder } from '../../src/core/network/binary-encoding.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
@@ -188,13 +190,36 @@ describe('SteamNetworking binary snapshot handling', () => {
         expect(latest.nextPieces).toEqual(['O', 'T']);
     });
 
+    it('drops a shorter roster delta and resumes from the complete keyframe', () => {
+        const network = makeNetwork();
+        const received = [];
+        network.on('game:state:full', (msg) => received.push(msg.data));
+        const one = makeSnapshot({ tick: 10 });
+        const two = { ...one, players: [...one.players, makePlayer({ steamId: '2000' })] };
+        const wrong = makeBinaryPayload(network, { ...one, tick: 11 }, one);
+        const right = makeBinaryPayload(network, { ...two, tick: 12 }, two);
+        const full = makeBinaryPayload(network, two);
+
+        deliver(network, makeEnvelope(network, full, { channel: 0, seq: 1 }), 'real');
+        deliver(network, makeEnvelope(network, wrong, { channel: 1, seq: 1 }), 'real');
+        deliver(network, makeEnvelope(network, right, { channel: 1, seq: 2 }), 'real');
+
+        expect(received.map((state) => [state.tick, state.players.length])).toEqual([[10, 2], [12, 2]]);
+        expect(network.getPacketStats().deltaDecodeFailures).toBe(1);
+        expect(network.incomingSnapshotBaselines.get(HOST_ID).players).toHaveLength(2);
+    });
+
     it.each(['real', 'mock'])('decodes full then delta snapshots on the %s path and reattaches wrapper metadata', (mode) => {
         const network = makeNetwork();
         const received = [];
         network.on('game:state:full', (msg) => received.push(msg.data));
 
-        const baseline = makeSnapshot({ tick: 10, score: 100, lastInputSeq: 4, digest: 'baseline-digest' });
-        const current = makeSnapshot({ tick: 11, score: 250, lastInputSeq: 9, digest: 'current-digest' });
+        const baseline = makeSnapshot({
+            tick: 10, score: 100, lastInputSeq: 4, digest: 'baseline-digest',
+        });
+        const current = makeSnapshot({
+            tick: 11, score: 250, lastInputSeq: 9, digest: 'current-digest',
+        });
 
         deliver(network, makeEnvelope(network, makeBinaryPayload(network, baseline), { channel: 0, seq: 1 }), mode);
         deliver(network, makeEnvelope(network, makeBinaryPayload(network, current, baseline), { channel: 1, seq: 1 }), mode);

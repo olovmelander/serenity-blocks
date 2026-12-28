@@ -1259,6 +1259,8 @@ body:has(#astral-weave-theme.active) .single-player-stage[data-board='well']:not
 .single-player-stage[data-board='well'] #single-player-container .player-next-piece {
     width: calc(var(--sp-next-h) * 1.333);
     height: calc(var(--sp-next-h) * 0.8);
+    /* Follow the bar immediately on rotation. Keep the shared card's visual transitions. */
+    transition-property: transform, box-shadow, border-color, opacity;
     border: 0;
     border-radius: var(--sb-r-xs);
     background: none;

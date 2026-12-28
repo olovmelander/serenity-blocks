@@ -89,6 +89,10 @@ class Element {
     get clientHeight() { counts.reads += 1; shared.operations.push('read'); return this.size.height; }
 
     addEventListener(type, handler) { this.events.set(type, handler); }
+
+    removeEventListener(type, handler) {
+        if (this.events.get(type) === handler) this.events.delete(type);
+    }
 }
 class Canvas extends Element {
     constructor() {
@@ -276,14 +280,44 @@ describe('retained next queue presentation', () => {
         const { updateNextQueue } = await import('../../src/ui/next-queue-ui.js');
         const container = queue();
         updateNextQueue(['T', 'I', 'O']);
+        const oldCanvas = container.children[0].children[0];
         container.innerHTML = '';
         updateNextQueue(['T', 'I', 'O']);
+        expect(oldCanvas.events.has('contextrestored')).toBe(false);
         expect(counts.canvases).toBe(6);
         expect(observers[0].unobserve).toHaveBeenCalledTimes(3);
         elements.delete('next-queue-container');
         shared.events.get('theme')();
         expect(observers[0].unobserve).toHaveBeenCalledTimes(6);
         expect(shared.draws).toHaveLength(6);
+    });
+
+    it('ignores a queued resize delivery from the previous application', async () => {
+        const { updateNextQueue } = await import('../../src/ui/next-queue-ui.js');
+        const container = queue();
+        updateNextQueue(['I']);
+        const previous = observers[0];
+        handlers.get('beforeunload')();
+        updateNextQueue(['T']);
+        previous.callback([]);
+        expect(frames.size).toBe(0);
+        observers[1].callback([{ target: container.children[0] }]);
+        expect(frames.size).toBe(1);
+    });
+
+    it('releases the queue before page unload and can start with new settings', async () => {
+        const { updateNextQueue, disposeNextQueues } = await import('../../src/ui/next-queue-ui.js');
+        const container = queue();
+        updateNextQueue(['I']);
+        shared.events.get('resize')();
+        disposeNextQueues();
+        disposeNextQueues();
+        expect(shared.managers[0].destroy).toHaveBeenCalledOnce();
+        expect(shared.events.size + frames.size + handlers.size).toBe(0);
+        expect(container.children[0].children[0].events.size).toBe(0);
+        updateNextQueue(['I']);
+        expect(shared.managers).toHaveLength(2);
+        expect(shared.draws).toHaveLength(2);
     });
 
     it('retries initial style dependencies using both container models and owns teardown', async () => {
@@ -343,6 +377,22 @@ describe('retained next queue presentation', () => {
 });
 
 describe('existing multiplayer preview canvases', () => {
+    it('never restores an old piece or theme between app shutdown and the first new draw', async () => {
+        const { drawNextPieces, disposeNextPiecePreviews } = await import('../../src/rendering/draw.js');
+        const canvas = new Canvas();
+        drawNextPieces([canvas], ['O']);
+        disposeNextPiecePreviews();
+        disposeNextPiecePreviews();
+        canvas.events.get('contextrestored')();
+        expect(shared.managers[0].destroy).toHaveBeenCalledOnce();
+        expect(shared.managers).toHaveLength(1);
+        expect(shared.draws).toHaveLength(1);
+        drawNextPieces([canvas], ['O']);
+        canvas.events.get('contextrestored')();
+        expect(shared.managers).toHaveLength(2);
+        expect(shared.draws).toHaveLength(3);
+    });
+
     it('batches measurements and skips identical drawings while accepting real size and style changes', async () => {
         const { drawNextPieces } = await import('../../src/rendering/draw.js');
         const canvases = Array.from({ length: 3 }, () => {

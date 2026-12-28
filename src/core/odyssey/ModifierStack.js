@@ -25,10 +25,7 @@ export const MODIFIER_DEFINITIONS = {
             gameState.enableCascadingGravity = true;
             // Cascading gravity is already handled by physics.js when this flag is true
         },
-        applyToCallbacks: (callbacks) =>
-            // No callback modifications needed - physics handles this
-            callbacks
-        ,
+        applyToCallbacks: (callbacks) => callbacks,
     },
 
     'time-attack': {
@@ -37,10 +34,7 @@ export const MODIFIER_DEFINITIONS = {
         apply: (gameState) => {
             gameState.timeAttackMode = true;
         },
-        applyToCallbacks: (callbacks) =>
-            // Timer UI is handled separately by OdysseyMode
-            callbacks
-        ,
+        applyToCallbacks: (callbacks) => callbacks,
     },
 
     'combo-multiplier': {
@@ -71,10 +65,7 @@ export const MODIFIER_DEFINITIONS = {
         apply: (gameState) => {
             gameState.mirrorControls = true;
         },
-        applyToCallbacks: (callbacks) =>
-            // Mirror is handled by input layer, not physics
-            callbacks
-        ,
+        applyToCallbacks: (callbacks) => callbacks,
     },
 
     'speed-up': {
@@ -108,7 +99,6 @@ export const MODIFIER_DEFINITIONS = {
 export class ModifierStack {
     constructor() {
         this.activeModifiers = [];
-        this.modifierIds = [];
     }
 
     /**
@@ -116,19 +106,19 @@ export class ModifierStack {
      * @param {string[]} modifierIds - Array of modifier IDs to activate
      */
     activate(modifierIds) {
-        this.modifierIds = modifierIds || [];
-        this.activeModifiers = this.modifierIds
+        // A rule applies once, in authored order. Reapplying speed-up
+        // would shorten the starting interval a second time.
+        this.activeModifiers = [...new Set(modifierIds || [])]
             .map((id) => {
-                const def = MODIFIER_DEFINITIONS[id];
-                if (!def) {
+                if (typeof id !== 'string' || !Object.hasOwn(MODIFIER_DEFINITIONS, id)) {
                     console.warn(`[ModifierStack] Unknown modifier: ${id}`);
                     return null;
                 }
-                return { id, ...def };
+                return { id, ...MODIFIER_DEFINITIONS[id] };
             })
             .filter(Boolean);
 
-        console.log(`[ModifierStack] Activated ${this.activeModifiers.length} modifiers:`, this.modifierIds);
+        console.log(`[ModifierStack] Activated ${this.activeModifiers.length} modifiers:`, this.getActiveIds());
     }
 
     /**
@@ -144,7 +134,7 @@ export class ModifierStack {
      * @returns {string[]}
      */
     getActiveIds() {
-        return this.modifierIds;
+        return this.activeModifiers.map(({ id }) => id);
     }
 
     /**
@@ -153,7 +143,7 @@ export class ModifierStack {
      * @returns {boolean}
      */
     isActive(modifierId) {
-        return this.modifierIds.includes(modifierId);
+        return this.activeModifiers.some(({ id }) => id === modifierId);
     }
 
     /**
@@ -210,7 +200,6 @@ export class ModifierStack {
      */
     clear() {
         this.activeModifiers = [];
-        this.modifierIds = [];
     }
 }
 

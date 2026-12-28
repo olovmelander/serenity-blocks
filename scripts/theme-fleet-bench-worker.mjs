@@ -5,11 +5,13 @@
  *   node scripts/run-electron.mjs scripts/theme-fleet-bench-worker.mjs --spec=<spec.json>
  * Every setting travels in the JSON spec: Electron exits silently on some URL arguments.
  *
- * The window is shown inactive and parked off-screen, at the display's size and scale factor, so
- * its frames run at full rate without covering the desktop. With `vsync: false` Chromium's vsync
- * and frame-rate limit are off, so the frame rate is what the machine can do, not the panel's.
+ * The fleet defaults to an inactive window parked off-screen. Native hardware trials opt into
+ * a visible window because some compositors suspend animation frames outside the display.
+ * With `vsync: false` Chromium's vsync and frame-rate limit are off.
  */
-import { app, BrowserWindow, contentTracing } from 'electron';
+import {
+    app, BrowserWindow, contentTracing, screen,
+} from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -59,6 +61,15 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const t0Wall = Date.now();
 let phaseNow = 'boot';
 const log = (...a) => console.log(`[bench-worker ${spec.themeId}]`, ...a);
+
+// Chromium can replace the GPU process without losing the page. That invalidates the
+// timings even if every subsequent probe succeeds. Listen before Electron is ready.
+let gpuFailure;
+app.on('child-process-gone', (_event, details) => {
+    if (details.type === 'GPU' && details.reason !== 'clean-exit') {
+        gpuFailure ??= `gpu-process-gone:${details.reason}:${details.exitCode} during ${phaseNow}`;
+    }
+});
 
 /** nvidia-smi at 200 ms while a window records; null when the tool is missing. */
 function startGpuSampler() {
@@ -112,6 +123,7 @@ async function main() {
         cores: os.cpus().length,
     };
     const writeCell = () => {
+        if (gpuFailure) cell.error ||= gpuFailure;
         fs.mkdirSync(path.dirname(spec.outPath), { recursive: true });
         fs.writeFileSync(spec.outPath, JSON.stringify(cell));
     };
@@ -121,9 +133,12 @@ async function main() {
         app.exit(3);
     }, spec.hardTimeoutMs || 240_000);
 
+    const { x, y } = spec.onScreen
+        ? screen.getPrimaryDisplay().workArea
+        : { x: -spec.width - 600, y: 0 };
     const win = new BrowserWindow({
-        x: -spec.width - 600,
-        y: 0,
+        x,
+        y,
         width: spec.width,
         height: spec.height,
         useContentSize: true,
@@ -142,7 +157,8 @@ async function main() {
         }
     });
     win.webContents.on('render-process-gone', (_e, d) => { cell.error = `render-process-gone:${d?.reason}`; });
-    win.showInactive();
+    if (spec.onScreen) win.show();
+    else win.showInactive();
     // The debugger needs a live page target before it can take Page.* commands.
     await win.loadURL('about:blank');
 

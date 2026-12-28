@@ -91,6 +91,7 @@ export function createBaseBoardScene(
 
             this.graphicsLayers = {
                 board: null, // Static layer: locked pieces (only redraws when board changes)
+                blind: null,
                 piece: null, // Dynamic layer: current piece, ghost, animations (redraws every frame)
                 fx: null, // Effects layer: particles, line clears, etc.
             };
@@ -195,11 +196,8 @@ export function createBaseBoardScene(
         /**
          * Phaser 4 lifecycle: update loop
          * Called every frame (60 times per second)
-         * @param {number} time - Total elapsed time since game start (ms)
-         * @param {number} delta - Time elapsed since last frame (ms)
          */
-        update(time, delta) {
-            // eslint-disable-line no-unused-vars
+        update() {
             // Performance monitoring - mark frame start
             if (!this.gameState) return;
             this._checkBoardDirty();
@@ -281,12 +279,13 @@ export function createBaseBoardScene(
 
         _ensureStyleManager() {
             if (this.styleManager) return;
-            this.styleManager = new TetrominoStyleManager(
+            const manager = new TetrominoStyleManager(
                 typeof window !== 'undefined' ? window.themeManager : null,
                 typeof window !== 'undefined' ? window.settingsManager : null,
                 this._invalidatePresentation,
             );
-            this.styleManager.init();
+            manager.init();
+            this.styleManager = manager;
         }
 
         _handleDestroy() {
@@ -898,7 +897,10 @@ export function createBaseBoardScene(
          * @param {Array<{x: number, y: number, id: string|number}>} shown cells drawn in this draw
          */
         _noteBlindCells(grid, hiddenNow, shown) {
-            if (this._hiddenGridRef === grid && this._hiddenPieceIds.size > 0) {
+            if (this._hiddenGridRef !== grid) {
+                // drawBlindReveal will also erase the last veil on the layer.
+                this._blindReveals.length = 0;
+            } else if (this._hiddenPieceIds.size > 0) {
                 const reduced = this._reducedMotionQuery?.matches === true;
                 const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
                 if (!reduced) {
@@ -1013,6 +1015,10 @@ export function createBaseBoardScene(
             // A hidden cell (blind attacks, core/blind.js) is solid but not drawn.
             const hiddenIds = new Set();
             const shownCells = [];
+            const rimFx = this._pieceFx('T');
+            this._rimColors ??= [];
+            const colors = this._rimColors;
+            colors.length = 0;
             const tracksBlind = this._hiddenPieceIds.size > 0;
             for (let worldY = minRow; worldY < endRow; worldY++) {
                 const row = grid[worldY];
@@ -1034,6 +1040,7 @@ export function createBaseBoardScene(
                         // Matte, in the world's material, every other row a shade darker.
                         staticLayer.fillStyle(garbageRowShade(colorInt, worldY), 1);
                     } else {
+                        if (rimFx.rim) colors[(worldY - minRow) * this.cols + worldX] = colorInt;
                         const top = shadeColorAt(colorInt, worldY);
                         const bot = shadeColorAt(colorInt, worldY + 1);
                         staticLayer.fillGradientStyle(top, top, bot, bot, 1, 1, 1, 1);
@@ -1043,55 +1050,66 @@ export function createBaseBoardScene(
             }
             this._noteBlindCells(grid, hiddenIds, shownCells);
 
-            // ---- Rim: outer perimeter of each fused same-color region only ----
-            const rimFx = this._pieceFx('T');
-            if (!rimFx.rim) return;
-            const width = Math.max(1, bs * rimFx.rimWidthFactor);
-            // Pooled across frames (cleared each draw) — avoids a per-frame Set allocation.
-            if (!this._poolVisited) this._poolVisited = new Set();
-            const visited = this._poolVisited;
-            visited.clear();
-            for (let worldY = minRow; worldY < endRow; worldY++) {
-                const row = grid[worldY];
-                if (!row) continue;
-                for (let worldX = 0; worldX < this.cols; worldX++) {
-                    const cell = row[worldX];
-                    if (!cell || cell.blind > 0) continue;
-                    const key = `${worldX},${worldY}`;
-                    if (visited.has(key)) continue;
-                    visited.add(key);
-                    const { colorInt, isGarbage } = resolveColor(cell);
-                    if (isGarbage) continue; // garbage has no rim
-                    // Flood-fill the connected same-color region (visible band only).
-                    // Pooled across regions/frames (cleared per region) to kill the
-                    // per-region Set/array churn that spiked GC during big cascades.
-                    if (!this._poolGroup) this._poolGroup = new Set();
-                    const group = this._poolGroup;
-                    group.clear();
-                    group.add(key);
-                    if (!this._poolStack) this._poolStack = [];
-                    const stack = this._poolStack;
-                    stack.length = 0;
-                    stack.push([worldX, worldY]);
-                    while (stack.length) {
-                        const [cx, cy] = stack.pop();
-                        for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
-                            if (nx < 0 || nx >= this.cols || ny < minRow || ny >= endRow) continue;
-                            const nk = `${nx},${ny}`;
-                            if (visited.has(nk)) continue;
-                            const ncell = grid[ny]?.[nx];
-                            if (!ncell || ncell.blind > 0) continue;
-                            const nc = resolveColor(ncell);
-                            if (nc.isGarbage || nc.colorInt !== colorInt) continue;
-                            visited.add(nk);
-                            group.add(nk);
-                            stack.push([nx, ny]);
-                        }
-                    }
-                    const loops = this.traceLoops(group, 0, 0);
-                    this.strokeLoops(staticLayer, loops, 0xffffff, width, rimFx.rimAlpha * 0.6);
+            if (colors.length) this._strokeGridRims(staticLayer, minRow, rimFx);
+            else this._gridRims = null;
+        }
+
+        // Only visible, non-garbage cells enter this pass. Consume their
+        // resolved colors as we visit, including black (color 0). Indices
+        // are relative to the visible band even deep in an Infinity board.
+        _strokeGridRims(layer, minRow, rimFx) {
+            const width = Math.max(1, this.blockSize * rimFx.rimWidthFactor);
+            const colors = this._rimColors;
+            const { cols, blockSize } = this;
+            // Only the last visible band is retained. A lock usually changes
+            // a few regions. The rest keep their exact pixel coordinates.
+            const previous = this._gridRims;
+            const reusable = previous?.cols === cols && previous.minRow === minRow
+                && previous.blockSize === blockSize;
+            const regions = [];
+            const cells = [];
+            this._poolGroup ??= new Set();
+            this._poolStack ??= [];
+            const group = this._poolGroup;
+            const stack = this._poolStack;
+            stack.length = 0;
+            const visit = (index, color) => {
+                if (colors[index] !== color) return;
+                colors[index] = undefined;
+                cells.push(index);
+                stack.push(index);
+            };
+
+            for (let first = 0; first < colors.length; first++) {
+                const color = colors[first];
+                if (color === undefined) continue;
+                cells.length = 0;
+                visit(first, color);
+                while (stack.length) {
+                    const index = stack.pop();
+                    const x = index % cols;
+                    if (x + 1 < cols) visit(index + 1, color);
+                    if (x > 0) visit(index - 1, color);
+                    if (index + cols < colors.length) visit(index + cols, color);
+                    if (index >= cols) visit(index - cols, color);
                 }
+                // Compare exact cells, including holes and splits. Color is
+                // already accounted for by grouping, and the rim is white.
+                let region = reusable && previous.regions[first];
+                if (!region || region.cells.length !== cells.length
+                    || region.cells.some((index, i) => index !== cells[i])) {
+                    group.clear();
+                    for (const index of cells) {
+                        group.add(`${index % cols},${minRow + Math.floor(index / cols)}`);
+                    }
+                    region = { cells: cells.slice(), loops: this.traceLoops(group, 0, 0) };
+                }
+                regions[first] = region;
+                this.strokeLoops(layer, region.loops, 0xffffff, width, rimFx.rimAlpha * 0.6);
             }
+            this._gridRims = {
+                cols, blockSize, minRow, regions,
+            };
         }
 
         /**
@@ -1430,18 +1448,26 @@ export function createBaseBoardScene(
                     const y0 = Math.round((originY + ly) * bs);
                     const x1 = Math.round((originX + lx + 1) * bs);
                     const y1 = Math.round((originY + ly + 1) * bs);
-                    if (!has(lx, ly - 1)) edges.push({
-                        fx: x0, fy: y0, tx: x1, ty: y0,
-                    }); // top
-                    if (!has(lx + 1, ly)) edges.push({
-                        fx: x1, fy: y0, tx: x1, ty: y1,
-                    }); // right
-                    if (!has(lx, ly + 1)) edges.push({
-                        fx: x1, fy: y1, tx: x0, ty: y1,
-                    }); // bottom
-                    if (!has(lx - 1, ly)) edges.push({
-                        fx: x0, fy: y1, tx: x0, ty: y0,
-                    }); // left
+                    if (!has(lx, ly - 1)) { // top
+                        edges.push({
+                            fx: x0, fy: y0, tx: x1, ty: y0,
+                        });
+                    }
+                    if (!has(lx + 1, ly)) { // right
+                        edges.push({
+                            fx: x1, fy: y0, tx: x1, ty: y1,
+                        });
+                    }
+                    if (!has(lx, ly + 1)) { // bottom
+                        edges.push({
+                            fx: x1, fy: y1, tx: x0, ty: y1,
+                        });
+                    }
+                    if (!has(lx - 1, ly)) { // left
+                        edges.push({
+                            fx: x0, fy: y1, tx: x0, ty: y0,
+                        });
+                    }
                 });
             });
 
@@ -1709,7 +1735,6 @@ export function createBaseBoardScene(
          */
         glossPass(graphics, presentSet, originX, originY, glossAlpha, cachedCells = null, cachedGeometry = null) {
             if (!graphics || presentSet.size === 0 || glossAlpha <= 0) return;
-            const PhaserRef = window.Phaser;
             const cells = cachedCells || Array.from(presentSet, (key) => key.split(',').map(Number));
             const { minLy, bh } = cachedGeometry?.bounds || this._cellBounds(cells);
             const sheenSpan = Math.max(1, bh * 0.55); // sheen reaches ~55% down
@@ -1753,18 +1778,26 @@ export function createBaseBoardScene(
                 const [lx, ly] = key.split(',').map(Number);
                 const x0 = (originX + lx) * bs; const y0 = (originY + ly) * bs;
                 const x1 = (originX + lx + 1) * bs; const y1 = (originY + ly + 1) * bs;
-                if (!has(lx, ly - 1)) edges.push({
-                    fx: x0, fy: y0, tx: x1, ty: y0, dx: 1, dy: 0,
-                });
-                if (!has(lx + 1, ly)) edges.push({
-                    fx: x1, fy: y0, tx: x1, ty: y1, dx: 0, dy: 1,
-                });
-                if (!has(lx, ly + 1)) edges.push({
-                    fx: x1, fy: y1, tx: x0, ty: y1, dx: -1, dy: 0,
-                });
-                if (!has(lx - 1, ly)) edges.push({
-                    fx: x0, fy: y1, tx: x0, ty: y0, dx: 0, dy: -1,
-                });
+                if (!has(lx, ly - 1)) {
+                    edges.push({
+                        fx: x0, fy: y0, tx: x1, ty: y0, dx: 1, dy: 0,
+                    });
+                }
+                if (!has(lx + 1, ly)) {
+                    edges.push({
+                        fx: x1, fy: y0, tx: x1, ty: y1, dx: 0, dy: 1,
+                    });
+                }
+                if (!has(lx, ly + 1)) {
+                    edges.push({
+                        fx: x1, fy: y1, tx: x0, ty: y1, dx: -1, dy: 0,
+                    });
+                }
+                if (!has(lx - 1, ly)) {
+                    edges.push({
+                        fx: x0, fy: y1, tx: x0, ty: y0, dx: 0, dy: -1,
+                    });
+                }
             });
             if (edges.length === 0) return [];
 
@@ -2036,23 +2069,37 @@ export function createBaseBoardScene(
             }
         }
 
-        /**
-         * Remove listeners on shutdown.
-         */
+        // Phaser can already have destroyed a resource when it emits
+        // shutdown. One failing disposer must not strand the other owners.
+        _release(resource, method = 'destroy', ...args) {
+            try {
+                resource?.[method]?.(...args);
+            } catch (error) {
+                console.warn(`[BaseBoardScene] ${method} failed during cleanup`, error);
+            }
+        }
+
         shutdown() {
             this._lifecycleActive = false;
-            this.scale?.off?.('resize', this._invalidatePresentation);
-            this._reducedMotionQuery?.removeEventListener?.('change', this._invalidatePresentation);
+            this._release(this.sharedEffects ?? this.effects, 'cleanup');
+            this.effects = null;
+            this.sharedEffects = null;
+            this.activeParticleSystems?.forEach((system) => this._release(system));
+            this.activeParticleSystems?.clear();
+
+            this._release(this.scale, 'off', 'resize', this._invalidatePresentation);
+            this._release(this._reducedMotionQuery, 'removeEventListener', 'change', this._invalidatePresentation);
             this._reducedMotionQuery = null;
+            this._release(this.styleManager);
+            this.styleManager = null;
 
-            // Cleanup style manager
-            if (this.styleManager) {
-                this.styleManager.destroy();
-                this.styleManager = null;
+            // Layers belong to this board. Procedural textures are shared
+            // by sibling scenes and stay in the game's texture manager.
+            for (const key of Object.keys(this.graphicsLayers)) {
+                this._release(this.graphicsLayers[key]);
+                this.graphicsLayers[key] = null;
             }
-
-            // Final cleanup on shutdown
-            this._performPeriodicCleanup();
+            this.attachGraphicsLayerAliases();
             this._firstRenderEmitted = false;
             this.gameState = null;
             // The reusable scene outlives the session, including very tall
@@ -2060,12 +2107,23 @@ export function createBaseBoardScene(
             this._cameraSyncBoardGrid = null;
             this._lastBoardGridRef = null;
             this._pieceGeometryCache = new WeakMap();
+            this._gridRims = null;
+            this._rimColors = null;
             this._visibleRowRangeCache = null;
             this._activePieceBodyCache = null;
             this._animatedPieces.length = 0;
             this._animatedPiecesState = null;
             this._animatedPiecesDirty = true;
             this._resetBlindPresentation();
+        }
+
+        /** Reset the reusable well between rounds without stopping the scene. */
+        clearBoard() {
+            for (const layer of Object.values(this.graphicsLayers)) this._release(layer, 'clear');
+            this._resetBlindPresentation();
+            this._boardDirty = true;
+            this.activeParticleSystems?.forEach((system) => this._release(system));
+            this.activeParticleSystems?.clear();
         }
 
         /** Forget the hidden cells last drawn and any fade-in under way. */

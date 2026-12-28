@@ -9,7 +9,6 @@ import {
     normalizeInfinitySpawnPolicy,
     synchronizeInfinitySimulationCamera,
 } from '../infinity-spawn-policy.js';
-import { piecePool } from '../../utils/object-pool.js';
 import { seededRandom } from '../../utils/helpers.js';
 
 function clonePlain(value) {
@@ -26,14 +25,6 @@ function clonePiece(piece) {
         ...piece,
         shape: Array.isArray(piece.shape) ? piece.shape.map((row) => row.slice()) : piece.shape,
     };
-}
-
-function restorePooledPiece(pieceSnapshot) {
-    if (!pieceSnapshot) return null;
-
-    const piece = piecePool.acquire();
-    Object.assign(piece, clonePiece(pieceSnapshot));
-    return piece;
 }
 
 export function isStableDemoCheckpointState(gameState) {
@@ -263,6 +254,10 @@ export function restoreGameStateSnapshot(gameState, snapshot, options = {}) {
         }
     }
 
+    // Reset returns the current piece to its pool. Copy first in case
+    // the checkpoint still references it. Imported pieces can have extra
+    // fields that the live pool never resets, so keep them local to playback.
+    const restoredPiece = clonePlain(snapshot.currentPiece) ?? null;
     gameState.reset();
 
     gameState.simTickMs = snapshot.simTickMs || (1000 / 60);
@@ -313,7 +308,7 @@ export function restoreGameStateSnapshot(gameState, snapshot, options = {}) {
         }
         gameState._pieceIdCounter = maxPieceId;
     }
-    gameState.currentPiece = restorePooledPiece(snapshot.currentPiece);
+    gameState.currentPiece = restoredPiece;
     gameState.nextPieces = clonePlain(snapshot.nextPieces) || [];
     gameState.boardGrid = clonePlain(snapshot.boardGrid) || createBoardGrid();
     if (gameState.isInfinityMode) {

@@ -57,10 +57,10 @@ export class RecordPublisher {
     }
 
     async sync() {
-        const { owner } = this;
-        if (!this.manager) return;
-        const current = () => owner === this.owner;
-        const snapshot = await this.manager.getStatistics();
+        const { owner, manager, onBaseline } = this;
+        if (!manager) return;
+        const current = () => owner === this.owner && manager === this.manager && onBaseline === this.onBaseline;
+        const snapshot = await manager.getStatistics();
         if (!current() || !snapshot?.recordBook) return;
         requireSupportedRecordMetadata(snapshot);
         let { recordBook: book } = snapshot;
@@ -88,7 +88,8 @@ export class RecordPublisher {
                 const base = await this.invoke('steam:getStats', STAT_NAMES);
                 if (!current() || !STAT_NAMES.every((key) => isScoreInt(base?.[key]))) return;
                 // Persist the pre-upgrade baseline before any native mutation.
-                const saved = await this.manager.importStatistics({ recordBook: { steamBase: base, runs: {} } });
+                const saved = await manager.importStatistics({ recordBook: { steamBase: base, runs: {} } });
+                if (!current()) return;
                 book = saved.recordBook;
                 // The baseline must reach this writer's Cloud generation before the first store.
                 this.cloudOwner = null;

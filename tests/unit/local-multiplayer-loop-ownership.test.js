@@ -548,6 +548,47 @@ describe('LocalMultiplayerMode Phaser owners', () => {
         return mode;
     }
 
+    it('refreshes four boards once after a resize burst without forcing a layout read', () => {
+        const mode = creationMode();
+        const read = vi.fn(() => 800);
+        const area = Object.defineProperty({}, 'offsetHeight', { get: read });
+        vi.stubGlobal('document', { querySelector: () => area });
+        const frames = [];
+        vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback) - 1);
+        const refresh = vi.fn();
+        mode.phaserGames = Array.from({ length: 4 }, () => ({ scale: { refresh } }));
+        for (let i = 0; i < 12; i++) mode.onResize();
+        frames.splice(0).forEach((frame) => frame());
+        expect(refresh).toHaveBeenCalledTimes(4);
+        expect(read).not.toHaveBeenCalled();
+        mode.onResize();
+        expect(frames).toHaveLength(1);
+        frames[0]();
+        expect(refresh).toHaveBeenCalledTimes(8);
+    });
+
+    it('cancels a resize at frame zero and keeps a late callback off replacement boards', () => {
+        const mode = creationMode();
+        const frames = [];
+        const cancel = vi.fn();
+        vi.stubGlobal('document', { querySelector: () => null });
+        vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback) - 1);
+        vi.stubGlobal('cancelAnimationFrame', cancel);
+        const refresh = vi.fn();
+        mode.phaserGames = [{ scale: { refresh } }];
+        mode.onResize();
+        mode._destroySeparatePhaserGames();
+        mode.phaserGames = [{ scale: { refresh } }];
+        mode.onResize();
+        frames[0]();
+        expect(refresh).not.toHaveBeenCalled();
+        expect(cancel).toHaveBeenCalledExactlyOnceWith(0);
+        mode.onResize();
+        expect(frames).toHaveLength(2);
+        frames[1]();
+        expect(refresh).toHaveBeenCalledOnce();
+    });
+
     it('destroys all four unique owners once and clears aliases before reuse', () => {
         const mode = creationMode();
         const games = Array.from({ length: 4 }, () => ({ destroy: vi.fn() }));

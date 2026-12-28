@@ -401,6 +401,29 @@ describe('controls during an exact recovery', () => {
         expect(host.players.get('P1').gameState.currentPiece.x).toBe(x - accepted);
     });
 
+    it('applies the first transfer when PREPARE is retried just before the chunks arrive', async () => {
+        const { host, peer, wire } = await begin();
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(1);
+        // The retry and snapshot arrive during a clear. The pending apply
+        // can wake up before the next idle tick gets to resend READY.
+        const board = peer.getLocalPlayer().gameState;
+        board.isProcessingPhysics = true;
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(2);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(1);
+        expect(peer.pendingInboundResyncApply).toBeTruthy();
+        expect(peer.resyncInputFrozen).toBe(true);
+        board.isProcessingPhysics = false;
+        expect(peer._processPendingInboundResyncApply()).toBe(true);
+        wire.drain();
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+        expectRetired(peer);
+        expectRetired(host);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
     it('caps repeats and ignores a duplicate PREPARE while preserving the original taps', async () => {
         const {
             host, peer, wire, finish,
@@ -416,6 +439,32 @@ describe('controls during an exact recovery', () => {
         expectRetired(peer);
         expect(peer.inputSequence).toBe(before + 4);
         expect(peer.pendingInputs.map((entry) => entry.data.direction)).toEqual([-1, 1, -1, 1]);
+    });
+
+    it('cannot freeze controls again by resending a completed PREPARE on a new packet', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin();
+        const {
+            requestId, roundGeneration, deadlineAt, inputFencePlayerId,
+        } = peer.peerResyncInputBarrier;
+        const data = {
+            requestId, roundGeneration, deadlineAt, inputFencePlayerId, appliedSequence: 0,
+        };
+        await finish();
+        expectRetired(peer);
+        const ready = wire.count(MessageTypes.GAME_STATE_RESYNC_READY);
+        host.network.sendP2PMessage('P1', MessageTypes.GAME_STATE_RESYNC_PREPARE, data);
+        wire.drain();
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(2);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(ready);
+        expectRetired(peer);
+        const sequence = peer.inputSequence;
+        peer.sendInput('move', { direction: -1 });
+        peer.flushInputBatch();
+        wire.drain();
+        expect(host.players.get('P1').lastInputSeq).toBe(sequence + 1);
+        expect(console.error).not.toHaveBeenCalled();
     });
 
     it('retires taps on a cancelled barrier before a replacement recovery', async () => {

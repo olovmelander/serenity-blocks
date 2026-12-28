@@ -10,10 +10,7 @@
 
 import { ensureCircleTexture } from './utils/index.js';
 import { createBaseBoardScene } from './base-board-scene.js';
-import {
-    destroyParticleEmitter,
-    logParticleSystemInfo,
-} from './utils/particle-compat.js';
+import { logParticleSystemInfo } from './utils/particle-compat.js';
 import { SharedEffects } from './shared-effects.js';
 
 const LINE_CLEAR_PARTICLE_KEY = 'line-clear-particle';
@@ -207,24 +204,6 @@ export function createBoardScene(phaserLib = typeof window !== 'undefined' ? win
         }
 
         /**
-         * Clear all graphics layers
-         * Call this when starting a new game to ensure clean slate
-         */
-        clearBoard() {
-            this.boardGraphics?.clear();
-            this.pieceGraphics?.clear();
-            this.effectsGraphics?.clear();
-
-            // Clear any active particle systems
-            this.activeParticleSystems?.forEach((system) => {
-                destroyParticleEmitter(system);
-            });
-            this.activeParticleSystems?.clear();
-
-            console.log('[BoardScene] Board cleared');
-        }
-
-        /**
          * Resize handler
          */
         resize(width, height) {
@@ -232,124 +211,19 @@ export function createBoardScene(phaserLib = typeof window !== 'undefined' ? win
             console.log('[BoardScene] Resize:', width, height);
         }
 
-        /**
-         * Cleanup - called when scene is stopped
-         * This is CRITICAL for preventing memory leaks in single player mode
-         */
         shutdown() {
-            console.log('[BoardScene] Starting comprehensive shutdown and cleanup...');
-
-            if (this.sharedEffects) {
-                this.sharedEffects.cleanup?.();
-                this.sharedEffects = null;
-                this.effects = null;
+            super.shutdown();
+            this._release(this.tweens, 'killAll');
+            for (const tween of this.activeTweens.splice(0)) this._release(tween, 'stop');
+            for (const group of [
+                this.lineClearEmitters, this.pieceLockEmitters, this.activeTimers,
+                this.activeGraphics, this.blockPool,
+            ]) {
+                for (const item of group.splice(0)) this._release(item);
             }
-
-            // Destroy ALL particle emitters (both tracked and any stragglers)
-            if (this.activeParticleSystems) {
-                this.activeParticleSystems.forEach((system) => {
-                    if (system && system.destroy) {
-                        system.destroy();
-                    }
-                });
-                this.activeParticleSystems.clear();
-            }
-
-            // Destroy line clear emitters
-            if (this.lineClearEmitters) {
-                this.lineClearEmitters.forEach((emitter) => {
-                    if (emitter && emitter.destroy) {
-                        emitter.destroy();
-                    }
-                });
-                this.lineClearEmitters = [];
-            }
-
-            // Destroy piece lock emitters
-            if (this.pieceLockEmitters) {
-                this.pieceLockEmitters.forEach((emitter) => {
-                    if (emitter && emitter.destroy) {
-                        emitter.destroy();
-                    }
-                });
-                this.pieceLockEmitters = [];
-            }
-
-            // Clear ALL tweens (very important - tweens can accumulate quickly)
-            if (this.tweens) {
-                this.tweens.killAll();
-            }
-
-            // Destroy tracked tweens
-            if (this.activeTweens) {
-                this.activeTweens.forEach((tween) => {
-                    if (tween && tween.stop) {
-                        tween.stop();
-                    }
-                });
-                this.activeTweens = [];
-            }
-
-            // Destroy tracked timers
-            if (this.activeTimers) {
-                this.activeTimers.forEach((timer) => {
-                    if (timer && timer.destroy) {
-                        timer.destroy();
-                    }
-                });
-                this.activeTimers = [];
-            }
-
-            // Destroy tracked graphics objects
-            if (this.activeGraphics) {
-                this.activeGraphics.forEach((graphic) => {
-                    if (graphic && graphic.destroy) {
-                        graphic.destroy();
-                    }
-                });
-                this.activeGraphics = [];
-            }
-
-            // Procedural textures belong to this game's TextureManager and
-            // may be shared by sibling scenes. Retain them across restarts;
-            // Phaser releases the texture cache when the game is destroyed.
-
-            // Destroy graphics layers
-            if (this.boardGraphics) {
-                this.boardGraphics.clear();
-                this.boardGraphics.destroy();
-                this.boardGraphics = null;
-            }
-            if (this.pieceGraphics) {
-                this.pieceGraphics.clear();
-                this.pieceGraphics.destroy();
-                this.pieceGraphics = null;
-            }
-            if (this.effectsGraphics) {
-                this.effectsGraphics.clear();
-                this.effectsGraphics.destroy();
-                this.effectsGraphics = null;
-            }
-
-            // Clear block pool
-            if (this.blockPool) {
-                this.blockPool.forEach((block) => {
-                    if (block && block.destroy) {
-                        block.destroy();
-                    }
-                });
-                this.blockPool = [];
-            }
-
-            // Clear any other resources
             this.hudElements = null;
             this.currentComboCount = 0;
             this.lastImpactIntensity = 0;
-
-            // Call parent shutdown
-            super.shutdown();
-
-            console.log('[BoardScene] Comprehensive cleanup complete');
         }
     };
 }

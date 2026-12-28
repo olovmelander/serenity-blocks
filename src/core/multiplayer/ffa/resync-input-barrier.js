@@ -2,7 +2,7 @@
 
 import { sessionTimeMs } from '../../network/session-time.js';
 import { computeFfaJoinSyncpoint } from './join-syncpoint.js';
-import { abortResyncTransfersForPeer } from './resync-coordinator.js';
+import { abortResyncTransfersForPeer, RESYNC_COMPLETION_LIMIT } from './resync-coordinator.js';
 import { createFfaResyncContext } from './resync-context.js';
 
 /**
@@ -24,6 +24,11 @@ export const RESYNC_INPUT_BARRIER_MAX_PLAYER_ID_LENGTH = 128;
 export const RESYNC_INPUT_BARRIER_MAX_COUNTER = 0xFFFFFFFF;
 export const RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD = 4096;
 export const RESYNC_INPUT_BARRIER_MAX_HOST_ENTRIES = 64;
+
+// The transport orders packets, but the host may repeat a request with
+// a new packet sequence. Only the active token can still need a READY.
+/** @type {WeakMap<object, string[]>} */
+const recentPrepares = new WeakMap();
 
 /** @typedef {'prepare'|'requirement'} HostBarrierStatus */
 
@@ -71,6 +76,7 @@ export const RESYNC_INPUT_BARRIER_MAX_HOST_ENTRIES = 64;
  * @property {number} inputFence
  * @property {number} preparedAt
  * @property {number|null} readySentAt
+ * @property {boolean} readyRetryPending
  * @property {boolean} wasInputFrozen
  */
 
@@ -351,9 +357,14 @@ export function beginPeerResyncBarrier(game, data, { flush } = /** @type {any} *
             && current.deadlineAt === data.deadlineAt
             && current.inputFencePlayerId === data.inputFencePlayerId;
         if (!identical) return null;
-        current.readySentAt = null;
+        // The original READY may already have reached the host. A retry
+        // must not invalidate its snapshot while we wait to be idle again.
+        current.readyRetryPending = current.readySentAt !== null;
         return current;
     }
+    const key = `${data.roundGeneration}:${data.requestId}`;
+    const recent = recentPrepares.get(game) ?? [];
+    if (recent.includes(key)) return null;
     if (current) cancelPeerResyncBarrier(game, 'superseded');
 
     const timestamp = now(game);
@@ -383,9 +394,13 @@ export function beginPeerResyncBarrier(game, data, { flush } = /** @type {any} *
         inputFence: game.inputSequence,
         preparedAt: timestamp,
         readySentAt: null,
+        readyRetryPending: false,
         wasInputFrozen,
     };
     game.peerResyncInputBarrier = barrier;
+    recent.push(key);
+    if (recent.length > RESYNC_COMPLETION_LIMIT) recent.shift();
+    recentPrepares.set(game, recent);
     record(game, 'resync_input_frozen', {
         requestId: barrier.requestId,
         inputFence: barrier.inputFence,
@@ -414,7 +429,7 @@ export function drainPeerResyncBarrier(game, { sendReady } = /** @type {any} */ 
         cancelPeerResyncBarrier(game, 'restart');
         return null;
     }
-    if (typeof sendReady !== 'function' || barrier.readySentAt !== null) return null;
+    if (typeof sendReady !== 'function' || (barrier.readySentAt !== null && !barrier.readyRetryPending)) return null;
     const marker = computeFfaJoinSyncpoint(game);
     if (!marker.safe || marker.status !== 'idle'
         || marker.roundGeneration !== barrier.roundGeneration) return null;
@@ -428,11 +443,14 @@ export function drainPeerResyncBarrier(game, { sendReady } = /** @type {any} */ 
         inputFence: barrier.inputFence,
     };
     sendReady(payload);
-    barrier.readySentAt = timestamp;
-    barrier.localDeadlineAt = Math.min(
-        Number.MAX_SAFE_INTEGER,
-        timestamp + RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS,
-    );
+    barrier.readyRetryPending = false;
+    if (barrier.readySentAt === null) {
+        barrier.readySentAt = timestamp;
+        barrier.localDeadlineAt = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            timestamp + RESYNC_INPUT_BARRIER_COMPLETION_TIMEOUT_MS,
+        );
+    }
     record(game, 'resync_input_ready', {
         requestId: barrier.requestId,
         inputFence: barrier.inputFence,
@@ -675,6 +693,7 @@ export function cancelHostResyncBarrier(game, steamId, reason = 'cancelled', exp
  */
 export function cancelResyncInputBarriers(game, reason = 'restart') {
     cancelPeerResyncBarrier(game, reason);
+    recentPrepares.delete(game);
     if (!(game.hostResyncInputBarriers instanceof Map)) return;
     for (const steamId of Array.from(game.hostResyncInputBarriers.keys())) {
         cancelHostResyncBarrier(game, steamId, reason);

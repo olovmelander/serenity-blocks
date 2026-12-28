@@ -22,6 +22,20 @@ function cloud() {
     return { files, service };
 }
 describe('record recovery', () => {
+    it('drops pending results when a new manager takes over the same Steam account', async () => {
+        const service = { appId: 123, steamId: '101', isOnline: true, capabilities: { cloud: true } };
+        const stats = Promise.withResolvers();
+        const invoke = vi.fn();
+        const publisher = new RecordPublisher(service, invoke, storage());
+        publisher.manager = { getStatistics: () => stats.promise };
+        const pending = publisher.sync();
+        publisher.manager = { getStatistics: vi.fn() };
+        stats.resolve(add(null, 'retired', run(1000)));
+        await pending;
+        expect(invoke).not.toHaveBeenCalled();
+        expect(publisher.bests).toEqual({});
+    });
+
     it('converges from a known 10 to exactly 12 in either order, including repeated deliveries', () => {
         const base = { totalGames: 10, totalLines: 80 };
         const a = add(base, 'first', run(1100)), b = add(base, 'second', run(2200));

@@ -52,16 +52,16 @@ export class MechanicsMixer {
      * @param {string} mode - 'standard' | 'infinity' | 'hybrid'
      */
     setBaseMode(mode) {
-        if (!BASE_RULES[mode]) {
+        const known = typeof mode === 'string' && Object.hasOwn(BASE_RULES, mode);
+        if (!known) {
             console.warn(`[MechanicsMixer] Unknown mode: ${mode}, defaulting to 'standard'`);
-            mode = 'standard';
         }
 
-        this.baseMode = mode;
-        this.baseRules = { ...BASE_RULES[mode] };
+        this.baseMode = known ? mode : 'standard';
+        this.baseRules = { ...BASE_RULES[this.baseMode] };
         this.overrides.clear();
 
-        console.log(`[MechanicsMixer] Set base mode to: ${mode}`);
+        console.log(`[MechanicsMixer] Set base mode to: ${this.baseMode}`);
     }
 
     /**

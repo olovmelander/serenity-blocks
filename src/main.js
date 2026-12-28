@@ -45,8 +45,10 @@ import {
     triggerBackgroundPulse,
     showComboPopup,
     drawNextPieces,
+    disposeHudStats,
+    disposeNextPiecePreviews,
 } from './rendering/draw.js';
-import { updateNextQueue, drawPiece as drawNextPiece } from './ui/next-queue-ui.js';
+import { disposeNextQueues, updateNextQueue } from './ui/next-queue-ui.js';
 import { WebGLRenderer } from './rendering/renderer.js';
 import { createBoardScene } from './rendering/phaser/board-scene.js';
 import { createPhaserGame } from './rendering/phaser/game-boot.js';
@@ -298,7 +300,7 @@ function updateDesktopRuntimeBodyClasses(runtimeConfig = desktopRuntimeConfig, p
         return;
     }
 
-    const body = document.body;
+    const { body } = document;
     if (!body) {
         return;
     }
@@ -315,6 +317,10 @@ function updateDesktopRuntimeBodyClasses(runtimeConfig = desktopRuntimeConfig, p
     } else {
         delete body.dataset.desktopQualityTier;
     }
+}
+
+function reportPolicyFailure(error) {
+    console.warn('[DesktopGPU] Could not apply the display policy:', error?.message || error);
 }
 
 function updateDesktopGpuRemediationPanel(gpuHealth = null) {
@@ -598,10 +604,10 @@ class SerenityBlocks {
             // 1. Initialize canvas
             this.initializeCanvas();
 
-            // 2. Initialize WebGL renderer for backgrounds (must be done before Phaser)
+            // 2. Register the shared background surface before Phaser starts.
             updateStartupShellStatus('Initializing renderer');
             const backgroundCanvas = document.getElementById('background-canvas');
-            this.webglRenderer = new WebGLRenderer(backgroundCanvas);
+            this.webglRenderer = new WebGLRenderer(backgroundCanvas, { deferContext: true });
 
             // 3. Initialize Phaser game instance
             updateStartupShellStatus('Initializing game engine');
@@ -665,8 +671,9 @@ class SerenityBlocks {
             return;
         }
 
-        this.postMenuRendererStarted = true;
         updateStartupShellStatus('Preparing visual renderer');
+        this.webglRenderer?.prepareForThemes?.();
+        this.postMenuRendererStarted = true;
         this.startBackgroundScene();
     }
 
@@ -728,6 +735,7 @@ class SerenityBlocks {
     }
 
     async startEssentialDesktopServices(reason = 'core-ready') {
+        if (this.isCleaningUp) return false;
         if (this.essentialDesktopServicesStarted) {
             return this.essentialDesktopServicesPromise;
         }
@@ -768,7 +776,7 @@ class SerenityBlocks {
     }
 
     async startDeferredDesktopServices(reason = 'menu-idle') {
-        if (this.deferredDesktopServicesStarted) {
+        if (this.isCleaningUp || this.deferredDesktopServicesStarted) {
             return;
         }
 
@@ -820,26 +828,36 @@ class SerenityBlocks {
     }
 
     setupObservabilityHooks() {
-        if (typeof window === 'undefined') return;
+        if (typeof window === 'undefined' || this.isCleaningUp) return;
+
+        // The two startup reads may finish after a more recent driver event.
+        let receivedInfo = false;
+        let receivedHealth = false;
+        const applyHealth = (gpuHealth) => {
+            desktopRuntimeConfig = {
+                ...desktopRuntimeConfig,
+                gpuHealth,
+                gpuFallbackActive: gpuHealth.status !== 'healthy',
+            };
+            window.desktopRuntimeConfig = desktopRuntimeConfig;
+            updateDesktopRuntimeBodyClasses(desktopRuntimeConfig, this.desktopPerformancePolicy);
+            updateDesktopGpuRemediationPanel(gpuHealth);
+        };
 
         const runtimeUnsubscribe = window.electronAPI?.onRuntimeEvent?.((payload) => {
+            if (this.isCleaningUp || !payload) return;
             if (payload?.type === 'gpu-info-updated' && payload?.diagnostics) {
+                receivedInfo = true;
                 performanceMonitor.setDesktopGpuDiagnostics(payload.diagnostics);
             }
             if (payload?.type === 'gpu-health-updated' && payload?.gpuHealth) {
-                desktopRuntimeConfig = {
-                    ...desktopRuntimeConfig,
-                    gpuHealth: payload.gpuHealth,
-                    gpuFallbackActive: payload.gpuHealth.status !== 'healthy',
-                };
-                window.desktopRuntimeConfig = desktopRuntimeConfig;
-                updateDesktopRuntimeBodyClasses(desktopRuntimeConfig, this.desktopPerformancePolicy);
-                updateDesktopGpuRemediationPanel(payload.gpuHealth);
+                receivedHealth = true;
+                applyHealth(payload.gpuHealth);
                 const nextPolicy = this.resolveDesktopPerformancePolicy();
-                void this.applyDesktopPerformancePolicy(nextPolicy, {
+                this.applyDesktopPerformancePolicy(nextPolicy, {
                     persist: false,
                     reason: 'gpu-health-update',
-                });
+                }).catch(reportPolicyFailure);
             }
             performanceMonitor.recordEvent(`desktop_${payload.type}`, payload);
         });
@@ -850,7 +868,7 @@ class SerenityBlocks {
 
         const gpuDiagnosticsPromise = window.electronAPI?.getGPUDiagnostics?.();
         gpuDiagnosticsPromise?.then((diagnostics) => {
-            if (diagnostics) {
+            if (!this.isCleaningUp && !receivedInfo && diagnostics) {
                 performanceMonitor.setDesktopGpuDiagnostics(diagnostics);
             }
         }).catch((error) => {
@@ -859,26 +877,19 @@ class SerenityBlocks {
 
         const gpuHealthPromise = window.electronAPI?.getGPUHealth?.();
         gpuHealthPromise?.then((gpuHealth) => {
-            if (!gpuHealth) {
-                return;
-            }
-
-            desktopRuntimeConfig = {
-                ...desktopRuntimeConfig,
-                gpuHealth,
-                gpuFallbackActive: gpuHealth.status !== 'healthy',
-            };
-            window.desktopRuntimeConfig = desktopRuntimeConfig;
-            updateDesktopRuntimeBodyClasses(desktopRuntimeConfig, this.desktopPerformancePolicy);
-            updateDesktopGpuRemediationPanel(gpuHealth);
+            if (!this.isCleaningUp && !receivedHealth && gpuHealth) applyHealth(gpuHealth);
         }).catch((error) => {
             console.warn('[DesktopGPU] Failed to fetch GPU health:', error?.message || error);
         });
 
-        window.runtimeValidation = createRuntimeValidation({
+        const validation = createRuntimeValidation({
             themeManager: this.themeManager,
             performanceMonitor,
             storeDesktopBenchmark: (stage, extra) => storeDesktopPerformanceReport(stage, this, extra),
+        });
+        window.runtimeValidation = validation;
+        this.cleanupHandlers.push(() => {
+            if (window.runtimeValidation === validation) delete window.runtimeValidation;
         });
     }
 
@@ -1051,10 +1062,10 @@ class SerenityBlocks {
                         devicePixelRatio: window.devicePixelRatio || 1,
                     }).internalRenderResolution,
                 };
-                void this.applyDesktopPerformancePolicy(nextPolicy, {
+                this.applyDesktopPerformancePolicy(nextPolicy, {
                     persist: false,
                     reason: `dynamic:${adjustment.reason}`,
-                });
+                }).catch(reportPolicyFailure);
                 return;
             }
 
@@ -1062,13 +1073,13 @@ class SerenityBlocks {
                 const activeScale = this.desktopPerformanceAdjustmentState.currentRenderScale ?? policy.renderScale;
                 if (this.desktopPerformanceAdjustmentState.lastPersistedRenderScale !== activeScale) {
                     this.desktopPerformanceAdjustmentState.lastPersistedRenderScale = activeScale;
-                    void this.applyDesktopPerformancePolicy({
+                    this.applyDesktopPerformancePolicy({
                         ...policy,
                         renderScale: activeScale,
                     }, {
                         persist: true,
                         reason: 'dynamic:persist-stable',
-                    });
+                    }).catch(reportPolicyFailure);
                 }
                 return;
             }
@@ -1392,6 +1403,8 @@ class SerenityBlocks {
             // Post-boot callback for scene initialization
             callbacks: {
                 postBoot: (game) => {
+                    // Report the board GPU even when the theme needs no shared WebGL layers.
+                    this.webglRenderer?.reportActiveRenderer?.(game.renderer?.gl);
                     // Online has its own canvas. Keep BackgroundScene updating on the hidden main game.
                     installPhaserRuntime(game, () => this.gameModeManager?.getCurrentMode()?.isActive
                         && this.gameModeManager.getCurrentModeId() === GAME_MODES.ONLINE_MULTIPLAYER);
@@ -1529,7 +1542,8 @@ class SerenityBlocks {
      */
     async applyDisplaySettings(settings) {
         const resolvedSettings = this.getResolvedDesktopSettings(settings);
-        console.log('[Display] Applying display settings:', resolvedSettings);
+        const request = Symbol('display settings');
+        this.displayRequest = request;
 
         const {
             displayMode, showFPSCounter, renderScale, enableAntialiasing,
@@ -1545,20 +1559,17 @@ class SerenityBlocks {
         if (enableAntialiasing !== undefined) setGlobalAntialias(enableAntialiasing);
 
         try {
-            // Always use native display resolution (auto mode)
             const displays = await this.displayManager.getAvailableDisplays();
+            if (this.displayRequest !== request) return false;
             const primary = displays[0];
             const width = primary?.workArea?.width ?? 1920;
             const height = primary?.workArea?.height ?? 1080;
 
-            // Apply internal render resolution based on renderScale
-            // This allows performance tuning without changing actual display size
-            if (this.webglRenderer) {
-                this.webglRenderer.setInternalResolution(width, height, 'auto');
-            }
+            this.webglRenderer?.setInternalResolution(width, height, 'auto');
 
             // Apply display mode (only when it changed: quality and FPS edits come here too)
-            await this.displayManager.applyDisplayMode(displayMode, { width, height });
+            const applied = await this.displayManager.applyDisplayMode(displayMode, { width, height });
+            if (this.displayRequest !== request) return false;
 
             // Apply FPS counter visibility
             if (showFPSCounter !== undefined) {
@@ -1569,7 +1580,7 @@ class SerenityBlocks {
                 }
             }
 
-            // Emit event for other systems to respond
+            if (!applied) return false;
             window.dispatchEvent(new CustomEvent('displaySettingsChanged', {
                 detail: { displayMode, width, height },
             }));
@@ -2240,12 +2251,9 @@ class SerenityBlocks {
         });
 
         if (!isSafeMode) {
-            const hubDelayMs = desktopRuntimeConfig.isElectron
-                ? (isBaselineProfile ? 1800 : 220)
-                : (isBaselineProfile ? 4800 : 1600);
-            const hubTimeoutMs = desktopRuntimeConfig.isElectron
-                ? (isBaselineProfile ? 2400 : 1800)
-                : (isBaselineProfile ? 5000 : 3000);
+            const desktopHub = isBaselineProfile ? [1800, 2400] : [220, 1800];
+            const browserHub = isBaselineProfile ? [4800, 5000] : [1600, 3000];
+            const [hubDelayMs, hubTimeoutMs] = desktopRuntimeConfig.isElectron ? desktopHub : browserHub;
             this.scheduleDeferredStartupTask('global-serenity-hub', async () => {
                 const hub = await this.initializeGlobalSerenityHub();
                 if (isBaselineProfile && !this.isCleaningUp && document.body.classList.contains('start-modal-open')) {
@@ -2310,7 +2318,8 @@ class SerenityBlocks {
             settingsManager: this.settingsManager,
             highScoreManager: this.highScoreManager,
             modalManager: this.modalManager,
-            gamepadController: this.gamepadController, inputController: this.inputController,
+            gamepadController: this.gamepadController,
+            inputController: this.inputController,
             frameRateController: this.frameRateController,
             BoardSceneClass: this.BoardSceneClass || null,
             MultiplayerBoardSceneClass: this.MultiplayerBoardSceneClass || null,
@@ -2359,7 +2368,7 @@ class SerenityBlocks {
         // Setup start button click handler (for old button-based UI)
         const startGameBtn = document.getElementById('start-game-btn');
         if (startGameBtn) {
-            startGameBtn.addEventListener('click', async () => {
+            const onStart = async () => {
                 try {
                     // Get the currently selected mode from UI
                     const selectedMode = this.gameModeUI.getMode();
@@ -2384,7 +2393,9 @@ class SerenityBlocks {
                     console.error('[Main] Failed to start game:', error);
                     window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'error', message: `The game could not start. ${error.message}` } }));
                 }
-            });
+            };
+            startGameBtn.addEventListener('click', onStart);
+            this.cleanupHandlers.push(() => startGameBtn.removeEventListener('click', onStart));
         }
 
         // Deprecated: Keep legacy gameState for backward compatibility
@@ -2401,6 +2412,7 @@ class SerenityBlocks {
         if (tm.switchDrainPromise) return tm.switchDrainPromise;
         // A later menu selection owns the world even while its scene is parked or rebuilding.
         if (tm.themeIntentGeneration || tm.activeTheme || tm.pendingThemeInstance || tm.pendingThemeName) return null;
+        this.webglRenderer?.prepareForThemes?.();
         const settings = this.settingsManager.get();
         let initialTheme = 'forest'; // default
         const startedAt = typeof performance !== 'undefined' && performance.now
@@ -2418,10 +2430,13 @@ class SerenityBlocks {
             // Its timer starts with a game (syncRandomThemeRotation), never on the menu.
             initialTheme = this.themeManager.getRandomTheme();
             break;
+        default:
+            break;
         }
 
         performanceMonitor.recordEvent('startup_initial_theme_started', { theme: initialTheme });
         await this.themeManager.switchTheme(initialTheme);
+        if (this.isCleaningUp || tm.isDisposed || tm !== this.themeManager) return null;
         performanceMonitor.recordEvent('startup_initial_theme_ready', {
             theme: initialTheme,
             durationMs: (typeof performance !== 'undefined' && performance.now
@@ -2659,6 +2674,11 @@ class SerenityBlocks {
                 if (cover && document.getElementById('cinematic-loading-overlay') === cover) {
                     dismissCinematicLoadingOverlay({ fadeOutMs: 0, minVisibleMs: 0, releaseInput: true });
                 }
+                // A superseded selection can still be waiting on a library or
+                // streamed content. Stop covering new theme work immediately.
+                const release = releaseLoadingSurface;
+                releaseLoadingSurface = () => {};
+                release();
             };
             try {
                 const { mode } = e.detail;
@@ -2744,6 +2764,7 @@ class SerenityBlocks {
                 if (!modeHandlesStartupOverlay && this.themeManager?.waitForThemeReady) {
                     const themeReady = await this.themeManager.waitForThemeReady(
                         asyncFirstEntry && !pendingThemeWarm ? 6000 : 3000,
+                        selection.signal,
                     );
                     if (!selection.isCurrent()) return;
                     console.log('[Main] Theme ready:', themeReady);
@@ -2758,7 +2779,7 @@ class SerenityBlocks {
                     // Rollback / no overlay: HEAD's timing (no content wait).
                     const contentLoaded = !(asyncFirstEntry && overlayShown) || await waitForThemeContentLoaded(
                         () => this.themeManager?.activeTheme || null,
-                        { maxWaitMs: 7500 },
+                        { maxWaitMs: 7500, signal: selection.signal },
                     );
                     if (!selection.isCurrent()) return;
                     progress('contentLoaded');
@@ -2896,36 +2917,30 @@ class SerenityBlocks {
      * Setup UI buttons and interactions
      */
     setupUI() {
-        // Demo Browser
-        this.demoBrowser = new DemoBrowser(this.demoManager, this.gameModeManager);
-
+        const demoBrowser = new DemoBrowser(this.demoManager, this.gameModeManager);
+        this.demoBrowser = demoBrowser;
+        const showReplays = () => demoBrowser.show();
         const replaysBtn = document.getElementById('open-replays-btn');
-        if (replaysBtn) {
-            replaysBtn.addEventListener('click', () => {
-                this.demoBrowser.show();
-            });
-        }
-
-        // Listen for global open requests (e.g. from Game Over screens)
-        eventBus.on(EVENTS.OPEN_DEMO_BROWSER, () => {
-            if (this.demoBrowser) {
-                this.demoBrowser.show();
-            }
+        replaysBtn?.addEventListener('click', showReplays);
+        this.cleanupHandlers.push(() => {
+            replaysBtn?.removeEventListener('click', showReplays);
+            demoBrowser.destroy();
         });
+        this.cleanupHandlers.push(eventBus.on(EVENTS.OPEN_DEMO_BROWSER, showReplays));
 
         // Listen for return to main menu requests
-        eventBus.on(EVENTS.EXIT_TO_MAIN_MENU, (payload) => {
+        this.cleanupHandlers.push(eventBus.on(EVENTS.EXIT_TO_MAIN_MENU, (payload) => {
             this._returnToMainMenu();
             // A GPU loss used to drop the player at the menu with no word why (audit 2026-10-18).
             if (payload?.reason === 'gpu-loss-unrecoverable') window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'warning', message: 'The graphics device stopped responding, so the game returned to the menu.' } }));
-        });
+        }));
 
         // Listen for "Watch Again" replay requests from the Demo Complete modal
-        eventBus.on(EVENTS.PLAY_DEMO, ({ demo }) => {
+        this.cleanupHandlers.push(eventBus.on(EVENTS.PLAY_DEMO, ({ demo }) => {
             this._playDemoData(demo).catch((err) => {
                 console.error('[Main] Failed to replay demo:', err);
             });
-        });
+        }));
 
         // Setup modal UI with callbacks (pass gameModeManager for Serenity Hub icon)
         setupModalUI(this.modalManager, {
@@ -3134,20 +3149,13 @@ class SerenityBlocks {
             },
         });
 
-        // Start button
-        document.getElementById('start-btn')?.addEventListener('click', () => {
-            this.startGame();
-        });
-
-        // Random theme button (already handled in setupModalUI, but keeping for backwards compatibility)
-        document.getElementById('random-theme-btn')?.addEventListener('click', () => {
-            this.switchToRandomTheme();
-        });
-
-        // Next track button (already handled in setupModalUI, but keeping for backwards compatibility)
-        document.getElementById('next-track-btn')?.addEventListener('click', () => {
-            this.soundManager.nextTrack();
-        });
+        // ModalManager owns the next-track and random-theme buttons.
+        const start = document.getElementById('start-btn');
+        if (start) {
+            const onStart = () => this.startGame();
+            start.addEventListener('click', onStart);
+            this.cleanupHandlers.push(() => start.removeEventListener('click', onStart));
+        }
     }
 
     /**
@@ -3169,13 +3177,13 @@ class SerenityBlocks {
                 // The board is rendered by the Phaser board scene; there is no
                 // canvas fallback renderer.
             },
-            onLevelUp: (level) => {
+            onLevelUp: () => {
                 const gameState = getState();
                 if (!gameState) return;
                 updateStats(gameState);
                 this.updatePhaserStats(gameState);
             },
-            onScoreAdd: (points) => {
+            onScoreAdd: () => {
                 const gameState = getState();
                 if (!gameState) return;
                 updateStats(gameState);
@@ -3290,6 +3298,10 @@ class SerenityBlocks {
             // Fallback to legacy state
             return this.gameState;
         };
+
+        const isPlayerPaused = (multiplayerState, playerNum) => (
+            Boolean(multiplayerState?.playerPaused?.[playerNum - 1])
+        );
 
         // Expose game control functions
         window.move = (dir) => {
@@ -3433,10 +3445,6 @@ class SerenityBlocks {
             }
             return playerNum === 1 ? multiplayerState.player1 : multiplayerState.player2;
         };
-
-        const isPlayerPaused = (multiplayerState, playerNum) => (
-            Boolean(multiplayerState?.playerPaused?.[playerNum - 1])
-        );
 
         // Expose Player 2 controls for multiplayer
         window.moveP2 = (dir) => {
@@ -3609,14 +3617,6 @@ class SerenityBlocks {
             );
         };
 
-        this.gameplayInputQueue = [];
-
-        const enqueueGameplayCommand = (command) => {
-            if (typeof command === 'function') {
-                this.gameplayInputQueue.push(command);
-            }
-        };
-
         const runGameplayCommand = (command) => {
             if (typeof command !== 'function') return false;
             try {
@@ -3655,16 +3655,10 @@ class SerenityBlocks {
                     return false;
                 }
 
-                if (command.type === 'move') {
-                    return window.move?.(command.value);
-                } else if (command.type === 'rotate') {
-                    return window.rotate?.(command.value);
-                } else if (command.type === 'softDrop') {
-                    return window.softDrop?.();
-                } else if (command.type === 'hardDrop') {
-                    return window.hardDrop?.();
-                }
-
+                if (command.type === 'move') return window.move?.(command.value);
+                if (command.type === 'rotate') return window.rotate?.(command.value);
+                if (command.type === 'softDrop') return window.softDrop?.();
+                if (command.type === 'hardDrop') return window.hardDrop?.();
                 return false;
             };
 
@@ -3722,19 +3716,6 @@ class SerenityBlocks {
             requestHardDropP4: () => runGameplayCommand(() => window.hardDropP4?.()),
         };
 
-        this.flushGameplayInputQueue = () => {
-            if (!this.gameplayInputQueue?.length) return;
-
-            const queue = this.gameplayInputQueue.splice(0, this.gameplayInputQueue.length);
-            queue.forEach((command) => {
-                try {
-                    command();
-                } catch (error) {
-                    console.error('[Main] Gameplay input command failed:', error);
-                }
-            });
-        };
-
         setupKeyboardControls(this.inputController, this.settingsManager.get(), gameActions);
 
         // Setup gamepad controls
@@ -3755,9 +3736,9 @@ class SerenityBlocks {
         }
 
         // Listen for gamepad status changes to update UI
-        window.addEventListener('gamepadStatusChanged', (e) => {
-            this.updateGamepadStatusDisplay();
-        });
+        const updateStatus = () => this.updateGamepadStatusDisplay();
+        window.addEventListener('gamepadStatusChanged', updateStatus);
+        this.cleanupHandlers.push(() => window.removeEventListener('gamepadStatusChanged', updateStatus));
 
         // Initial gamepad status update
         this.updateGamepadStatusDisplay();
@@ -3881,10 +3862,10 @@ class SerenityBlocks {
             && shouldUseDesktopPerformancePolicy()
         ) {
             const nextPolicy = this.resolveDesktopPerformancePolicy();
-            void this.applyDesktopPerformancePolicy(nextPolicy, {
+            this.applyDesktopPerformancePolicy(nextPolicy, {
                 persist: false,
                 reason: 'settings-change',
-            });
+            }).catch(reportPolicyFailure);
         }
 
         // Handle audio changes
@@ -3961,7 +3942,6 @@ class SerenityBlocks {
             return;
         }
 
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4054,7 +4034,6 @@ class SerenityBlocks {
      */
     pauseGameOnly() {
         console.log('[Main] Pausing game only (no settings modal)');
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4163,7 +4142,6 @@ class SerenityBlocks {
      * Pause the game
      */
     pauseGame() {
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4218,7 +4196,6 @@ class SerenityBlocks {
     openSettingsMenu() {
         if (this.gameState.isGameOver) return;
 
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
 
@@ -4269,7 +4246,6 @@ class SerenityBlocks {
         if (this.gameState.isGameOver || !this.gameState.isPaused) return;
 
         this.gameState.isPaused = false;
-        this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
         // A results sheet that arrived under Settings stays: it is the way on from a finished run.
@@ -4292,9 +4268,9 @@ class SerenityBlocks {
 
         const isHumanSeat = (player) => !currentMode?._isBotPlayer?.(player - 1);
         // Support both old structure (player1/player2) and new structure (players array)
+        const legacyKey = playerNum === 1 ? 'player1' : 'player2';
         const playerState = multiplayerState.players
-            ? multiplayerState.players[playerNum - 1] // New array-based structure
-            : (playerNum === 1 ? multiplayerState.player1 : multiplayerState.player2); // Old structure
+            ? multiplayerState.players[playerNum - 1] : multiplayerState[legacyKey];
         const sceneRef = () => {
             // Get board scenes from the current mode or fallback to main.js
             const boardScenes = currentMode?.boardScenes || this.multiplayerBoardScenes;
@@ -4432,7 +4408,7 @@ class SerenityBlocks {
                 // Emit event for theme reactions
                 emitPieceLock({ piece, player: playerNum });
             },
-            updateBackground: (level) => {
+            updateBackground: () => {
                 // Background updates can be shared between players
             },
         };
@@ -4680,6 +4656,15 @@ class SerenityBlocks {
         requestAnimationFrame(animate);
     }
 
+    cleanupBoardPreviews() {
+        disposeHudStats();
+        try {
+            disposeNextQueues();
+        } finally {
+            disposeNextPiecePreviews();
+        }
+    }
+
     /**
      * Cleanup and destroy application
      */
@@ -4886,16 +4871,7 @@ async function bootstrap() {
                 signal: startupPipeline.signal,
                 onInteractionBegin: () => startupPipeline.markIntroDismissing(),
             });
-            let introPhaseGate = 'timeout';
-            await waitForPipelineStep(Promise.race([
-                new Promise((resolve) => {
-                    window.addEventListener('intro:phaseChanged', () => {
-                        introPhaseGate = 'phase-changed';
-                        resolve();
-                    }, { once: true });
-                }),
-                new Promise((resolve) => { setTimeout(resolve, 1500); }),
-            ]));
+            const introPhaseGate = await startupPipeline.waitForIntroPhase(introPromise);
             markStartup('intro:first-phase-gate', { result: introPhaseGate });
 
             const bootWarpResult = await playBootWarpStartupSequence({
@@ -4938,7 +4914,8 @@ async function bootstrap() {
         app?.markBootStage?.('core-ready', {
             appMode: desktopRuntimeConfig.appMode,
         });
-        void app?.startEssentialDesktopServices?.('core-ready');
+        const reportServiceFailure = (error) => console.warn('[Startup] Desktop services failed:', error);
+        app?.startEssentialDesktopServices?.('core-ready').catch(reportServiceFailure);
 
         if (useMinimalPackagedStartup) {
             performanceMonitor.recordEvent('startup_initial_theme_deferred', {
@@ -4986,12 +4963,14 @@ async function bootstrap() {
             + `intro ${menuPipelineSnapshot.introStatus} in `
             + `${Math.round(menuPipelineSnapshot.metrics.introDurationMs || 0)}ms`,
         );
-        installFirstInteractionPerformanceReport(app, (event) => {
-            void app?.startDeferredDesktopServices?.(`first-interaction:${event?.type || 'unknown'}`);
-        });
+        const releaseInteractionReport = installFirstInteractionPerformanceReport(
+            app,
+            (event) => app?.startDeferredDesktopServices?.(`first-interaction:${event?.type || 'unknown'}`),
+        );
         // What needs the app once the menu is up: run now, or for an app the watchdog's degraded
         // menu beat, when it arrives (utils/late-app-adoption.js).
         const wireStartedApp = (startedApp) => {
+            startedApp.cleanupHandlers.push(releaseInteractionReport);
             startedApp.markBootStage?.('menu-ready', {
                 safeMode,
             });
@@ -5007,7 +4986,7 @@ async function bootstrap() {
                 }
 
                 startedApp.deferredDesktopServicesTimer = window.setTimeout(() => {
-                    void startedApp.startDeferredDesktopServices('menu-idle');
+                    startedApp.startDeferredDesktopServices('menu-idle').catch(reportServiceFailure);
                 }, 2000);
                 startedApp.cleanupHandlers.push(() => {
                     if (startedApp.deferredDesktopServicesTimer) {
@@ -5017,9 +4996,9 @@ async function bootstrap() {
                 });
             }
             if (!safeMode && deferInitialThemeLoad && startedApp.loadInitialTheme) {
-                scheduleBrowserIdleTask(async () => {
+                startedApp.cleanupHandlers.push(scheduleBrowserIdleTask(async () => {
                     if (await startedApp.loadInitialTheme()) await reportDesktopStartupPhase('initial-theme-ready');
-                }, { delayMs: 900, timeout: 3200 });
+                }, { delayMs: 900, timeout: 3200 }));
             }
             // Enable gamepad navigation for game mode selection
             startedApp.gamepadController?.enableGameModeSelection();
@@ -5032,7 +5011,7 @@ async function bootstrap() {
                 app = lateApp;
                 lateApp.setBootCoordinator?.(desktopBootCoordinator);
                 lateApp.markBootStage?.('core-ready', { appMode: desktopRuntimeConfig.appMode });
-                lateApp.startEssentialDesktopServices?.('late-init');
+                lateApp.startEssentialDesktopServices?.('late-init').catch(reportServiceFailure);
                 lateApp.modalManager?.show('start');
                 lateApp.allowCustomCursorMount?.();
                 wireStartedApp(lateApp);
@@ -5046,9 +5025,10 @@ async function bootstrap() {
         }
 
         if (deferStartupAudio) {
-            scheduleBrowserIdleTask(async () => {
-                await ensureIntroMusicIsPlaying();
+            const cancelAudio = scheduleBrowserIdleTask(async () => {
+                if (!app?.isCleaningUp) await ensureIntroMusicIsPlaying();
             }, { delayMs: 650, timeout: 2600 });
+            app?.cleanupHandlers.push(cancelAudio);
         }
 
         performanceMonitor.setSamplingReason?.('startup', false);

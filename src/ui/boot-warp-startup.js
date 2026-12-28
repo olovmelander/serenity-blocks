@@ -464,16 +464,17 @@ const CONTENT_LOAD_REASONS = new Set([
  * surface that lifts before them reveals a half-built scene even when every pipeline requested
  * so far has landed.
  * @param {() => object|null} getTheme
- * @param {{ maxWaitMs?: number, pollMs?: number }} [options]
+ * @param {{ maxWaitMs?: number, pollMs?: number, signal?: AbortSignal }} [options]
  * @returns {Promise<boolean>} true when the loads finished within the budget
  */
-export async function waitForThemeContentLoaded(getTheme, { maxWaitMs = 6000, pollMs = 100 } = {}) {
+export async function waitForThemeContentLoaded(getTheme, { maxWaitMs = 6000, pollMs = 100, signal } = {}) {
     const startedAt = nowMs();
     for (;;) {
+        if (signal?.aborted) return false;
         const { reasons } = getStartupThemeBusyState(typeof getTheme === 'function' ? getTheme() : null);
         if (!reasons.some((reason) => CONTENT_LOAD_REASONS.has(reason))) return true;
         if (nowMs() - startedAt >= maxWaitMs) return false;
-        await new Promise((resolve) => { setTimeout(resolve, pollMs); });
+        await waitMsOrAbort(pollMs, setTimeout, clearTimeout, signal);
     }
 }
 

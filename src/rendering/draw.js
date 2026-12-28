@@ -50,6 +50,41 @@ const lastStatValues = {
     ppm: null,
 };
 
+const pendingStatPulses = new Set();
+let pulseFrame = null;
+
+function pulseElement(el) {
+    if (pendingStatPulses.has(el)) return;
+    el.classList.remove('pulse');
+    pendingStatPulses.add(el);
+}
+
+function restartStatPulses() {
+    if (!pendingStatPulses.size || pulseFrame) return;
+    const frame = {};
+    pulseFrame = frame;
+    const restart = () => {
+        if (pulseFrame !== frame) return;
+        pulseFrame = null;
+        pendingStatPulses.forEach((el) => el.classList.add('pulse'));
+        pendingStatPulses.clear();
+    };
+    // Let the next frame restart the animations without a synchronous layout read.
+    if (typeof requestAnimationFrame === 'function') frame.id = requestAnimationFrame(restart);
+    else restart();
+}
+
+export function disposeHudStats() {
+    const retired = pulseFrame;
+    pulseFrame = null;
+    pendingStatPulses.clear();
+    for (const key of Object.keys(statElements)) statElements[key] = null;
+    for (const key of Object.keys(lastStatValues)) lastStatValues[key] = null;
+    wellDanger.grid = null;
+    wellDanger.version = null;
+    if (retired) globalThis.cancelAnimationFrame?.(retired.id);
+}
+
 function getComboColor(comboCount) {
     for (const step of COMBO_COLOR_STEPS) {
         if (comboCount <= step.max) {
@@ -61,10 +96,19 @@ function getComboColor(comboCount) {
 
 let nextPieceStyleManager = null;
 let nextPieceStyleRevision = 0;
-const nextCanvasDraws = new WeakMap();
+let nextCanvasDraws = new WeakMap();
 const watchedNextCanvases = new WeakSet();
 const fallbackNextStyles = new Map();
 const trimmedNextShapes = new Map();
+
+export function disposeNextPiecePreviews() {
+    // A surviving canvas keeps its one restore listener, but no previous draw or style owner.
+    nextCanvasDraws = new WeakMap();
+    fallbackNextStyles.clear();
+    const retired = nextPieceStyleManager;
+    nextPieceStyleManager = null;
+    retired?.destroy();
+}
 
 function getNextPieceStyleManager() {
     if (nextPieceStyleManager) {
@@ -79,10 +123,11 @@ function getNextPieceStyleManager() {
         return null;
     }
 
-    nextPieceStyleManager = new TetrominoStyleManager(themeManager, settingsManager, () => {
+    const manager = new TetrominoStyleManager(themeManager, settingsManager, () => {
         nextPieceStyleRevision += 1;
     });
-    nextPieceStyleManager.init();
+    manager.init();
+    nextPieceStyleManager = manager;
     return nextPieceStyleManager;
 }
 
@@ -444,7 +489,7 @@ function findPieceCorners(piece) {
         row.forEach((cell, localX) => {
             if (cell > 0) {
                 const x = piece.x + localX;
-                const y = piece.y + localY;
+                const y = Math.floor(piece.y + localY);
 
                 // Check all 4 corners of this block
                 const blockCorners = [
@@ -457,12 +502,9 @@ function findPieceCorners(piece) {
                 blockCorners.forEach((corner) => {
                     const key = `${corner.x},${corner.y}`;
                     if (!visited.has(key)) {
-                        // Check if this is an outer corner (exposed to empty space)
-                        const isOuterCorner = isExposedCorner(corner, piece, localX, localY);
-                        if (isOuterCorner) {
-                            corners.push(corner);
-                            visited.add(key);
-                        }
+                        // Keep shared vertices once, in the original stagger order.
+                        corners.push(corner);
+                        visited.add(key);
                     }
                 });
             }
@@ -470,20 +512,6 @@ function findPieceCorners(piece) {
     });
 
     return corners;
-}
-
-/**
- * Checks if a corner is exposed to empty space
- * @param {Object} corner - Corner position {x, y}
- * @param {Object} piece - The piece
- * @param {number} localX - Local X in piece
- * @param {number} localY - Local Y in piece
- * @returns {boolean} True if corner is exposed
- */
-function isExposedCorner(corner, piece, localX, localY) {
-    // Simple heuristic: corners at piece boundaries are exposed
-    // This is a simplified version - could be enhanced
-    return true;
 }
 
 /**
@@ -505,7 +533,8 @@ function createBlockMergeGlows(piece, lockedPieces, containerElement = null) {
         row.forEach((cell, localX) => {
             if (cell > 0) {
                 const x = piece.x + localX;
-                const y = piece.y + localY;
+                // Match rebuildBoardGridFromPieces even if the snapshot has fractional gravity.
+                const y = Math.floor(piece.y + localY);
 
                 // Check all 4 adjacent positions
                 const adjacents = [
@@ -664,7 +693,7 @@ export function updateStats(stats) {
         score, lines, level, linesUntilNextLevel, startTime, piecesPlaced,
     } = stats;
 
-    // PERFORMANCE: Lazy-load DOM elements (only once)
+    if (statElements.score?.isConnected === false) disposeHudStats();
     if (!statElements.score) {
         statElements.score = document.getElementById('score');
         statElements.lines = document.getElementById('lines');
@@ -677,13 +706,6 @@ export function updateStats(stats) {
         statElements.bpm = document.getElementById('bpm');
         statElements.ppm = document.getElementById('ppm');
     }
-
-    // Restart all changed stat animations with one shared layout barrier.
-    const pulseElements = [];
-    const pulseElement = (el) => {
-        if (!el) return;
-        pulseElements.push(el);
-    };
 
     // PERFORMANCE: Only update if values changed
     if (lastStatValues.score !== score && statElements.score) {
@@ -767,13 +789,5 @@ export function updateStats(stats) {
             }
         }
     }
-    if (pulseElements.length > 0) {
-        pulseElements.forEach((el) => el.classList.remove('pulse'));
-        // Re-add on the next frame: the frame's own style pass restarts the CSS animation, where
-        // reading offsetWidth forced a whole-page layout on almost every lock (Odyssey audit
-        // 2026-10-18). Without a frame clock (tests, workers) it restarts in place as before.
-        const restart = () => pulseElements.forEach((el) => el.classList.add('pulse'));
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restart);
-        else restart();
-    }
+    restartStatPulses();
 }

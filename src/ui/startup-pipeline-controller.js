@@ -99,6 +99,24 @@ export function createStartupPipelineController(options = {}) {
         markIntroDone: (metadata) => stateMachine.markIntroDone(metadata),
         skipIntro: (reason, metadata) => stateMachine.skipIntro(reason, metadata),
         waitForMenuVisible: () => stateMachine.waitForMenuVisible(),
+        // Observe an early renderer failure while the boot transition waits.
+        // The intro itself can continue past the phase or timeout.
+        async waitForIntroPhase(introPromise) {
+            let timer;
+            let onPhase;
+            const phase = new Promise((resolve) => {
+                onPhase = () => resolve('phase-changed');
+                window.addEventListener('intro:phaseChanged', onPhase);
+                timer = setTimeout(() => resolve('timeout'), 1500);
+            });
+            try {
+                const done = Promise.resolve(introPromise).then(() => 'complete');
+                return await this.waitForStep(Promise.race([phase, done]), 'skipped');
+            } finally {
+                clearTimeout(timer);
+                window.removeEventListener('intro:phaseChanged', onPhase);
+            }
+        },
         async waitForStep(value, abortedValue = undefined) {
             try {
                 return await waitForStartupStep(value, stateMachine.signal);

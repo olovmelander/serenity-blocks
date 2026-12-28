@@ -21,6 +21,7 @@ function fixture() {
         stopFPSMonitor: () => calls.push('fps'),
         frameRateController: { stopHybridLoop: () => calls.push('simulation') },
         phaserGame: { destroy: () => calls.push('phaser') },
+        cleanupBoardPreviews: () => calls.push('previews'),
         boardScene: {},
         themeManager: { cleanup: () => calls.push('theme') },
         inputController: { cleanup: () => calls.push('input') },
@@ -84,7 +85,7 @@ describe('application cleanup ownership', () => {
         retire();
         await completion;
         expect(calls.slice(5)).toEqual([
-            'mode-start', 'hub-hide', 'mode-end', 'modal', 'hub', 'phaser', 'theme', 'input', 'audio',
+            'mode-start', 'hub-hide', 'mode-end', 'modal', 'hub', 'phaser', 'previews', 'theme', 'input', 'audio',
         ]);
         expect(app.phaserGame).toBeNull();
         expect(app.boardScene).toBeNull();
@@ -105,6 +106,7 @@ describe('application cleanup ownership', () => {
         const completion = cleanupApplication(app);
         expect(nested).toBe(completion);
         await expect(completion).resolves.toBeUndefined();
+        expect(calls).toContain('previews');
         expect(calls).toContain('audio');
         expect(calls).toContain('input');
         expect(console.warn).toHaveBeenCalledTimes(2);

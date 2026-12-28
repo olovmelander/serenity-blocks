@@ -822,6 +822,27 @@ describe('the results card', () => {
         await mode.onStop();
     });
 
+    it('adds only recorded piece and clear counts without mutating earlier rounds', async () => {
+        const mode = matchMode(2, { endCondition: 'lines', endConditionValue: 4 });
+        const previous = { pieceCounts: { T: 2, L: 3 }, lineClearCounts: { 1: 1 } };
+        mode.matchStats.player1 = previous;
+        const player = mode.multiplayerState.players[0];
+        player.pieceCounts = Object.assign(Object.create({ S: 99 }), { T: 3, O: 1 });
+        player.lineClearCounts = Object.assign(Object.create({ 4: 99 }), { 1: 1, 2: 1 });
+        mode._showMatchEnd = LocalMultiplayerMode.prototype._showMatchEnd;
+        mode._playVictoryBeat = vi.fn(() => Promise.resolve(true));
+        mode.onStop = vi.fn(() => Promise.resolve());
+        mode._getPlayerColorScheme = vi.fn(() => ({ primary: '#fff' }));
+        mode._startGeneration = 1;
+
+        await mode._showMatchEnd('player1');
+
+        const { players } = moduleMocks.showLocalMatchEnd.mock.calls[0][0];
+        expect(players[0].pieces).toEqual({ T: 5, L: 3, O: 1 });
+        expect(players[0].clears).toEqual({ 1: 2, 2: 1 });
+        expect(previous).toEqual({ pieceCounts: { T: 2, L: 3 }, lineClearCounts: { 1: 1 } });
+    });
+
     it('shows the frags of the whole match', async () => {
         const mode = matchMode(2, { endCondition: 'frags', endConditionValue: 3 });
         mode.matchStats.player1 = { frags: 2, score: 0, lines: 0 };

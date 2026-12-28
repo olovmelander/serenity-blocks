@@ -1101,11 +1101,11 @@ export function move(gameState, dir, playSoundCallback, addTrailCallback) {
  * Rotates the current piece
  * @param {GameState} gameState - Current game state
  * @param {string} dir - Rotation direction ('right', 'left', or 'flip')
- * @param {Function} playSoundCallback - Callback to play rotate sound
- * @param {Function} addTrailCallback - Callback to add piece trail
+ * @param {Function} [playSoundCallback] - Callback to play rotate sound
+ * @param {Function} [addTrailCallback] - Callback to add piece trail
  * @returns {boolean} True if rotation was successful
  */
-export function rotate(gameState, dir = 'right', playSoundCallback, addTrailCallback) {
+export function rotate(gameState, dir = 'right', playSoundCallback = null, addTrailCallback = null) {
     if (
         !gameState?.currentPiece
         || gameState.isProcessingPhysics
@@ -1496,9 +1496,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     _columnFlags.fill(0);
     const lockFootprint = [];
     const boardHeight = gameState.boardGrid?.length || (ROWS + HIDDEN_ROWS);
-    const shape = gameState.currentPiece.shape;
-    const pieceX = gameState.currentPiece.x;
-    const pieceY = gameState.currentPiece.y;
+    const { shape, x: pieceX, y: pieceY } = gameState.currentPiece;
     for (let localY = 0; localY < shape.length; localY++) {
         const row = shape[localY];
         for (let localX = 0; localX < row.length; localX++) {
@@ -1681,15 +1679,15 @@ function firstGravityDelta(state, delta) {
     return Math.max(0, state.simTimeMs - clock.time);
 }
 
-/**
- * Main game loop function
- * @param {number} time - Current timestamp from requestAnimationFrame
- * @param {GameState} gameState - Current game state
- * @param {Function} drawCallback - Function to draw the game
- * @param {Function} updateStatsCallback - Function to update stats display
- * @param {Function} playDropCallback - Callback to play drop sound
- * @param {Object} physicsCallbacks - Callbacks for physics processing
- */
+// An impact pause still draws, and a draw can itself pause the game.
+// Always close a started sample before the HUD reads the timings.
+function drawFrame(drawCallback, updateStatsCallback, monitoring) {
+    if (monitoring) performanceMonitor.renderStart();
+    if (drawCallback) drawCallback();
+    if (monitoring) performanceMonitor.renderEnd();
+    if (updateStatsCallback) updateStatsCallback();
+}
+
 /**
  * Core game update logic (separated from loop for external control)
  * @param {number} time - Current timestamp
@@ -1757,9 +1755,8 @@ export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefi
             gravityDelta = advanceVariableHitStop(gameState, delta);
             // Older demos and fixed duels consume the entire impact tick.
             if (!gravityDelta || gameState.isReplay || gameState.isSeeking || tickDeltaMs != null) {
-                if (drawCallback) drawCallback();
-                if (updateStatsCallback) updateStatsCallback();
                 if (monitoring) performanceMonitor.updateEnd();
+                drawFrame(drawCallback, updateStatsCallback, monitoring);
                 return;
             }
         }
@@ -1776,28 +1773,13 @@ export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefi
                 recordGravity(gameState, 0, lock?.lockedAt);
             } else if (piece && piece.y > row) recordGravity(gameState, piece.y - row);
         }
-
-        if (monitoring) {
-            performanceMonitor.updateEnd();
-            performanceMonitor.renderStart();
-        }
     }
+    if (monitoring) performanceMonitor.updateEnd();
 
     // Draw if running OR if forced (e.g. during seek)
     if (!gameState.isPaused || gameState.forceDraw) {
-        if (drawCallback) drawCallback();
-        if (monitoring && !gameState.isPaused) {
-            performanceMonitor.renderEnd();
-        }
-        if (updateStatsCallback) updateStatsCallback();
-
-        // Reset force flag
+        drawFrame(drawCallback, updateStatsCallback, monitoring);
         gameState.forceDraw = false;
-    } else {
-        // When paused, still finish monitoring this frame
-        if (monitoring) {
-            performanceMonitor.updateEnd();
-        }
     }
 }
 

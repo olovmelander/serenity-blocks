@@ -32,6 +32,7 @@ import { OdysseyStateManager } from '../odyssey/OdysseyStateManager.js';
 import { getLevelRegistry } from '../odyssey/LevelRegistry.js';
 import { GameplayHybridEngine } from '../odyssey/GameplayHybridEngine.js';
 import { OdysseyBotMatch } from '../odyssey/OdysseyBotMatch.js';
+import { odysseyTransitionBudget } from '../odyssey/odyssey-transition-budget.js';
 import { ODYSSEY_VISIBLE_ROWS } from '../odyssey/odyssey-board-shape.js';
 import { isOdysseyTimeBoardRun } from '../odyssey/odyssey-time-board.js';
 import { startOdysseyGameplayLoop } from './odyssey-gameplay-loop.js';
@@ -845,6 +846,7 @@ export class OdysseyMode extends BaseGameMode {
         const entryToken = ++this.themeRevealToken;
         let ownedEntryToken = entryToken;
         let preparationPromise = null;
+        const boardBoot = new AbortController();
         /** The theme-compile lease a map click takes for itself (the journey flow brings its own). */
         let ownLoadingSurface = null;
         /** Board shaders link in parallel while the tunnel covers the board (see the helper). */
@@ -913,7 +915,7 @@ export class OdysseyMode extends BaseGameMode {
                                 this._activateLevelThemeVisuals(levelConfig, {
                                     isCurrent: isCurrentEntry,
                                 }),
-                                this.prepareLevelStart(),
+                                this.prepareLevelStart({ signal: boardBoot.signal }),
                             ]);
                             if (!isCurrentEntry()
                                 || preparation.some((step) => step.status === 'rejected' || !step.value)) {
@@ -992,6 +994,9 @@ export class OdysseyMode extends BaseGameMode {
                         this.entryPhase = 'aborted';
                         ownedEntryToken = ++this.themeRevealToken;
                         releaseOdysseyLevelMusic(this);
+                        // The observer can still be waiting for Phaser's first
+                        // frame. Retire that wait before draining preparation.
+                        boardBoot.abort();
                         if (preparationPromise) await preparationPromise.catch(() => {});
                         if (ownedEntryToken !== this.themeRevealToken) return;
                         if (source === 'journey-flow') this._scenicJourneyOperation = null;
@@ -1145,96 +1150,12 @@ export class OdysseyMode extends BaseGameMode {
         return resolveOdysseyPassage(levelConfig, options);
     }
 
-    /**
-     * Give heavier Odyssey levels more blackout budget before the entry transition aborts.
-     * Theme activation, gameplay prep, and first-frame readiness all happen under blackout.
-     * @private
-     */
     _buildJourneyEntryTimings(levelConfig) {
-        const boardRows = levelConfig?.mechanics?.board?.rows || 20;
-        const startingRows = levelConfig?.mechanics?.board?.startingRows || 0;
-        const baseMode = levelConfig?.mechanics?.baseMode || 'standard';
-        const transitionIn = levelConfig?.theme?.transitionIn || 'warp';
-        const themeId = levelConfig?.theme?.primary || null;
-        const heavyThemes = new Set([
-            'crystal-cave',
-            'black-hole',
-            'murmuration',
-            'stellar-velocity',
-            'kaleidosonic',
-            'voltage-storm',
-            'grainfields',
-        ]);
-
-        let maxBlackoutHoldMs = 6800;
-
-        if (baseMode === 'infinity') {
-            maxBlackoutHoldMs += 700;
-        } else if (baseMode === 'hybrid') {
-            maxBlackoutHoldMs += 450;
-        }
-
-        if (boardRows >= 24) {
-            maxBlackoutHoldMs += 500;
-        }
-
-        if (boardRows >= 30) {
-            maxBlackoutHoldMs += 400;
-        }
-
-        if (startingRows >= 8) {
-            maxBlackoutHoldMs += 350;
-        }
-
-        if (transitionIn === 'warp') {
-            maxBlackoutHoldMs += 350;
-        }
-
-        if (heavyThemes.has(themeId)) {
-            maxBlackoutHoldMs += 900;
-        }
-
-        return {
-            maxBlackoutHoldMs: Math.min(9800, maxBlackoutHoldMs),
-        };
+        return odysseyTransitionBudget(levelConfig, 'entry');
     }
 
-    /**
-     * Give the board rebuild enough blackout budget on the reverse trip.
-     * @private
-     */
     _buildJourneyReturnTimings(levelConfig) {
-        const boardRows = levelConfig?.mechanics?.board?.rows || 20;
-        const transitionIn = levelConfig?.theme?.transitionIn || 'warp';
-        const themeId = levelConfig?.theme?.primary || null;
-        const heavyThemes = new Set([
-            'crystal-cave',
-            'black-hole',
-            'murmuration',
-            'stellar-velocity',
-            'kaleidosonic',
-            'voltage-storm',
-            'grainfields',
-        ]);
-
-        let maxBlackoutHoldMs = 7200;
-        if (boardRows >= 24) {
-            maxBlackoutHoldMs += 500;
-        }
-        if (boardRows >= 30) {
-            maxBlackoutHoldMs += 400;
-        }
-        if (transitionIn === 'warp') {
-            maxBlackoutHoldMs += 250;
-        }
-        if (heavyThemes.has(themeId)) {
-            maxBlackoutHoldMs += 800;
-        }
-
-        // The gate paces its own closing and opening; only the hold budget depends on the level.
-        return {
-            maxBlackoutHoldMs: Math.min(9800, maxBlackoutHoldMs),
-        };
+        return odysseyTransitionBudget(levelConfig, 'return');
     }
 
     /**
@@ -2174,7 +2095,7 @@ export class OdysseyMode extends BaseGameMode {
      * Prepare the gameplay scene so the first visible frame is already stable.
      * @private
      */
-    async prepareLevelStart() {
+    async prepareLevelStart({ signal } = {}) {
         if (!this.currentLevelConfig) {
             console.warn('[Odyssey] Cannot prepare level start without a level config');
             return false;
@@ -2186,7 +2107,7 @@ export class OdysseyMode extends BaseGameMode {
         const preparationGeneration = this._levelSessionGeneration;
         await this._drainLevelSession(previousSession);
         if (
-            preparationGeneration !== this._levelSessionGeneration
+            signal?.aborted || preparationGeneration !== this._levelSessionGeneration
             || this.currentLevelConfig !== levelConfig
         ) return false;
 
@@ -2249,7 +2170,7 @@ export class OdysseyMode extends BaseGameMode {
 
         // Phase 6: Initialize and show Odyssey HUD
         this._initializeOdysseyHUD();
-        if (!await prepareOdysseyOpponentPresentation(this, session)) return false;
+        if (!await prepareOdysseyOpponentPresentation(this, session, signal)) return false;
 
         // Initialize minimap for tall boards
         this._initializeMinimap();

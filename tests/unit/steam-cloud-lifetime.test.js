@@ -95,6 +95,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    delete steam.records;
+    delete steam.cloudList;
     busSubscriptions.forEach((unsubscribe) => unsubscribe());
     vi.clearAllTimers();
     vi.useRealTimers();
@@ -103,6 +105,23 @@ afterEach(() => {
 });
 
 describe('Steam Cloud application lifetime', () => {
+    it('releases the publisher on disposal without detaching a replacement manager', () => {
+        steam.records = { flush: vi.fn(), owner: '123/101' };
+        const first = new SteamCloudSyncManager({ highScoreManager: {} });
+        const late = steam.records.onBaseline;
+        const queue = vi.spyOn(first, 'queueUpload');
+        const next = new SteamCloudSyncManager({ highScoreManager: {} });
+        first.dispose();
+        late();
+        first._recordsReady();
+        expect(steam.records.manager).toBe(next.highScoreManager);
+        expect(steam.records.flush).not.toHaveBeenCalled();
+        expect(queue).not.toHaveBeenCalled();
+        next.dispose();
+        expect(steam.records.manager).toBeNull();
+        expect(steam.records.onBaseline).toBeNull();
+    });
+
     it('owns only one set of timers and subscriptions when initialization is repeated', async () => {
         const { app, manager, collectionListeners } = fixture();
         manager.initialize();
@@ -216,6 +235,55 @@ describe('Steam Cloud application lifetime', () => {
         await syncing;
         expect(steam.cloudRead).not.toHaveBeenCalled();
         expect(manager.syncInProgress).toBe(false);
+    });
+
+    it('does not read the manifest after generation recovery outlives the session', async () => {
+        const { manager } = fixture();
+        const pending = deferred();
+        vi.spyOn(manager, '_usesGenerations').mockReturnValue(true);
+        const restore = vi.spyOn(manager.generations, 'restore').mockReturnValue(pending.promise);
+        const sync = manager.syncFromCloud();
+        await drainMicrotasks();
+        expect(restore).toHaveBeenCalledOnce();
+        manager.dispose();
+        pending.resolve(true);
+        await sync;
+        expect(steam.cloudRead).not.toHaveBeenCalled();
+        expect(manager.recoveryReadDone).toBe(false);
+    });
+
+    it('stops rebuilding an index if a per-file download finishes after cleanup', async () => {
+        const { manager } = fixture();
+        const pending = deferred();
+        vi.spyOn(manager, '_usesGenerations').mockReturnValue(true);
+        vi.spyOn(manager.generations, 'restore').mockResolvedValue(true);
+        steam.cloudRead.mockResolvedValueOnce({ supported: true, data: 'invalid' })
+            .mockReturnValueOnce(pending.promise);
+        const sync = manager.syncFromCloud();
+        await drainMicrotasks();
+        expect(steam.cloudRead).toHaveBeenCalledTimes(2);
+        manager.dispose();
+        pending.resolve({ supported: true, data: null });
+        await sync;
+        expect(steam.cloudRead).toHaveBeenCalledTimes(2);
+        expect(manager.recoveryReadDone).toBe(false);
+    });
+
+    it('does not authorize initial uploads after a retired cloud listing', async () => {
+        const { manager } = fixture();
+        const pending = deferred();
+        vi.spyOn(manager, '_usesGenerations').mockReturnValue(true);
+        vi.spyOn(manager.generations, 'restore').mockResolvedValue(true);
+        steam.cloudRead.mockResolvedValueOnce({ supported: true, data: null });
+        steam.cloudList = vi.fn(() => pending.promise);
+        const sync = manager.syncFromCloud();
+        await drainMicrotasks();
+        expect(steam.cloudList).toHaveBeenCalledOnce();
+        manager.dispose();
+        pending.resolve([]);
+        await sync;
+        expect(manager.cloudManifestSeen).toBeNull();
+        expect(manager.recoveryReadDone).toBe(false);
     });
 
     it('does not authorize or start uploads after a retired manifest read', async () => {

@@ -132,18 +132,26 @@ function traceFusedLoops(shape) {
         if (!cell) return;
         const x0 = x; const y0 = y;
         const x1 = x + 1; const y1 = y + 1;
-        if (!has(x, y - 1)) edges.push({
-            fx: x0, fy: y0, tx: x1, ty: y0, dx: 1, dy: 0,
-        });
-        if (!has(x + 1, y)) edges.push({
-            fx: x1, fy: y0, tx: x1, ty: y1, dx: 0, dy: 1,
-        });
-        if (!has(x, y + 1)) edges.push({
-            fx: x1, fy: y1, tx: x0, ty: y1, dx: -1, dy: 0,
-        });
-        if (!has(x - 1, y)) edges.push({
-            fx: x0, fy: y1, tx: x0, ty: y0, dx: 0, dy: -1,
-        });
+        if (!has(x, y - 1)) {
+            edges.push({
+                fx: x0, fy: y0, tx: x1, ty: y0, dx: 1, dy: 0,
+            });
+        }
+        if (!has(x + 1, y)) {
+            edges.push({
+                fx: x1, fy: y0, tx: x1, ty: y1, dx: 0, dy: 1,
+            });
+        }
+        if (!has(x, y + 1)) {
+            edges.push({
+                fx: x1, fy: y1, tx: x0, ty: y1, dx: -1, dy: 0,
+            });
+        }
+        if (!has(x - 1, y)) {
+            edges.push({
+                fx: x0, fy: y1, tx: x0, ty: y0, dx: 0, dy: -1,
+            });
+        }
     }));
     if (edges.length === 0) return [];
 

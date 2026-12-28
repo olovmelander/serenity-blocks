@@ -29,6 +29,7 @@ import {
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
 const CHARM_FLASH_MS = 1400;
 const CLOCK_FLASH_MS = 1200;
+const OPPONENT_BOOT_TIMEOUT_MS = 10000;
 /** The tray's caption when no charm has anything to say (the tiles wear a pad's buttons). */
 const CHARM_CAPTION_PAD_HINT = 'Press a charm\'s button to use';
 const CHARM_CAPTION_TOUCH_HINT = 'Tap a charm to use it';
@@ -773,13 +774,32 @@ export class OdysseyHUD {
 
     /** Prepare a canonical Phaser observer before the match becomes playable. */
     async prepareOpponentBoard(gameState, options = {}) {
+        const { signal } = options;
+        if (signal?.aborted) return null;
         this.opponentBoard?.dispose();
         const observer = new OdysseyOpponentBoard(options);
         this.opponentBoard = observer;
-        const ready = await observer.prepare(this.botBoardHost, gameState);
-        if (!ready || this.opponentBoard !== observer) return null;
-        observer.setPaused(this.isPaused);
-        return observer;
+        // Cover both module loading and a renderer that never reaches create.
+        // Direct starts have no transition to signal an expired hold.
+        let cancel;
+        const stopped = new Promise((resolve) => { cancel = () => resolve(false); });
+        const timer = setTimeout(cancel, OPPONENT_BOOT_TIMEOUT_MS);
+        signal?.addEventListener('abort', cancel, { once: true });
+        let published = false;
+        try {
+            const ready = await Promise.race([observer.prepare(this.botBoardHost, gameState), stopped]);
+            if (!ready || signal?.aborted || this.opponentBoard !== observer) return null;
+            observer.setPaused(this.isPaused);
+            published = true;
+            return observer;
+        } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', cancel);
+            if (!published && this.opponentBoard === observer) {
+                this.opponentBoard = null;
+                observer.dispose();
+            }
+        }
     }
 
     getOpponentBoard() {

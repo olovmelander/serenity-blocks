@@ -221,6 +221,8 @@ export class ModalManager {
     }
 
     destroy() {
+        this.uiListeners?.abort();
+        this.uiListeners = null;
         this.gameOverLeaderboardPanel?.destroy();
         this.gameOverLeaderboardPanel = null;
         this.menuCoverage.destroy();
@@ -1094,7 +1096,7 @@ export function createSettingsScrollPerformanceController(settingsModal) {
     };
 }
 
-export function setupSettingsScrollPerformanceMode(modalManager) {
+export function setupSettingsScrollPerformanceMode(modalManager, signal) {
     const settingsModal = modalManager?.modals?.settings || document.getElementById('settings-modal');
     const scrollContainer = settingsModal?.querySelector('.settings-scroll-container');
     if (!settingsModal || !scrollContainer) return;
@@ -1108,9 +1110,9 @@ export function setupSettingsScrollPerformanceMode(modalManager) {
     scrollContainer.dataset.scrollPerfSetup = 'true';
 
     const controller = createSettingsScrollPerformanceController(settingsModal);
-    scrollContainer.addEventListener('scroll', controller.onSettingsScroll, { passive: true });
-    window.addEventListener('modalHidden', controller.onModalHidden);
-    window.addEventListener('modalShown', controller.onModalShown);
+    scrollContainer.addEventListener('scroll', controller.onSettingsScroll, { passive: true, signal });
+    window.addEventListener('modalHidden', controller.onModalHidden, { signal });
+    window.addEventListener('modalShown', controller.onModalShown, { signal });
 
     // Document-level capture-phase wheel listener for Electron.
     // In Electron's Chromium compositor, event.target can resolve to the canvas
@@ -1163,7 +1165,14 @@ export function setupSettingsScrollPerformanceMode(modalManager) {
     };
 
     settingsModal._wheelCaptureHandler = captureWheelHandler;
-    document.addEventListener('wheel', captureWheelHandler, { capture: true, passive: false });
+    document.addEventListener('wheel', captureWheelHandler, { capture: true, passive: false, signal });
+    signal?.addEventListener('abort', () => {
+        controller.clearScrollPerformanceMode();
+        delete scrollContainer.dataset.scrollPerfSetup;
+        if (settingsModal._wheelCaptureHandler === captureWheelHandler) {
+            delete settingsModal._wheelCaptureHandler;
+        }
+    }, { once: true });
 }
 
 /**
@@ -1182,7 +1191,10 @@ export function setupModalUI(modalManager, callbacks) {
         onRandomTheme,
     } = callbacks;
 
-    setupSettingsScrollPerformanceMode(modalManager);
+    modalManager.uiListeners?.abort();
+    modalManager.uiListeners = new AbortController();
+    const { signal } = modalManager.uiListeners;
+    setupSettingsScrollPerformanceMode(modalManager, signal);
     // Escape as the way back, focus on open, Tab kept inside the open sheet.
     installSheetInput();
     // The arrow keys walk the open menu as the D-pad does.
@@ -1195,7 +1207,7 @@ export function setupModalUI(modalManager, callbacks) {
         settingsBtnGlobal.addEventListener('click', () => {
             showSettingsModal(modalManager);
             if (onSettingsOpen) onSettingsOpen();
-        });
+        }, { signal });
     }
 
     // Serenity Hub icon - The global SerenityHub instance (created in main.js)
@@ -1211,7 +1223,7 @@ export function setupModalUI(modalManager, callbacks) {
             if (backToPausePlate(modalManager.modals.settings)) return;
             closeSettingsModal(modalManager);
             if (onSettingsClose) onSettingsClose();
-        });
+        }, { signal });
     }
 
     // Close settings modal with Escape key
@@ -1227,14 +1239,14 @@ export function setupModalUI(modalManager, callbacks) {
             closeSettingsModal(modalManager);
             if (onSettingsClose) onSettingsClose();
         }
-    });
+    }, { signal });
 
     // High scores button
     const highScoresBtn = document.getElementById('high-scores-btn');
     if (highScoresBtn) {
         highScoresBtn.addEventListener('click', () => {
             if (onHighScoresOpen) onHighScoresOpen();
-        });
+        }, { signal });
     }
 
     // High scores icon button (start screen)
@@ -1242,14 +1254,14 @@ export function setupModalUI(modalManager, callbacks) {
     if (highScoresIconBtn) {
         highScoresIconBtn.addEventListener('click', () => {
             if (onHighScoresOpen) onHighScoresOpen();
-        });
+        }, { signal });
         // Also handle Enter/Space key for accessibility
         highScoresIconBtn.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 if (onHighScoresOpen) onHighScoresOpen();
             }
-        });
+        }, { signal });
     }
 
     // Close high scores button
@@ -1258,25 +1270,25 @@ export function setupModalUI(modalManager, callbacks) {
         closeHighScoresBtn.addEventListener('click', () => {
             closeHighScoresModal(modalManager);
             if (onHighScoresClose) onHighScoresClose();
-        });
+        }, { signal });
     }
 
     // Fullscreen toggle
     const fullscreenBtn = document.getElementById('fullscreen-toggle');
     if (fullscreenBtn && onFullscreenToggle) {
-        fullscreenBtn.addEventListener('click', onFullscreenToggle);
+        fullscreenBtn.addEventListener('click', onFullscreenToggle, { signal });
     }
 
     // Next track button
     const nextTrackBtn = document.getElementById('next-track-btn');
     if (nextTrackBtn && onNextTrack) {
-        nextTrackBtn.addEventListener('click', onNextTrack);
+        nextTrackBtn.addEventListener('click', onNextTrack, { signal });
     }
 
     // Random theme button
     const randomThemeBtn = document.getElementById('random-theme-btn');
     if (randomThemeBtn && onRandomTheme) {
-        randomThemeBtn.addEventListener('click', onRandomTheme);
+        randomThemeBtn.addEventListener('click', onRandomTheme, { signal });
     }
 }
 

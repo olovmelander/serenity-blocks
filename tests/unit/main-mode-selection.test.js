@@ -135,6 +135,20 @@ describe('mode card startup across overlapping requests', () => {
         return theme;
     }
 
+    it('prepares the shared context before the first world can queue GPU work', async () => {
+        const theme = skippedIntro();
+        app.webglRenderer = { prepareForThemes: vi.fn() };
+        await app.loadInitialTheme();
+        expect(app.webglRenderer.prepareForThemes).toHaveBeenCalledBefore(theme.switchTheme);
+    });
+
+    it('prepares the shared context before starting the background scene on quick entry', () => {
+        app.webglRenderer = { prepareForThemes: vi.fn() };
+        app.startBackgroundScene = vi.fn();
+        SerenityBlocks.prototype.startPostMenuRenderer.call(app);
+        expect(app.webglRenderer.prepareForThemes).toHaveBeenCalledBefore(app.startBackgroundScene);
+    });
+
     it.each([
         ['online-multiplayer', false], ['single', true],
     ])('waits for playback at both %s entry gates with the intended fade policy', async (id, waitForFade) => {
@@ -342,6 +356,8 @@ describe('mode card startup across overlapping requests', () => {
         const first = select('single');
         await waiting.promise;
         await manager.activateMode('infinity');
+        expect(release).toHaveBeenCalledOnce();
+        expect(app.themeManager.waitForThemeReady.mock.calls[0][1].aborted).toBe(true);
         overlay.showCinematicLoadingOverlay('OTHER');
         ready.settle();
         await first;
@@ -357,5 +373,114 @@ describe('mode card startup across overlapping requests', () => {
         expect(app.modalManager.show).toHaveBeenCalledExactlyOnceWith('start');
         expect(document.getElementById('cinematic-loading-overlay')).toBeNull();
         expect(release).toHaveBeenCalledOnce();
+    });
+});
+
+describe('application menu and input ownership', () => {
+    it('releases replay, menu and controller listeners and dispatches each button once', async () => {
+        const { EVENTS, eventBus } = await import('../../src/events/event-bus.js');
+        const { ModalManager } = await import('../../src/ui/modals.js');
+        const oldWindow = window;
+        vi.stubGlobal('window', new EventTarget());
+        const nodes = {
+            'next-track-btn': new EventTarget(),
+            'random-theme-btn': new EventTarget(),
+            'open-replays-btn': new EventTarget(),
+        };
+        vi.spyOn(document, 'getElementById').mockImplementation((id) => nodes[id] ?? null);
+        vi.spyOn(await import('../../src/ui/settings.js'), 'initializeSettingsUI').mockImplementation(() => {});
+        vi.spyOn(await import('../../src/ui/controls.js'), 'setupKeyboardControls').mockImplementation(() => {});
+        const app = {
+            cleanupHandlers: [],
+            gamepadController: { setGameActions: vi.fn() },
+            settingsManager: { get: () => ({}) },
+            modalManager: Object.assign(Object.create(ModalManager.prototype), {
+                modals: {}, menuCoverage: { destroy: vi.fn() },
+            }),
+            soundManager: { nextTrack: vi.fn() },
+            switchToRandomTheme: vi.fn(),
+            updateGamepadStatusDisplay: vi.fn(),
+            _returnToMainMenu: vi.fn(),
+            _playDemoData: vi.fn().mockResolvedValue(),
+        };
+        try {
+            SerenityBlocks.prototype.setupUI.call(app);
+            SerenityBlocks.prototype.exposeGlobalControls.call(app);
+            const show = vi.spyOn(app.demoBrowser, 'show').mockImplementation(() => {});
+            const useMenu = () => {
+                Object.values(nodes).forEach((node) => node.dispatchEvent(new Event('click')));
+                eventBus.emit(EVENTS.EXIT_TO_MAIN_MENU);
+                eventBus.emit(EVENTS.OPEN_DEMO_BROWSER);
+                eventBus.emit(EVENTS.PLAY_DEMO, { demo: { id: 8 } });
+                window.dispatchEvent(new Event('gamepadStatusChanged'));
+            };
+            useMenu();
+            app.cleanupHandlers.splice(0).forEach((release) => release());
+            app.modalManager.destroy();
+            useMenu();
+            expect(show).toHaveBeenCalledTimes(2);
+            expect(app._playDemoData).toHaveBeenCalledOnce();
+            expect(app._returnToMainMenu).toHaveBeenCalledOnce();
+            expect(app.updateGamepadStatusDisplay).toHaveBeenCalledTimes(2); // initial and one reconnect
+            expect(app.soundManager.nextTrack).toHaveBeenCalledOnce();
+            expect(app.switchToRandomTheme).toHaveBeenCalledOnce();
+        } finally {
+            vi.restoreAllMocks();
+            vi.stubGlobal('window', oldWindow);
+        }
+    });
+});
+
+describe('desktop diagnostics ownership', () => {
+    it.each(['newer observation', 'shutdown'])('ignores late bootstrap results after %s', async (reason) => {
+        const { performanceMonitor } = await import('../../src/utils/performance-monitor.js');
+        const record = vi.spyOn(performanceMonitor, 'setDesktopGpuDiagnostics').mockImplementation(() => {});
+        const health = deferred();
+        const info = deferred();
+        const bridge = {
+            getGPUHealth: () => health.promise,
+            getGPUDiagnostics: () => info.promise,
+            onRuntimeEvent: vi.fn(() => vi.fn()),
+        };
+        const oldWindow = window;
+        vi.stubGlobal('window', { electronAPI: bridge });
+        document.body.dataset = {};
+        const app = {
+            cleanupHandlers: [],
+            resolveDesktopPerformancePolicy: vi.fn(() => ({})),
+            applyDesktopPerformancePolicy: vi.fn().mockResolvedValue(),
+        };
+        try {
+            SerenityBlocks.prototype.setupObservabilityHooks.call(app);
+            const [receive] = bridge.onRuntimeEvent.mock.calls[0];
+            const shutdown = () => {
+                app.isCleaningUp = true;
+                app.cleanupHandlers.splice(0).forEach((fn) => fn());
+            };
+            if (reason === 'newer observation') {
+                receive({ type: 'gpu-health-updated', gpuHealth: { status: 'healthy' } });
+                receive({ type: 'gpu-info-updated', diagnostics: { adapter: 'current' } });
+            } else {
+                shutdown();
+            }
+            health.settle({ status: 'unsafe' });
+            info.settle({ adapter: 'old' });
+            await Promise.all([health.promise, info.promise]);
+            expect(record).not.toHaveBeenCalledWith({ adapter: 'old' });
+            if (reason === 'newer observation') {
+                expect(record).toHaveBeenCalledExactlyOnceWith({ adapter: 'current' });
+                expect(window.desktopRuntimeConfig.gpuHealth.status).toBe('healthy');
+                const replacement = {};
+                window.runtimeValidation = replacement;
+                shutdown();
+                expect(window.runtimeValidation).toBe(replacement);
+            } else {
+                expect(window.desktopRuntimeConfig).toBeUndefined();
+                expect(window.runtimeValidation).toBeUndefined();
+            }
+        } finally {
+            vi.restoreAllMocks();
+            vi.stubGlobal('window', oldWindow);
+        }
     });
 });

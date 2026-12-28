@@ -8,7 +8,7 @@ import { LocalVersusCameras } from '../../ui/infinity/local-versus-cameras.js';
 import { GAME_MODES, BLOCK_SIZE } from '../constants.js';
 import { spawnPiece, fillBag } from '../game.js';
 import { createLocalBotActions } from './local-bot-actions.js';
-import { createEmptyMatchMetrics, accumulateMatchMetrics } from '../match-metrics.js';
+import { createEmptyMatchMetrics, accumulateMatchMetrics, addRoundCounts } from '../match-metrics.js';
 import { isBotSlot, LocalBotManager, localBotRoundSeed } from '../ai/local-bot-manager.js';
 
 import { expandGridIfNeeded } from '../infinity-grid.js';
@@ -52,6 +52,14 @@ export { BOT_RESPAWN_MS, RESPAWN_KEY_HOLD_MS } from './local-ffa-respawn.js';
 /** The match won, on the boards, before the results. */
 const VICTORY_BEAT_MS = 2400;
 
+function showRotation(juice, direction) {
+    let turns = 1;
+    if (direction === 'left') turns = -1;
+    else if (direction === 'flip') turns = 2;
+    juice.tilt(turns * 1.5);
+    juice.nudge(0, -0.5);
+}
+
 /**
  * LocalMultiplayerMode - Local 2-4 player competitive mode
  *
@@ -83,6 +91,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.p2BoardScene = null;
         this.phaserGames = [];
         this._boardCreationGeneration = 0;
+        this._boardResizeFrame = null;
 
         // Canvas references for next pieces
         this.p1NextCanvases = [];
@@ -724,39 +733,19 @@ export class LocalMultiplayerMode extends BaseGameMode {
      * Handle window resize
      */
     onResize() {
-        // Recalculate block size based on new window dimensions
-        const newBlockSize = this._calculateDynamicBlockSize();
+        this.currentBlockSize = this._calculateDynamicBlockSize();
+        this._updateBoardCSSVariables(this.currentBlockSize);
 
-        // Always update to ensure smooth resizing
-        // if (this.currentBlockSize === newBlockSize) {
-        //     return;
-        // }
-
-        console.log(`[LocalMultiplayer] onResize called. Current: ${this.currentBlockSize}, New: ${newBlockSize}`);
-        this.currentBlockSize = newBlockSize;
-
-        // Update CSS variables for UI - this controls the visual size of the container
-        this._updateBoardCSSVariables(newBlockSize);
-
-        // Force a DOM reflow so the browser recalculates element sizes
-        // before Phaser checks the parent container dimensions
-        const gameArea = document.querySelector('.multiplayer-game-area');
-        if (gameArea) {
-            // Reading offsetHeight forces a synchronous reflow
-            void gameArea.offsetHeight;
-        }
-
-        // Phaser Scale.FIT will automatically handle the canvas scaling because the parent container size changed
-        // Use requestAnimationFrame to ensure the DOM has fully updated before refreshing Phaser
-        if (this.phaserGames && this.phaserGames.length > 0) {
-            requestAnimationFrame(() => {
-                this.phaserGames.forEach((game) => {
-                    if (game && game.scale) {
-                        game.scale.refresh();
-                    }
-                });
-            });
-        }
+        // A resize burst only needs one Phaser measurement of the latest layout.
+        // Leave layout to the browser until Scale.FIT reads the parent dimensions.
+        const games = this.phaserGames;
+        if (!games?.length || this._boardResizeFrame != null) return;
+        const generation = this._boardCreationGeneration;
+        this._boardResizeFrame = requestAnimationFrame(() => {
+            if (generation !== this._boardCreationGeneration) return;
+            this._boardResizeFrame = null;
+            games.forEach((game) => game?.scale?.refresh());
+        });
     }
 
     /**
@@ -938,7 +927,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.boardScenes.forEach((scene, index) => {
             // Use array-based access for new MultiPlayerState
             const playerState = this.multiplayerState.players[index];
-            const playerNum = index + 1;
 
             if (!playerState) {
                 console.warn(`[LocalMultiplayer] No player state for index ${index}`);
@@ -1235,6 +1223,10 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     _destroySeparatePhaserGames() {
+        if (this._boardResizeFrame != null) {
+            cancelAnimationFrame(this._boardResizeFrame);
+            this._boardResizeFrame = null;
+        }
         destroyLocalMultiplayerBoards(this);
     }
 
@@ -1279,9 +1271,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         if (action === 'move') {
             juice.nudge(value * 0.5, 0);
         } else if (action === 'rotate') {
-            const degrees = value === 'left' ? -1 : (value === 'flip' ? 2 : 1);
-            juice.tilt(degrees * 1.5);
-            juice.nudge(0, -0.5);
+            showRotation(juice, value);
         } else if (action === 'hardDrop') {
             juice.dip(4);
             juice.bounce();
@@ -1313,11 +1303,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             if (this.multiplayerState?.players?.[playerNum - 1]?.hitStopRemaining > 0) return false;
             const result = origRotate ? origRotate(dir) : false;
             const juice = this[`boardJuiceP${playerNum}`];
-            if (juice) {
-                const degrees = (dir === 'left' ? -1 : (dir === 'flip' ? 2 : 1));
-                juice.tilt(degrees * 1.5);
-                juice.nudge(0, -0.5);
-            }
+            if (juice) showRotation(juice, dir);
             return result;
         };
 
@@ -1891,14 +1877,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
             this.matchStats[matchKey].deaths = (this.matchStats[matchKey].deaths || 0) + (this.multiplayerState.deaths[i] || 0);
             this.matchStats[matchKey].duration = (this.matchStats[matchKey].duration || 0) + retiredRound.clock.roundMs;
 
-            // Aggregate pieces
-            for (const key in playerState.pieceCounts) {
-                this.matchStats[matchKey].pieceCounts[key] = (this.matchStats[matchKey].pieceCounts[key] || 0) + (playerState.pieceCounts[key] || 0);
-            }
-            // Aggregate clears
-            for (const key in playerState.lineClearCounts) {
-                this.matchStats[matchKey].lineClearCounts[key] = (this.matchStats[matchKey].lineClearCounts[key] || 0) + (playerState.lineClearCounts[key] || 0);
-            }
+            addRoundCounts(this.matchStats[matchKey].pieceCounts, playerState.pieceCounts);
+            addRoundCounts(this.matchStats[matchKey].lineClearCounts, playerState.lineClearCounts);
 
             // Aggregate combat/advanced metrics across rounds (reset per round in MultiPlayerState)
             if (!this.matchStats[matchKey].metrics) {
@@ -2018,13 +1998,8 @@ export class LocalMultiplayerMode extends BaseGameMode {
             const finalDeaths = (stats.deaths || 0) + (this.multiplayerState.deaths[i] || 0);
             const frags = (stats.frags || 0) + (this.multiplayerState.frags[i] || 0);
 
-            // Aggregate pieces
-            const pieces = { ...stats.pieceCounts };
-            if (current.pieceCounts) {
-                for (const k in current.pieceCounts) {
-                    pieces[k] = (pieces[k] || 0) + (current.pieceCounts[k] || 0);
-                }
-            }
+            const pieces = addRoundCounts({ ...stats.pieceCounts }, current.pieceCounts);
+            const clears = addRoundCounts({ ...stats.lineClearCounts }, current.lineClearCounts);
 
             // Calculate BPM/PPM
             const totalDuration = (stats.duration || 0) + currentDuration;
@@ -2033,14 +2008,6 @@ export class LocalMultiplayerMode extends BaseGameMode {
 
             const bpm = Math.round(totalPieces / minutes);
             const ppm = Math.round(finalScore / minutes);
-
-            // Aggregate clears
-            const clears = { ...stats.lineClearCounts };
-            if (current.lineClearCounts) {
-                for (const k in current.lineClearCounts) {
-                    clears[k] = (clears[k] || 0) + (current.lineClearCounts[k] || 0);
-                }
-            }
 
             // Combat/advanced metrics: previous rounds (matchStats) + current round (live)
             const metrics = this._accumulateMatchMetrics(this._emptyMatchMetrics(), stats.metrics || {});

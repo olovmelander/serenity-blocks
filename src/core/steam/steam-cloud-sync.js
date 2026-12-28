@@ -28,6 +28,7 @@ const CLOUD_FILES = {
     STATS: 'stats.json',
     STILLFALL: 'stillfall.json',
 };
+const CLOUD_DOCUMENTS = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
 
 const LEGACY_BINDINGS_RECEIPT = `${STEAM_STORAGE_KEYS.CLOUD_PENDING}.bindingsAck`;
 const ODYSSEY_STORAGE_KEY = 'serenityBlocks_odysseyProgress';
@@ -199,7 +200,11 @@ export class SteamCloudSyncManager {
         this._loadPending();
         if (steamService.records) {
             steamService.records.manager = this.highScoreManager;
-            steamService.records.onBaseline = () => this.queueUpload(CLOUD_FILES.STATS, { flush: true });
+            this.onBaseline = () => {
+                if (this.disposed || steamService.records?.onBaseline !== this.onBaseline) return;
+                this.queueUpload(CLOUD_FILES.STATS, { flush: true });
+            };
+            steamService.records.onBaseline = this.onBaseline;
         }
     }
 
@@ -274,6 +279,10 @@ export class SteamCloudSyncManager {
     dispose() {
         this.quiesceBackgroundSync();
         this.disposed = true;
+        if (this.onBaseline && steamService.records?.onBaseline === this.onBaseline) {
+            steamService.records.onBaseline = null;
+            steamService.records.manager = null;
+        }
         releaseSubscriptions(this.localSubscriptions);
     }
 
@@ -505,7 +514,9 @@ export class SteamCloudSyncManager {
 
             if (this._usesGenerations()) {
                 this.recoveryReadDone = false;
-                this.recovered = await this.generations.restore();
+                const recovered = await this.generations.restore();
+                if (this.backgroundSyncStopped) return;
+                this.recovered = recovered;
                 if (!this.recovered) {
                     this.cloudIssue = 'Cloud recovery needs an intact copy or a newer game.';
                     return;
@@ -519,6 +530,7 @@ export class SteamCloudSyncManager {
             let cloudManifest = null;
             this.rebuiltManifestSource = undefined;
             const remoteNames = (manifestResponse.data == null && this._usesGenerations()) ? (await steamService.cloudList()).map((f) => f.name) : [];
+            if (this.backgroundSyncStopped) return;
             if (manifestResponse.data != null || remoteNames.some((name) => Object.values(CLOUD_FILES).includes(name))) {
                 try { cloudManifest = this._validated(CLOUD_FILES.MANIFEST, manifestResponse.data); } catch {
                     // Even a damaged legacy index can have healthy payloads. Read them individually
@@ -527,21 +539,22 @@ export class SteamCloudSyncManager {
                     if (!this._usesGenerations() || original?.schemaVersion > 1 || original?.version > 1) return;
                     this.rebuiltManifestSource = manifestResponse.data;
                     cloudManifest = { files: {} };
-                    /* eslint-disable no-await-in-loop -- Inspect and hash one save at a time; abort on the first unrecoverable file. */
-                    for (const name of Object.values(CLOUD_FILES).filter((n) => n !== CLOUD_FILES.MANIFEST)) {
+                    const rebuilt = await this._visitCloudFiles(async (name) => {
                         const raw = await steamService.cloudRead(name);
-                        if (!raw?.supported || raw.success === false) return;
-                        if (raw.data != null) {
-                            const parsed = safeParse(raw.data);
-                            if (!parsed) {
-                                this._quarantine(name, raw.data);
-                                if (this.generations.restoredFiles.has(name)) continue;
-                                return;
-                            }
-                            cloudManifest.files[name] = { hash: await this._computeHash(raw.data), updatedAt: parsed.updatedAt || 0 };
+                        if (this.backgroundSyncStopped || !raw?.supported || raw.success === false) return false;
+                        if (raw.data == null) return true;
+                        const parsed = safeParse(raw.data);
+                        if (!parsed) {
+                            this._quarantine(name, raw.data);
+                            return this.generations.restoredFiles.has(name);
                         }
-                    }
-                    /* eslint-enable no-await-in-loop */
+                        cloudManifest.files[name] = {
+                            hash: await this._computeHash(raw.data),
+                            updatedAt: parsed.updatedAt || 0,
+                        };
+                        return true;
+                    });
+                    if (!rebuilt || this.backgroundSyncStopped) return;
                 }
             }
             this.recoveryReadDone = true;
@@ -550,7 +563,7 @@ export class SteamCloudSyncManager {
                 // No other device has written anything this device could overwrite.
                 this.cloudManifestSeen = { files: {} };
                 await this._pushAllLocal();
-                if (this.recovered) this._recordsReady();
+                if (!this.backgroundSyncStopped && this.recovered) this._recordsReady();
                 return;
             }
             this.cloudManifestSeen = cloudManifest;
@@ -558,16 +571,13 @@ export class SteamCloudSyncManager {
             await this._bootstrapLocalManifest();
             if (this.backgroundSyncStopped) return;
 
-            const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
-            for (const fileName of files) {
-                // A previous file may have flushed and acknowledged several pending documents.
-                await this._syncFile(fileName, this.cloudManifestSeen);
-                if (this.backgroundSyncStopped) return;
-            }
+            await this._visitCloudFiles((name) => this._syncFile(name, this.cloudManifestSeen));
+            if (this.backgroundSyncStopped) return;
 
             await this._uploadManifest();
-            if (this.recovered) this._recordsReady();
+            if (!this.backgroundSyncStopped && this.recovered) this._recordsReady();
         } catch (error) {
+            if (this.backgroundSyncStopped) return;
             this.cloudIssue = `Cloud recovery pending: ${error.message}`;
             console.warn('[SteamCloud] Recovery pending:', error.message);
         } finally {
@@ -680,7 +690,7 @@ export class SteamCloudSyncManager {
             return;
         }
 
-        await this._mergeConflict(fileName, cloudEntry);
+        await this._mergeConflict(fileName);
     }
 
     /**
@@ -926,7 +936,7 @@ export class SteamCloudSyncManager {
     }
 
     _recordsReady() {
-        if (!steamService.records) return;
+        if (this.disposed || !steamService.records || steamService.records.onBaseline !== this.onBaseline) return;
         steamService.records.cloudOwner = steamService.records.owner;
         steamService.records.flush();
     }
@@ -1034,9 +1044,9 @@ export class SteamCloudSyncManager {
     }
 
     _captureLocalReadState(fileName) {
-        const keys = fileName === CLOUD_FILES.SETTINGS ? CLOUD_SETTINGS_KEYS : (
-            fileName === CLOUD_FILES.KEYBINDS ? CLOUD_KEYBIND_KEYS : null
-        );
+        let keys = null;
+        if (fileName === CLOUD_FILES.SETTINGS) keys = CLOUD_SETTINGS_KEYS;
+        if (fileName === CLOUD_FILES.KEYBINDS) keys = CLOUD_KEYBIND_KEYS;
         return {
             entry: this.manifest.files?.[fileName],
             keys,
@@ -1099,7 +1109,7 @@ export class SteamCloudSyncManager {
         this._updateManifestEntry(fileName, { hash, updatedAt, json: response.data });
     }
 
-    async _mergeConflict(fileName, cloudEntry) {
+    async _mergeConflict(fileName) {
         if (this.backgroundSyncStopped) return;
         const localSnapshot = this._captureLocalReadState(fileName);
         const response = await steamService.cloudRead(fileName);
@@ -1436,7 +1446,9 @@ export class SteamCloudSyncManager {
 
         merged.completedLevels = this._mergeOdysseyCompletions(localData.completedLevels, cloudData.completedLevels);
         merged.retiredCompletions = this._mergeOdysseyCompletions(
-            localData.retiredCompletions, cloudData.retiredCompletions, { retired: true },
+            localData.retiredCompletions,
+            cloudData.retiredCompletions,
+            { retired: true },
         );
         merged.currentChapter = Math.max(localData.currentChapter || 1, cloudData.currentChapter || 1);
         merged.currentLevel = Math.max(localData.currentLevel || 1, cloudData.currentLevel || 1);
@@ -1905,14 +1917,21 @@ export class SteamCloudSyncManager {
         }
     }
 
+    // Each file can acknowledge other pending documents. Visit them in order,
+    // stopping on disposal or when recovery explicitly rejects a document.
+    async _visitCloudFiles(visit, index = 0) {
+        if (this.backgroundSyncStopped) return false;
+        if (index === CLOUD_DOCUMENTS.length) return true;
+        if (await visit(CLOUD_DOCUMENTS[index]) === false) return false;
+        return this._visitCloudFiles(visit, index + 1);
+    }
+
     async _pushAllLocal() {
-        const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
-        for (const file of files) {
-            if (this.backgroundSyncStopped) return;
+        await this._visitCloudFiles(async (file) => {
             await (WHOLE_DOCUMENTS.has(file)
                 ? this._adoptCloudUnderLocalEdits(file, null)
                 : this.queueUpload(file, { flush: true }));
-        }
+        });
     }
 
     async _bootstrapLocalManifest() {
@@ -1920,13 +1939,10 @@ export class SteamCloudSyncManager {
             return;
         }
 
-        const files = Object.values(CLOUD_FILES).filter((file) => file !== CLOUD_FILES.MANIFEST);
-        for (const file of files) {
+        await this._visitCloudFiles(async (file) => {
             const payload = await this._buildLocalPayload(file, { includeUpdatedAt: false });
-            if (this.backgroundSyncStopped) return;
-            if (!payload) continue;
-            this._updateManifestEntry(file, payload);
-        }
+            if (!this.backgroundSyncStopped && payload) this._updateManifestEntry(file, payload);
+        });
     }
 
     _deriveUpdatedAt(fileName, payload) {

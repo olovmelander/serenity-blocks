@@ -1045,6 +1045,26 @@ describe('OdysseyMode level entry bootstrap', () => {
         await launching;
     });
 
+    it('cancels the board boot before awaiting preparation on a return to the map', async () => {
+        const { mode, driver, finished, level } = createGuardedLaunchMode();
+        const board = deferredEntryGate();
+        mode.prepareLevelStart.mockImplementation(({ signal } = {}) => {
+            signal?.addEventListener('abort', () => board.resolve(false), { once: true });
+            return board.promise;
+        });
+        const launching = mode.launchOdysseyLevel(level.id, { source: 'journey-flow', beginPreparedRun: vi.fn() });
+        const preparing = driver.callbacks.onBlackoutReached();
+        await settleEntryTasks();
+        expect(mode.prepareLevelStart).toHaveBeenCalledOnce();
+        const aborting = driver.callbacks.onAbort({ reason: 'map-requested' });
+        await settleEntryTasks();
+        expect(mode._cleanupPreparedLevelStart).toHaveBeenCalledOnce();
+        await expect(preparing).resolves.toBe(false);
+        await aborting;
+        finished.resolve({ success: false });
+        await launching;
+    });
+
     it('does not restore the map over pending theme work when journey preparation aborts', async () => {
         const { mode, driver, finished, level } = createGuardedLaunchMode();
         mode._journeyFlowOperation = {};

@@ -184,8 +184,7 @@ export class OpponentWatchManager {
         })();
 
         // Issue 3: opponent mini-boards must use the ACTIVE THEME's tetromino palette, the same
-        // as every board on screen. The per-board TetrominoStyleManager already re-reads the
-        // theme on THEME_CHANGED, but our PERSISTENT _colorCache memoizes pieceType→color and was
+        // as every board on screen. Our PERSISTENT _colorCache memoizes pieceType→color and was
         // never invalidated — it shadowed the refresh, so opponent pieces stayed on the previous
         // theme's colors. Clear the color cache (and the render-dirty signatures, so the repaint
         // isn't suppressed) on theme/settings changes so all boards stay in lockstep.
@@ -798,8 +797,10 @@ export class OpponentWatchManager {
             }, 100);
             return null;
         }
-        this.styleManager = new TetrominoStyleManager(themeManager, settingsManager);
-        this.styleManager.init();
+        // _onThemeOrSettingChange owns the refresh along with invalidating the board caches.
+        const manager = new TetrominoStyleManager(themeManager, settingsManager);
+        manager.refresh();
+        this.styleManager = manager;
         // The cache may hold fallback COLORS[] entries computed before the style manager existed
         // (first paints before themeManager/settingsManager were ready). Drop them so the very
         // first themed paint isn't shadowed by a stale fallback.
@@ -1012,41 +1013,64 @@ export class OpponentWatchManager {
     _animate() {
         const refreshPreviews = this._refreshPreviews;
         this._refreshPreviews = false;
-        this.watchedPlayers.forEach((playerId) => {
+        let failures;
+        for (const playerId of this.watchedPlayers) {
             const player = this._getPlayerById(playerId);
             const board = this.playerBoards.get(playerId);
-            if (!player || !board) return;
-            const retry = board.contextRetryAt != null
-                && (refreshPreviews || performance.now() >= board.contextRetryAt);
-            if (retry) this._retryBoardContexts(board);
-            // A theme switch or resize can happen with no new snapshot.
-            if (board.pendingPreview || refreshPreviews || retry) {
-                this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
-                board.pendingPreview = null;
+            if (!player || !board) continue;
+            try {
+                this._paintWatchedPlayer(playerId, player, board, refreshPreviews);
+            } catch (error) {
+                // A failed draw can leave a cleared canvas or a partial layer.
+                // Even a return to the last good sample must repaint it.
+                this._renderSigs.delete(playerId);
+                this._lastNextPieces.delete(playerId);
+                board.layer = null;
+                board.pendingPreview ??= player.nextPieces;
+                (failures ??= []).push(error);
             }
-            if (!player.grid || board.ctx === null) return;
-
-            // Compare the same interpolated sample we present, even when several
-            // updates arrived between paints or the host kept the grid reference.
-            const hash = this._computeBoardHash(player.grid, board, player.blind);
-            this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
-            let sig;
-            if (this._opponentDirtyCheck) {
-                // Repaint only when the board/piece/hidden cells actually changed; everything
-                // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
-                // overlay canvas is unaffected.
-                sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
-                if (this._renderSigs.get(playerId) === sig) return;
-            }
-
-            this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
-            if (sig) this._renderSigs.set(playerId, sig);
-        });
-
-        // Spectator main board: render the selected player full-size each frame.
-        if (this.spotlightCtx) {
-            this._renderSpotlight();
         }
+
+        if (this.spotlightCtx) {
+            try {
+                this._renderSpotlight();
+            } catch (error) {
+                this._spotlightSig = null;
+                this._spotlightScan = null;
+                (failures ??= []).push(error);
+            }
+        }
+        // Surface every error after giving the other boards their frame.
+        if (failures?.length === 1) throw failures[0];
+        if (failures) throw new AggregateError(failures, 'Opponent paint failed');
+    }
+
+    _paintWatchedPlayer(playerId, player, board, refreshPreviews) {
+        const retry = board.contextRetryAt != null
+            && (refreshPreviews || performance.now() >= board.contextRetryAt);
+        if (retry) this._retryBoardContexts(board);
+        // A theme switch or resize can happen with no new snapshot.
+        if (board.pendingPreview || refreshPreviews || retry) {
+            this._updateNextQueue(playerId, board, board.pendingPreview ?? player.nextPieces);
+            board.pendingPreview = null;
+        }
+        if (!player.grid || board.ctx === null) return;
+
+        // Compare the same interpolated sample we present, even when several
+        // updates arrived between paints or the host kept the grid reference.
+        const hash = this._computeBoardHash(player.grid, board, player.blind);
+        this._maybeTriggerSettledBoardPulse(playerId, board, player, hash);
+        let sig;
+        if (this._opponentDirtyCheck) {
+            // Repaint only when the board/piece/hidden cells actually changed; everything
+            // is event-driven (≈30Hz snapshots), not per-frame. The separate clear-FLASH
+            // overlay canvas is unaffected.
+            sig = `${hash}|${this._computePieceHash(player.currentPiece)}|${board.hiddenSig}`;
+            if (this._renderSigs.get(playerId) === sig) return;
+        }
+
+        this._renderMiniBoard(board.ctx, player.grid, player.currentPiece, player.blind, board);
+        if (sig) this._renderSigs.set(playerId, sig);
     }
 
     toggleAutoWatch() {
@@ -2304,63 +2328,60 @@ export class OpponentWatchManager {
         const cols = grid[0] ? grid[0].length : 0;
         if (cols === 0) return;
 
-        // Create a visited matrix
-        const visited = Array.from({ length: rows }, () => new Array(cols).fill(false));
+        // A cell enters the queue once. Reuse its flat index for the final
+        // shape, without allocating coordinates or neighbors for every block.
+        const cells = rows * cols;
+        if (!this._componentQueue || this._componentQueue.length < cells) {
+            this._componentQueue = new Uint32Array(cells);
+            this._componentVisited = new Uint8Array(cells);
+        }
+        const visited = this._componentVisited;
+        const queue = this._componentQueue;
+        visited.fill(0, 0, cells);
+        let count;
+        let cellId;
+        const visit = (x, y) => {
+            const index = y * cols + x;
+            if (visited[index]) return;
+            const neighbor = grid[y]?.[x];
+            if (!neighbor || this._getCellId(neighbor, x, y) !== cellId) return;
+            visited[index] = 1;
+            queue[count++] = index;
+        };
 
         for (let row = 4; row < rows; row++) {
             const gridRow = grid[row];
             if (!gridRow) continue;
 
             for (let col = 0; col < cols; col++) {
-                if (visited[row][col]) continue;
-
+                const index = row * cols + col;
                 const cell = gridRow[col];
-                if (!cell || cell === 0) {
-                    visited[row][col] = true;
-                    continue;
-                }
+                if (!cell || visited[index]) continue;
 
-                // Found an unvisited filled cell. Find its contiguous component.
-                const cellId = this._getCellId(cell, col, row);
+                cellId = this._getCellId(cell, col, row);
                 const cellColor = this._getCellColor(cell, colorCache);
                 const cellType = typeof cell === 'object' ? (cell.type || cell.shapeKey || cell.color) : cell;
-
-                const blocks = [];
-                const queue = [{ x: col, y: row }];
-                visited[row][col] = true;
+                visited[index] = 1;
+                queue[0] = index;
+                count = 1;
 
                 let minX = col;
                 let maxX = col;
                 let minY = row;
                 let maxY = row;
 
-                let head = 0;
-                while (head < queue.length) {
-                    const curr = queue[head++];
-                    blocks.push(curr);
+                for (let head = 0; head < count; head++) {
+                    const x = queue[head] % cols;
+                    const y = Math.floor(queue[head] / cols);
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
 
-                    if (curr.x < minX) minX = curr.x;
-                    if (curr.x > maxX) maxX = curr.x;
-                    if (curr.y < minY) minY = curr.y;
-                    if (curr.y > maxY) maxY = curr.y;
-
-                    // Check neighbors (only within bounds and visible area Y >= 4)
-                    const neighbors = [
-                        { x: curr.x + 1, y: curr.y },
-                        { x: curr.x - 1, y: curr.y },
-                        { x: curr.x, y: curr.y + 1 },
-                        { x: curr.x, y: curr.y - 1 },
-                    ];
-
-                    for (const { x: nx, y: ny } of neighbors) {
-                        if (ny >= 4 && ny < rows && nx >= 0 && nx < cols && !visited[ny][nx]) {
-                            const nCell = grid[ny][nx];
-                            if (nCell && nCell !== 0 && this._getCellId(nCell, nx, ny) === cellId) {
-                                visited[ny][nx] = true;
-                                queue.push({ x: nx, y: ny });
-                            }
-                        }
-                    }
+                    if (x + 1 < cols) visit(x + 1, y);
+                    if (x > 0) visit(x - 1, y);
+                    if (y + 1 < rows) visit(x, y + 1);
+                    if (y > 4) visit(x, y - 1);
                 }
 
                 // Build local shape matrix for drawPieceSolid
@@ -2368,9 +2389,10 @@ export class OpponentWatchManager {
                 const shapeHeight = maxY - minY + 1;
                 const pieceShape = Array.from({ length: shapeHeight }, () => new Array(shapeWidth).fill(0));
 
-                for (let i = 0; i < blocks.length; i++) {
-                    const b = blocks[i];
-                    pieceShape[b.y - minY][b.x - minX] = 1;
+                for (let i = 0; i < count; i++) {
+                    const x = queue[i] % cols;
+                    const y = Math.floor(queue[i] / cols);
+                    pieceShape[y - minY][x - minX] = 1;
                 }
 
                 // Get themed style config

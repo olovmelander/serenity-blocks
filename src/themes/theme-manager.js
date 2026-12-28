@@ -2955,7 +2955,8 @@ export class ThemeManager {
         }
     }
 
-    async waitForThemeReady(timeoutMs = 3000) {
+    async waitForThemeReady(timeoutMs = 3000, signal = null) {
+        if (signal?.aborted) return false;
         if (this.activeTheme?.isActive) {
             return true;
         }
@@ -2965,19 +2966,28 @@ export class ThemeManager {
             // stop presenting frames. The original budget covers both.
             let timer;
             let frame = null;
-            const unsubscribe = eventBus.once(EVENTS.THEME_CHANGED, () => {
+            let unsubscribe;
+            const stop = () => {
+                clearTimeout(timer);
+                unsubscribe();
+                if (frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+                signal?.removeEventListener('abort', stop);
+                resolve(false);
+            };
+            unsubscribe = eventBus.once(EVENTS.THEME_CHANGED, () => {
+                if (signal?.aborted) return;
                 const ready = () => {
                     clearTimeout(timer);
+                    signal?.removeEventListener('abort', stop);
                     resolve(true);
                 };
                 if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(ready);
                 else ready();
             });
+            signal?.addEventListener('abort', stop, { once: true });
             timer = setTimeout(() => {
-                unsubscribe();
-                if (frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
                 console.warn('[ThemeManager] Theme readiness timed out after', timeoutMs, 'ms');
-                resolve(false);
+                stop();
             }, timeoutMs);
         });
     }
