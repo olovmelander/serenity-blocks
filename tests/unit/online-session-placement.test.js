@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
@@ -244,7 +245,7 @@ it('recovers in the gap between a remote lock and another player starting a clea
     expect(host.getLocalPlayer().gameState.lines).toBe(2);
 });
 
-it('releases an eight-player recovery within one round trip after freezing input', async () => {
+it.each(['legacy', 'gzip'])('releases an eight-player recovery within one round trip (%s)', async (format) => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'] });
     const { host, peers } = session;
     const [peer] = peers;
@@ -259,6 +260,15 @@ it('releases an eight-player recovery within one round trip after freezing input
     ), Promise.resolve());
     expect(peer.getLocalPlayer().gameState.piecesPlaced).toBe(21);
     const trace = vi.spyOn(host, '_recordNetEvent');
+    const sent = vi.spyOn(host.network, 'sendP2PMessage');
+    if (format === 'legacy') {
+        // A pre-compression peer sends both copies of READY without the offer.
+        const receive = host.network.handleMockP2PMessage.bind(host.network);
+        vi.spyOn(host.network, 'handleMockP2PMessage').mockImplementation((packet) => {
+            if (packet.msgType === MessageTypes.GAME_STATE_RESYNC_READY) delete packet.payload.resyncGzip;
+            return receive(packet);
+        });
+    }
     for (const game of [host, peer]) {
         game.network.setNetworkImpairment({ enabled: true, minDelayMs: 256, maxDelayMs: 256 });
     }
@@ -267,9 +277,19 @@ it('releases an eight-player recovery within one round trip after freezing input
     expect(peer.resyncInputFrozen).toBe(true);
     await advance(512); // READY then all chunks.
     const [, capture] = trace.mock.calls.find(([type]) => type === 'resync_started');
-    expect(capture.bytes).toBeGreaterThan(64 * 1024);
     expect(peer.resyncInputFrozen).toBe(false);
-    expect(capture.chunkCount).toBe(4);
+    if (format === 'legacy') {
+        expect(capture.bytes).toBeGreaterThan(64 * 1024);
+        expect(capture.chunkCount).toBe(4);
+    } else {
+        const frames = sent.mock.calls.filter(([, type]) => type === MessageTypes.GAME_STATE_RESYNC);
+        expect(frames).toHaveLength(1);
+        expect(capture.chunkCount).toBe(1);
+        const bytes = Buffer.from(frames[0][2].data, 'base64');
+        expect(bytes.length).toBe(capture.bytes);
+        expect(bytes.length).toBeLessThanOrEqual(16 * 1024);
+        expect(gunzipSync(bytes).length).toBeGreaterThan(64 * 1024);
+    }
     expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(host.players.get('P1').gameState.boardGrid);
     expect(host.players.get('P1').lastInputSeq).toBe(peer.inputSequence);
     await advance(512);
