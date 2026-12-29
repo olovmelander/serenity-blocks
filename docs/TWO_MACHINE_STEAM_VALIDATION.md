@@ -112,6 +112,32 @@ A copy that misses the lock must leave the new piece untouched. Record any
 empty sample is inconclusive. Repeat with impairment off on both machines to
 separate native Steam delivery from artificial delays.
 
+#### Check a gravity lock on the joining computer
+
+Keep the same impairment. Let a piece rest on the edge of a stack.
+Just before gravity locks it, tap sideways off the edge and hard-drop
+immediately. A late move can leave the host's last piece one column
+over and a row or more higher. Repeat while another board is clearing
+lines and again after a rematch. In the joining client's developer
+console, run this while the match is active.
+
+```js
+window.serenityBlocks.gameModeManager.getCurrentMode().ffaGameState.getNetEventLogSnapshot()
+    .filter(({ phase, type }) => phase === 'playing'
+        && (type.startsWith('late_') || type.startsWith('resync_input_')))
+    .map(({ gen, at, type, data }) => [gen, at, type, data])
+```
+
+For `late_lock_applied`, check that the previous lock matches the host
+and that the next falling piece responds immediately. Confirm one score
+change and no second drop when the delayed input arrives. A late
+garbage repair has a separate `late_garbage_applied` entry. If the
+evidence is incomplete, expect normal recovery. Pair `resync_input_frozen`
+with `resync_input_completed` or `resync_input_barrier_cancelled` by
+`gen` and `data.requestId`. Subtract the two `at` timestamps on that
+computer to estimate the hold in milliseconds. An attempt where the
+move reached the host before lock does not test this correction.
+
 ### F — Spectator + drop-in join during an active cascade
 Third participant (or the rejoining machine) joins as watch-only spectator during a
 cascade storm; then a drop-in join (flag on) also during a cascade.

@@ -79,6 +79,10 @@ it('corrects the last lock from the host without interrupting the next piece or 
     expect(local.boardGrid).toEqual(seat.gameState.boardGrid);
     expect(record.mock.calls.filter(([name]) => name === 'late_lock_applied')).toHaveLength(1);
     expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    const repairs = peer.getNetEventLogSnapshot().filter((e) => e.type === 'late_lock_applied');
+    expect(repairs).toMatchObject([{
+        gen: peer.roundGeneration, phase: 'playing', data: { placement: 2, shift: -1 },
+    }]);
 });
 
 // Hold both transports so the real clocks settle each board independently.

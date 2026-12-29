@@ -106,10 +106,7 @@ import { buildFfaResyncPayload } from './ffa/resync-payload.js';
 import { restoreMatchClock, startMatchClock } from './ffa/match-clock.js';
 import * as resyncSidecar from './ffa/resync-sidecar.js';
 import {
-    countOccupiedFfaCells,
-    ffaCounterDelta,
-    sanitizeFfaNetEventData,
-    stableFfaRuleHash,
+    countOccupiedFfaCells, ffaCounterDelta, isPeerNetEvent, sanitizeFfaNetEventData, stableFfaRuleHash,
 } from './ffa/net-diagnostics.js';
 import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
 import {
@@ -2169,7 +2166,7 @@ export class FFAGameStateP2P {
     }
 
     _recordNetEvent(type, data = {}) {
-        if (!this._netEventLogEnabled || !type || (!this.isHost && type !== 'sim_clock_warp')) return null;
+        if (!this._netEventLogEnabled || !type || (!this.isHost && !isPeerNetEvent(type))) return null;
         if (!Array.isArray(this._netEventLog)) this._netEventLog = [];
         const nextId = (Number(this._netEventLogSeq) || 0) + 1;
         this._netEventLogSeq = nextId;

@@ -156,3 +156,28 @@ node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{ffa-gravity-l
 
 Matched comparison and the eight-seat hour are in progress. No further
 game changes during these paired runs.
+
+## 15:51 CET. P2 diagnose stalls on the joining machine
+
+Verified 702040cb. The 264 games per build finished on gameplay
+04f4e248 and 14c1228c. Switched on the diagnostic fix only after the
+primary comparisons finished. The joining client previously discarded
+local repair, freeze, completion and cancellation entries in its event
+log. Two tests reproduced empty logs. Added a narrow allowlist in the
+existing bounded buffer. No new traffic. Host-only events stay private.
+
+Targeted Vitest passed 307 tests in 18 files, including rematch, host
+migration, resync, garbage, event log and both gravity tests. Ran
+the commands in section E of TWO_MACHINE_STEAM_VALIDATION.md with mock
+sessions. Both boot modes, 16 impairment checks and 26 tests passed.
+Scoped ESLint showed 0 errors and the same 12 line length warnings in
+ffa-p2p-game-state.js before and after. Typecheck, ratchet and
+architecture checks passed.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/online-session-gravity-recovery.test.js tests/unit/ffa-net-event-log.test.js tests/unit/{ffa-gravity-lock,ffa-resync*,ffa-*garbage*,online-session-drop-hint,ffa-peer-board*,*host-migration*,*rematch*}.test.js
+QA_CPU=1 bash "$kit/steam-examples.sh"
+```
+
+Next check four more eight-player links, the hour soak, the mixed-build
+and migration matrices and the full release checks.

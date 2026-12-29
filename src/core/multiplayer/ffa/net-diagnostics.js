@@ -1,5 +1,21 @@
 // @ts-check
 
+// Only local diagnostics belong in the peer log. Match decisions and
+// accepted commands are still recorded exclusively by the authority.
+const peerEvents = new Set([
+    'sim_clock_warp',
+    'late_lock_applied',
+    'late_garbage_applied',
+    'resync_input_frozen',
+    'resync_input_completed',
+    'resync_input_barrier_cancelled',
+]);
+
+/** @param {string} type */
+export function isPeerNetEvent(type) {
+    return peerEvents.has(type);
+}
+
 /**
  * @param {unknown} value
  * @param {number} [depth]
