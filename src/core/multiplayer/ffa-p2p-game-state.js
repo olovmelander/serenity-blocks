@@ -1982,7 +1982,7 @@ export class FFAGameStateP2P {
     }
 
     _processPendingResyncs(trigger) {
-        const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
+        const send = (id, marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier, marker);
         drainFfaPendingResyncs(this, send, trigger);
     }
 
@@ -2697,7 +2697,7 @@ export class FFAGameStateP2P {
 
     queueResync(steamId) {
         if (this.gamePhase === 'finished') return;
-        const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
+        const send = (id, marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier, marker);
         queueFfaResync(this, steamId, send);
     }
 
@@ -2791,8 +2791,8 @@ export class FFAGameStateP2P {
         return drainPendingInboundResyncApply(this._createResyncContext());
     }
 
-    /** @param {ResyncSnapshotState} state */
-    _applyResyncState(state) {
+    /** @param {ResyncSnapshotState} state @param {boolean} [boardOnly] */
+    _applyResyncState(state, boardOnly = false) {
         if (isFfaRoundClosed(this) && !(state.roundGeneration > this.roundGeneration)) {
             this._recordNetEvent?.('resync_apply_rejected', { reason: 'round_finished' });
             return false;
@@ -2810,6 +2810,7 @@ export class FFAGameStateP2P {
             this._recordNetEvent?.('resync_apply_rejected', inputPreflight);
             return false;
         }
+        if (boardOnly) return resyncInputBarrier.applyFfaBoardRepair(this, state, inputPreflight.completion);
         const preflight = resyncSidecar.preflightFfaResyncApply(this, state);
         if (!preflight.accepted) {
             this._recordNetEvent?.('resync_apply_rejected', preflight);

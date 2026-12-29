@@ -115,6 +115,7 @@ const inboundDownloads = new WeakMap();
  * @property {Record<string, any>} stateToApply
  * @property {unknown} decodedSnapshot
  * @property {boolean} hasBinaryBaseline
+ * @property {boolean} [boardOnly]
  * @property {ResyncFence|null} fence
  * @property {number} queuedAt
  * @property {ReturnType<typeof setTimeout>|null} timer
@@ -163,7 +164,7 @@ const inboundDownloads = new WeakMap();
  * @property {(snapshot: unknown, metadata: Record<string, unknown>) => Record<string, any>} hydrateSnapshot
  * @property {(sidecar: unknown, context: {header: Record<string, any>, packedSnapshot: unknown}) => unknown} [validateSidecar]
  * @property {(from: string, snapshot: unknown) => void} setIncomingBaseline
- * @property {(state: Record<string, any>) => unknown} applyState
+ * @property {(state: Record<string, any>, boardOnly?: boolean) => unknown} applyState
  * @property {() => boolean} [canApplyState]
  * @property {(event: string, details: Record<string, unknown>) => void} recordEvent
  * @property {(event: string, details: Record<string, unknown>) => void} [transitionJoin]
@@ -738,7 +739,10 @@ export function drainPendingInboundResyncApply(context) {
         downloadEpoch: pending.downloadEpoch || null,
     });
     try {
-        if (context.applyState(pending.stateToApply) === false) {
+        const applied = pending.boardOnly
+            ? context.applyState(pending.stateToApply, true)
+            : context.applyState(pending.stateToApply);
+        if (applied === false) {
             rejectionReason = RESYNC_REJECTION_REASONS.APPLY_REJECTED;
             throw new Error('Resync state rejected by application fence');
         }
@@ -970,14 +974,22 @@ export function handleResyncChunk(context, msg) {
         const barrier = owner.peerResyncInputBarrier;
         const plain = decompressRecovery(merged, barrier?.roundGeneration === roundGeneration, crc32);
         const payload = JSON.parse(decodeUtf8(plain));
-        if (plain !== merged && (payload?.encoding !== 'binary-v1' || !payload.sidecar
+        const boardOnly = payload?.encoding === 'binary-board-v1';
+        const binary = boardOnly || payload?.encoding === 'binary-v1';
+        if (plain !== merged && (!binary || !payload.sidecar
             || payload.header?.inputBarrier?.requestId !== barrier?.requestId)) {
             throw new Error('Compressed recovery requires the active request and exact sidecar');
         }
         let stateToApply;
         let decodedSnapshot = null;
-        if (payload?.encoding === 'binary-v1') {
+        if (binary) {
             const header = payload.header || {};
+            if (boardOnly ? (!payload.sidecar || !barrier || header.downloadEpoch !== null
+                || header.inputBarrier?.requestId !== barrier.requestId
+                || header.joinSyncpoint?.boardId !== owner.localPlayerId)
+                : header.joinSyncpoint?.boardId !== undefined) {
+                throw new Error('Invalid recovery scope');
+            }
             if (header.resyncId !== resyncId
                 || header.downloadEpoch !== (downloadEpoch ?? null)
                 || header.snapshotSeq !== baselineSnapshotSeq
@@ -1032,7 +1044,9 @@ export function handleResyncChunk(context, msg) {
             downloadEpoch,
             stateToApply,
             decodedSnapshot,
+            // Delta frames always refer to the full roster.
             hasBinaryBaseline: payload?.encoding === 'binary-v1',
+            boardOnly,
             fence,
             queuedAt: context.now(),
             timer: null,

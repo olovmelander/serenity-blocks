@@ -1,0 +1,242 @@
+import {
+    afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
+import { advanceFrames } from './helpers/session-play.js';
+import { MessageTypes } from '../../src/core/network/message-types.js';
+import { seededRandom } from '../../src/utils/helpers.js';
+import {
+    buildSession, disposeSession, driveSessionRecovery, installSessionDom, startSessionMatch,
+} from './helpers/session-wire.js';
+
+let session;
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    installSessionDom(vi);
+    vi.stubGlobal('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(Math, 'random').mockImplementation(seededRandom(5630));
+});
+
+afterEach(() => {
+    if (session) disposeSession(session);
+    session = null;
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+const advance = (ms) => advanceFrames(vi, session.wire, ms);
+
+function expectRetired(game) {
+    expect(game.joinState).toBe('live');
+    expect(game.resyncInputFrozen).toBe(false);
+    expect(game.resyncBuffers.size).toBe(0);
+    expect(game.resyncTransfers.size).toBe(0);
+    expect(game.pendingInboundResyncApply).toBeNull();
+    expect(game.pendingResyncs).toHaveLength(0);
+    expect(game.hostResyncInputBarriers.size).toBe(0);
+    expect(game.peerResyncInputBarrier).toBeNull();
+    expect(game.downloadJoinInProgress).toBeNull();
+    expect(game.downloadJoinPeers.size).toBe(0);
+}
+
+describe('recovering one board while another player clears', () => {
+    async function room() {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const remote = host.players.get('P1');
+        const other = host.players.get('P2').gameState;
+        const local = peer.getLocalPlayer();
+        other.isProcessingPhysics = true;
+        local.gameState.score = 987;
+        return {
+            host, peer, wire, remote, local, other,
+        };
+    }
+
+    it('releases the owner while a different board still holds the global syncpoint', async () => {
+        const {
+            host, peer, wire, remote, local, other,
+        } = await room();
+        const build = vi.spyOn(host, '_buildResyncPayload');
+        const baseline = vi.spyOn(peer.network, 'setIncomingSnapshotBaseline');
+        const apply = vi.spyOn(peer, '_applyResyncState');
+        const opponent = peer.players.get('P2').gameState;
+        opponent.score = 456;
+        peer.fragTracker.deathLog.push({ victim: 'P2' });
+        peer._attackSeq = 47;
+        peer.hostTick = 234;
+        expect(peer._requestResync()).toBe(true);
+        wire.drain();
+        await advance(128);
+        expect(other.isProcessingPhysics).toBe(true);
+        expect(host.syncpoint).toBe('busy');
+        expect(build).not.toHaveBeenCalled();
+        expect(apply).toHaveBeenCalledTimes(1);
+        const [[state, scoped]] = apply.mock.calls;
+        expect(scoped).toBe(true);
+        expect(state.players.map((p) => p.steamId)).toEqual(['P1']);
+        expect(state.resyncSidecar.players.map((p) => p.steamId)).toEqual(['P1']);
+        expect(state.joinSyncpoint).toMatchObject({ boardId: 'P1', safe: true });
+        expect(opponent.score).toBe(456);
+        expect(peer.fragTracker.deathLog).toEqual([{ victim: 'P2' }]);
+        expect(peer._attackSeq).toBe(47);
+        expect(peer.hostTick).toBe(234);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(local.gameState.score).toBe(remote.gameState.score);
+        expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+        expect(baseline).not.toHaveBeenCalled();
+        expectRetired(host);
+        expectRetired(peer);
+        expect(peer.sendInput('move', { direction: -1 })).toBe(true);
+        peer.flushInputBatch();
+        await advance(96);
+        expect(remote.lastInputSeq).toBe(1);
+        expect(local.gameState.currentPiece.x).toBe(remote.gameState.currentPiece.x);
+        other.isProcessingPhysics = false;
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it.each(['missing', 'future', 'manual', 'own', 'fixed', 'download', 'survivor', 'hotPotato'])(
+        'requires a full idle capture for %s',
+        async (guard) => {
+            const {
+                host, peer, wire, remote, other,
+            } = await room();
+            const build = vi.spyOn(host, '_buildResyncPayload');
+            const reason = guard === 'manual' ? 'manual' : 'desync_detected';
+            expect(routeFfaResync(host, 'P1', reason)).toBe(true);
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
+            const [first, duplicate] = wire.pending.splice(0).map(({ serialized }) => JSON.parse(serialized));
+            expect(first.payload.boardRepair).toBe(1);
+            expect(duplicate.payload).toEqual(first.payload);
+            if (guard === 'missing') delete first.payload.boardRepair;
+            if (guard === 'future') first.payload.boardRepair = 2;
+            if (guard === 'own') remote.gameState.isProcessingPhysics = true;
+            if (guard === 'fixed') host._fixedTickEnabled = true;
+            if (guard === 'download') host._downloadJoinEnabled = true;
+            if (guard === 'survivor') host.matchConfig.gameType = 'survivor';
+            if (guard === 'hotPotato') host.matchConfig.hotPotato = true;
+            host.network.handleMockP2PMessage(first);
+            host.network.handleMockP2PMessage(duplicate);
+            host._processPendingResyncs();
+            expect(host.pendingResyncs).toEqual(['P1']);
+            expect(host.resyncTransfers.size).toBe(0);
+            expect(peer.resyncInputFrozen).toBe(true);
+            remote.gameState.isProcessingPhysics = false;
+            other.isProcessingPhysics = false;
+            host._fixedTickEnabled = false;
+            host._downloadJoinEnabled = false;
+            host.matchConfig.gameType = 'ffa';
+            host.matchConfig.hotPotato = false;
+            await driveSessionRecovery(vi, wire, host, peer, 500);
+            expect(build).toHaveBeenCalledTimes(1);
+            expectRetired(host);
+            expectRetired(peer);
+            expect(console.error).not.toHaveBeenCalled();
+        },
+    );
+
+    it('waits for the last command and applies a duplicated transfer just once', async () => {
+        const {
+            host, peer, remote, wire, other,
+        } = await room();
+        const apply = vi.spyOn(peer, '_applyResyncState');
+        expect(peer.sendInput('move', { direction: -1 })).toBe(true);
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        const prepare = wire.pending.shift();
+        peer.network.handleMockP2PMessage(JSON.parse(prepare.serialized));
+        const ready = wire.pending.findIndex(({ serialized }) => {
+            const packet = JSON.parse(serialized);
+            return packet.msgType === MessageTypes.GAME_STATE_RESYNC_READY && packet.channel === 1;
+        });
+        expect(ready).toBeGreaterThanOrEqual(0);
+        host.network.handleMockP2PMessage(JSON.parse(wire.pending.splice(ready, 1)[0].serialized));
+        expect(remote.lastInputSeq).toBe(0);
+        expect(host.pendingResyncs).toEqual(['P1']);
+        expect(host.resyncTransfers.size).toBe(0);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        host._processPendingResyncs();
+        expect(remote.lastInputSeq).toBe(1);
+        expect(host.resyncTransfers.size).toBe(1);
+        wire.pending.push(...wire.pending);
+        wire.drain();
+        await advance(128);
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(remote.gameState.currentPiece.x);
+        expectRetired(peer);
+        expectRetired(host);
+        other.isProcessingPhysics = false;
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it('keeps garbage that overtakes the repair without replaying another board', async () => {
+        const {
+            host, peer, wire, local, remote, other,
+        } = await room();
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        expect(host.resyncTransfers.size).toBe(1);
+        const line = {
+            type: 'line',
+            holeMask: 0b1000000001,
+            attackerId: 'P2',
+            color: '#123456',
+            attackId: 'r1-a19',
+            lineIndex: 0,
+            isLastInBurst: true,
+        };
+        remote.garbageQueue.enqueue(line);
+        host.snapshotSeq += 1;
+        const live = host.buildStateSnapshot();
+        peer._applySnapshotState(live, { forceLocal: false, reconcileLocal: true });
+        const opponent = peer.players.get('P2').gameState;
+        opponent.score = 1234;
+        expect(local.garbageQueue.entries).toMatchObject([line]);
+        wire.drain();
+        expect(local.gameState.score).toBe(remote.gameState.score);
+        expect(local.garbageQueue.entries).toMatchObject([line]);
+        expect(opponent.score).toBe(1234);
+        expect(peer.snapshotSeq).toBe(live.snapshotSeq);
+        expectRetired(host);
+        expectRetired(peer);
+        other.isProcessingPhysics = false;
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it.each(['respawn', 'migration', 'round', 'seed', 'roster', 'ack'])(
+        'rejects a stale or mismatched %s before touching the board',
+        async (guard) => {
+            const {
+                host, peer, wire, local, other,
+            } = await room();
+            expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+            const apply = peer._applyResyncState.bind(peer);
+            const previous = peer.lastAppliedResyncFence;
+            let result;
+            vi.spyOn(peer, '_applyResyncState').mockImplementationOnce((state, scoped) => {
+                if (guard === 'respawn') local._respawnSeq = 9;
+                if (guard === 'migration') peer.migrationEpoch += 1;
+                if (guard === 'round') peer.roundGeneration += 1;
+                if (guard === 'seed') peer.sharedSeed += 1;
+                if (guard === 'roster') state.players[0].steamId = 'P2';
+                if (guard === 'ack') state.resyncSidecar.players[0].wrapper.lastInputSeq += 1;
+                result = apply(state, scoped);
+                return result;
+            });
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_ACK);
+            expect(result).toBe(false);
+            expect(local.gameState.score).toBe(987);
+            expect(peer.lastAppliedResyncFence).toBe(previous);
+            expect(peer.resyncInputFrozen).toBe(true);
+            other.isProcessingPhysics = false;
+        },
+    );
+});

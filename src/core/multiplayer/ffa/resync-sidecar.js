@@ -858,6 +858,10 @@ export function validateFfaResyncSidecar(sidecar, { header, packedSnapshot }) {
 
     const sidecarRoster = collectUniqueRoster(candidate.players, 'sidecar roster');
     const packedRoster = collectUniqueRoster(packedSnapshot.players, 'packed roster');
+    const { boardId } = capture.joinSyncpoint;
+    if (boardId !== undefined) {
+        invariant(sidecarRoster.size === 1 && sidecarRoster.has(boardId), 'invalid board repair roster');
+    }
     invariant(
         sidecarRoster.size === packedRoster.size
         && Array.from(sidecarRoster).every((steamId) => packedRoster.has(steamId)),
@@ -1070,6 +1074,8 @@ export function applyFfaResyncSidecar(game, validated, options = {}) {
         staged.player.garbageQueue = staged.garbageQueue;
     });
 
+    // Scoped repairs contain no authoritative match state or histories.
+    if (validated.capture.joinSyncpoint.boardId !== undefined) return game;
     game.simTick = validated.capture.simTick;
     game.roundGeneration = validated.capture.roundGeneration;
     game.snapshotSeq = validated.capture.snapshotSeq;

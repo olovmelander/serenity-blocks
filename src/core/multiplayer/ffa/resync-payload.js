@@ -1,7 +1,8 @@
 // @ts-check
 
 import { getBinaryEncoder } from '../../network/binary-encoding.js';
-import { computeFfaJoinSyncpoint } from './join-syncpoint.js';
+import { canCaptureBoardRepair, computeFfaJoinSyncpoint } from './join-syncpoint.js';
+import { buildStateSnapshot } from './snapshot-codec.js';
 import { normalizeFfaRoundSeed } from '../ffa-round-policy.js';
 import { encodeBase64 } from './resync-coordinator.js';
 import { captureFfaResyncSidecar } from './resync-sidecar.js';
@@ -50,6 +51,17 @@ function snapshotMatchesFence(snapshot, fence) {
         && normalizeCounter(snapshot.migrationEpoch) === fence.migrationEpoch;
 }
 
+/** @param {Record<string, any>} game @param {ResyncPayloadMeta} [meta] */
+export function buildFfaResyncPayload(game, meta = {}) {
+    return captureRecovery(game, meta);
+}
+
+/** @param {Record<string, any>} game @param {string} id @param {ResyncPayloadMeta} meta */
+export function buildFfaBoardRepair(game, id, meta) {
+    if (!id || meta.downloadEpoch != null) throw new Error('Invalid board repair target');
+    return captureRecovery(game, meta, id);
+}
+
 /**
  * Capture one reliable resync envelope at a stable simulation boundary. The
  * compact binary-v1 body remains unchanged for gameplay-wire compatibility;
@@ -61,13 +73,27 @@ function snapshotMatchesFence(snapshot, fence) {
  * binary/sidecar pair.
  *
  * @param {Record<string, any>} game
- * @param {ResyncPayloadMeta} [meta]
+ * @param {ResyncPayloadMeta} meta
+ * @param {string} [boardId]
  */
-export function buildFfaResyncPayload(game, meta = {}) {
+function captureRecovery(game, meta, boardId) {
     const sharedSeed = normalizeFfaRoundSeed(game.sharedSeed);
     if (sharedSeed === null) throw new TypeError('Cannot capture resync with an invalid round seed');
     const before = computeFfaJoinSyncpoint(game);
-    if (!before.safe) {
+    const player = boardId && game.players.get(boardId);
+    const life = player?._respawnSeq;
+    /** @param {typeof before} marker */
+    function eligible(marker) {
+        if (!boardId) return marker.safe;
+        const barrier = game.hostResyncInputBarriers?.get(boardId);
+        const fence = meta.inputBarrier;
+        return canCaptureBoardRepair(game, boardId, marker)
+            && game.players.get(boardId) === player && player._respawnSeq === life
+            && fence?.inputFencePlayerId === boardId && fence.requestId === barrier.requestId
+            && fence.roundGeneration === marker.roundGeneration && fence.inputFence === barrier.inputFence
+            && fence.inputAck === fence.inputFence && player.lastInputSeq === fence.inputAck;
+    }
+    if (!eligible(before)) {
         throw new Error(`Cannot capture resync while syncpoint is ${before.status}`);
     }
     const previousSnapshotSeq = normalizeCounter(game.snapshotSeq);
@@ -77,13 +103,22 @@ export function buildFfaResyncPayload(game, meta = {}) {
     game.snapshotSeq = previousSnapshotSeq + 1;
     const beforeFence = captureFence(game, before);
 
-    const authoritativeSnapshot = game.buildStateSnapshot();
-    const sidecar = captureFfaResyncSidecar(game, before);
+    // A one-board view cannot read any other player's unfinished cascade
+    // or copy match-wide history. The real join marker stays busy.
+    const view = boardId ? {
+        ...beforeFence,
+        gamePhase: game.gamePhase,
+        players: new Map([[boardId, player]]),
+        _attackSeq: game._attackSeq,
+    } : game;
+    const scope = boardId ? { ...computeFfaJoinSyncpoint(view), boardId } : before;
+    const authoritativeSnapshot = boardId ? buildStateSnapshot(view) : game.buildStateSnapshot();
+    const sidecar = captureFfaResyncSidecar(view, scope);
     const after = computeFfaJoinSyncpoint(game);
     const fenceChanged = serializeSyncpoint(after) !== serializeSyncpoint(before)
         || JSON.stringify(captureFence(game, after)) !== JSON.stringify(beforeFence);
     const sidecarFence = sidecar?.capture;
-    if (!after.safe || fenceChanged
+    if (!eligible(after) || fenceChanged || normalizeFfaRoundSeed(game.sharedSeed) !== sharedSeed
         || !snapshotMatchesFence(authoritativeSnapshot, beforeFence)
         || !snapshotMatchesFence({ ...sidecarFence, tick: sidecarFence?.hostTick }, beforeFence)) {
         throw new Error('Resync syncpoint changed during capture');
@@ -93,11 +128,11 @@ export function buildFfaResyncPayload(game, meta = {}) {
         getBinaryEncoder().encodeSnapshot(authoritativeSnapshot),
     );
     return {
-        encoding: 'binary-v1',
+        encoding: boardId ? 'binary-board-v1' : 'binary-v1',
         header: {
-            matchConfig: game.matchConfig,
+            matchConfig: boardId ? undefined : game.matchConfig,
             sharedSeed,
-            ...captureMatchClock(game),
+            ...(boardId ? {} : captureMatchClock(game)),
             roundGeneration: beforeFence.roundGeneration,
             simTick: beforeFence.simTick,
             snapshotSeq: beforeFence.snapshotSeq,
@@ -106,7 +141,7 @@ export function buildFfaResyncPayload(game, meta = {}) {
             downloadEpoch: meta.downloadEpoch ?? null,
             resyncId: meta.resyncId ?? null,
             inputBarrier: meta.inputBarrier ?? null,
-            joinSyncpoint: before,
+            joinSyncpoint: scope,
         },
         sidecar,
         snapshot: encodeBase64(snapshotBytes),

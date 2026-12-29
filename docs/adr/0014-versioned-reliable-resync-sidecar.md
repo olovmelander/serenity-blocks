@@ -21,11 +21,20 @@ rejecting the transfer.
 - The binary-v7 gameplay body remains byte-for-byte unchanged. The chunked `binary-v1` resync envelope
   may additionally carry a JSON-shaped sidecar identified by schema `serenity.ffa-resync` and an explicit
   version.
-- Sidecar capture is allowed only at a freshly computed safe join syncpoint with no active cascade,
+- Full sidecar capture is allowed only at a freshly computed safe join syncpoint with no active cascade,
   fixed-tick application, or packet-application stack. Capture is double-fenced across simulation tick,
   round generation, snapshot sequence, host tick, and migration epoch; both the packed body and sidecar
   must match that fence. Every reliable capture advances `snapshotSeq`, so two captures at the same
   simulation tick still have an unambiguous order.
+- A predicting free-for-all peer may offer `boardRepair: 1` on READY. The first accepted READY binds
+  the offer. For a live board mismatch with exactly the declared input prefix applied, the host may
+  send `binary-board-v1` when only other players are clearing. The host checks the busy world marker
+  before and after capturing an idle one-player view. Both copies of its marker name the same
+  `boardId`. No global join becomes eligible. Full transfers, retries, migration and old clients
+  retain the global idle requirement.
+- The peer checks the same authority, round, seed, life, owner and exact input acknowledgement before
+  restoring that board. It keeps the other players and match history, reconciles newer live garbage,
+  and never installs a one-player delta baseline. The final ACK still requests a full keyframe.
 - A receiver validates schema/version, the safe marker, every duplicated fence, and an exact unique
   roster match against the decoded packed snapshot before committing the incoming baseline or mutating
   live state. A present but unknown, malformed, unsafe, or torn sidecar rejects the transfer and withholds

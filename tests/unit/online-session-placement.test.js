@@ -215,22 +215,35 @@ it.each([
     }
 });
 
-it('recovers in the gap between a remote lock and another player starting a clear', async () => {
+it.each(['full', 'board'])('recovers across adjacent remote locks (%s)', async (scope) => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
     const { host, peers: [requester, other], wire } = session;
     await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1630);
     await prepareGap(host, [0, 2, 6, 8]);
 
-    // READY has arrived but P2's lock still owns the simulation.
+    // Older clients advertise compression but need a full idle capture.
+    if (scope === 'full') {
+        const receive = host.network.handleMockP2PMessage.bind(host.network);
+        vi.spyOn(host.network, 'handleMockP2PMessage').mockImplementation((packet) => {
+            if (packet.msgType === MessageTypes.GAME_STATE_RESYNC_READY) delete packet.payload.boardRepair;
+            receive(packet);
+        });
+    }
     const board = host.players.get('P2').gameState;
     other.sendInput('drop', { type: 'hard' });
     other.flushInputBatch();
     expect(requester.network.requestResync(host.localPlayerId, 'desync_detected')).toBe(true);
     wire.drain();
     expect(board.isProcessingPhysics).toBe(true);
-    expect(host.pendingResyncs).toContain('P1');
+    if (scope === 'full') {
+        expect(host.pendingResyncs).toContain('P1');
+        expect(requester.resyncInputFrozen).toBe(true);
+    } else {
+        expect(host.pendingResyncs).toHaveLength(0);
+        expect(requester.resyncInputFrozen).toBe(false);
+        expect(requester.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+    }
     expect(host.resyncTransfers.size).toBe(0);
-    expect(requester.resyncInputFrozen).toBe(true);
 
     await board.latestPhysicsPromise;
     // The host can lock before the next broadcast, closing the safe window.
