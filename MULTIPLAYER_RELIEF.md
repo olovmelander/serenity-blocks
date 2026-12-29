@@ -196,3 +196,55 @@ checked the worktree. No open code edits. No failed Git checkpoints.
 Next finish the repeat matrix and uncontrolled traffic comparison,
 remove temporary build data and run the complete suite in isolation
 without changing source or tests while it runs.
+
+## 19:52 CET | Final comparison on 40 links per scenario
+
+Verified 71bbecdd and clean index. Last code change f4ac5cfa.
+Repeated the original 56 link and mode combinations. Every timing
+record matched the previous run byte for byte. Extended the 2 Mbps
+tests with 32 more links for both versions. The following three rows
+replace the earlier small samples. Each row covers 120 two-minute
+games per build. Results are simulated, sampled every 16 ms. Active
+pauses count only time when the player could otherwise have played.
+
+| Scenario | Active ms, total | Over 1 s | p95 ms | Worst ms | Links better / worse |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four, Wi-Fi | 864528 → 785552 | 67 → 32 | 960 → 848 | 1680 → 1440 | 27 / 13 |
+| Four, Wi-Fi at 2 Mbps | 943968 → 838256 | 86 → 42 | 992 → 832 | 2176 → 1472 | 31 / 9 |
+| Duel, Wi-Fi at 2 Mbps | 345008 → 339776 | 15 → 9 | 816 → 768 | 1264 → 1328 | 20 / 18 |
+
+- The 2 Mbps four-player total fell 105712 ms (11.2%). Host wait
+  fell from 169222 to 75095 ms (55.6%). Recovery messages went from
+  17977307 to 14535348 JSON bytes (19.1% less). Counts of pauses
+  of any length went from 1750 to 1745. Maxima across these matches
+  can belong to different players and different links.
+- Resampled 10000 sets of 40 complete link pairs. The middle 95%
+  of total changes spanned −14.39% to −3.77% for four-player Wi-Fi
+  and −15.93% to −6.09% with the cap. The duel change of −5232 ms
+  (−1.52%) is mixed, with a range of −9.99% to +7.55% and two ties.
+  These ranges measure sensitivity to the links in this sample.
+- Across 360 games per build, all 1200 result views per build agreed.
+  The candidate started 4355 recoveries. All 1196 single-board
+  repairs completed at the exact input sequence. The host received
+  1189 final acknowledgements before stopping. The other seven ended
+  at verified round boundaries. No timers or frozen seats remained.
+  For active pauses without a top-out, samples waiting on unrelated
+  cascades after all required inputs fell from 6553, 6828 and 790
+  respectively to zero. Cases involving elimination still need care.
+- The largest new capped pause, link 870531 at 179776 ms, included
+  a 240 ms handshake, 624 ms waiting for command 209 after 208, and
+  608 ms delivery. A second copy left 8 ms before the first ACK.
+  Investigate that final input and ordered sends next. Keep the
+  requirement that the host has processed every declared command.
+
+The final 86-match run repeated 410/410 agreed results and 996/996
+correct deciding-frame views. Internal player grids differed in
+560 cases after confirmation. The comparison found 3812 same-frame
+and 614 same-ack samples, with 16 unavailable current comparisons.
+Of 472 starts, 471 reached a final host ACK. One host stopped on
+the last tick, 13 ms before the recorded end. No exhausted retries,
+send failures, decode failures or residual timers.
+
+Next run the full suite on this fixed snapshot with two workers in
+isolation. Reproduction scripts and summarized evidence are in the
+local review kit. Use its README for setup and exact commands.
