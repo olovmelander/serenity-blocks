@@ -660,11 +660,34 @@ function creditSettleClears(gameState, waves) {
 // Bound both searches even if a damaged state bypasses the replay loader.
 // A nonempty piece must collide by the time its origin reaches the floor.
 function findLandingY(gameState, piece) {
-    const height = ensureBoardCache(gameState).length;
-    let { y } = piece;
-    if (!Number.isSafeInteger(y) || y < -height) return null;
-    while (y < height && canPlacePiece(gameState, piece, piece.x, y + 1)) y++;
-    return y < height ? y : null;
+    const occupied = ensureBoardCache(gameState);
+    const height = occupied.length;
+    const { y } = piece;
+    if (!Number.isSafeInteger(y) || y < -height || y >= height) return null;
+
+    // Align each occupied shape row once. Its first obstruction bounds how
+    // far the entire piece can fall, so later rows only need to scan that far.
+    const { shape } = piece;
+    let landing = height;
+    for (let dy = shape.length - 1; dy >= 0; dy--) {
+        const row = shape[dy];
+        let mask = 0;
+        for (let dx = 0; dx < row.length; dx++) {
+            if (row[dx] > 0) {
+                const x = Math.floor(piece.x + dx);
+                if (!(x >= 0 && x < COLS)) return y;
+                mask |= 1 << x;
+            }
+        }
+        if (!mask) continue;
+
+        const limit = Math.min(height, landing + dy + 1);
+        let obstacle = Math.max(0, y + dy + 1);
+        while (obstacle < limit && !(occupied[obstacle] & mask)) obstacle++;
+        landing = Math.min(landing, obstacle - dy - 1);
+        if (landing <= y) return y;
+    }
+    return landing < height ? landing : null;
 }
 
 export function getGhostLandingY(gameState) {
