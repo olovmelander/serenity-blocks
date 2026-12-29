@@ -63,6 +63,25 @@ describe('the peer-owns-board backstop', () => {
         expect(game._requestResync).not.toHaveBeenCalled();
     });
 
+    it('waits for the local gravity lock when the host is one piece ahead after recovery', () => {
+        const game = makeGame();
+        game.inputSequence = 365;
+        game.own.gameState = { ...board(3, 21705, 37), piecesPlaced: 94, boardGrid: [[null, null]] };
+        const locked = { ...board(4, 21755, 37), piecesPlaced: 95 };
+        const host = snapshot({ ...locked, lastInputSeq: 365, grid: [[1, null]] });
+
+        // A shared input fence does not synchronize gravity. The host can lock
+        // first while the peer is still playing the piece from its recovery.
+        for (const t of [64624, 64704, 64816]) {
+            expect(checkPeerBoardAgreement(game, host, t)).toBeNull();
+        }
+        expect(game._requestResync).not.toHaveBeenCalled();
+        game.own.gameState = { ...locked, boardGrid: [[1, null]] };
+        expect(checkPeerBoardAgreement(game, host, 64848)).toBe('agree');
+        game.own.gameState.boardGrid[0][1] = 1;
+        expect(checkPeerBoardAgreement(game, host, 64864)).toBe('differ');
+    });
+
     it('compares the correct placement even when six consecutive O pieces repeat the preview', () => {
         const game = makeGame();
         const first = {
