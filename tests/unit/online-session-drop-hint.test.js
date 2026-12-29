@@ -189,7 +189,7 @@ it('cannot move a new spawn or mask a stale rejection after the host locks first
 
 // The reliable batch, its recovery replay and reliable READY can all sit
 // behind one retransmission. Deliver only the no-delay READY until recovery.
-async function recoverDrop(delay = 16) {
+async function recoverDrop(delay = 16, clockShift = 0) {
     const { wire } = session;
     left();
     peer.flushInputBatch();
@@ -205,6 +205,7 @@ async function recoverDrop(delay = 16) {
         return JSON.parse(wire.pending.splice(index, 1)[0].serialized);
     }
     if (delay > 16) await vi.advanceTimersByTimeAsync(delay - 16);
+    if (clockShift) vi.setSystemTime(Date.now() + clockShift);
     peer.network.handleMockP2PMessage(take(MessageTypes.GAME_STATE_RESYNC_PREPARE, 0));
     await vi.advanceTimersByTimeAsync(16);
     peer._processPendingResyncInputBarrier();
@@ -299,6 +300,11 @@ it('never jumps over a missing command to apply the final drop', async () => {
     await advance(128);
     expect(peer.resyncInputFrozen).toBe(false);
     expect(seat.lastInputSeq).toBe(2);
+});
+
+it.each([-60000, 60000])('keeps a just-sent drop eligible through a %i ms wall clock jump', async (shift) => {
+    const { ready } = await recoverDrop(16, shift);
+    expect(ready.payload.dropHint?.at(-1)?.[0]).toBe(2);
 });
 
 it('keeps the fast reply small for an older drop', async () => {

@@ -1,12 +1,22 @@
 // @ts-check
 
 import { MessageTypes } from '../../network/message-types.js';
+import { sessionTimeMs } from '../../network/session-time.js';
 import { inputPlacement } from './input-defer.js';
 
 // Two ordinary snapshot intervals plus a little slack. A prompt ACK or a
 // synchronous move and drop needs no extra packet. Never delay the input.
 const PENDING_MS = 80;
 const MAX_COMMANDS = 6;
+
+// The wire timestamp belongs to the wall clock. Keep elapsed time local,
+// with the same lifetime as the command and no extra network fields.
+const dropTimes = new WeakMap();
+
+/** @param {object} input */
+export function rememberDropTime(input) {
+    dropTimes.set(input, sessionTimeMs());
+}
 
 /** @param {any} game */
 function playing(game) {
@@ -74,8 +84,8 @@ export function recoveryDropHint(game, fence) {
     const drop = game.inputHistory?.at(-1);
     if (!game._joinHandshakeNonce || drop?.seq !== fence || drop.type !== 'drop'
         || drop.data?.type !== 'hard' || !Number.isSafeInteger(drop.data.placement)) return undefined;
-    const age = Date.now() - drop.timestamp;
-    if (age < 0 || age > PENDING_MS) return undefined;
+    const sentAt = dropTimes.get(drop);
+    if (sentAt === undefined || sessionTimeMs() - sentAt > PENDING_MS) return undefined;
     return buildDropHint(game, drop);
 }
 
