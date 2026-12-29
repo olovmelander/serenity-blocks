@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
+import { buildFfaBoardRepair } from '../../src/core/multiplayer/ffa/resync-payload.js';
 import { advanceFrames } from './helpers/session-play.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { seededRandom } from '../../src/utils/helpers.js';
@@ -208,6 +209,83 @@ describe('recovering one board while another player clears', () => {
         expectRetired(peer);
         other.isProcessingPhysics = false;
         expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it('retries a rejected repair with a fresh full capture and retires the old chunks', async () => {
+        const {
+            host, peer, wire, local, remote, other,
+        } = await room();
+        const apply = vi.spyOn(peer, '_applyResyncState');
+        const build = vi.spyOn(host, '_buildResyncPayload');
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        const stale = JSON.parse(wire.pending[0].serialized);
+        const first = peer.peerResyncInputBarrier.requestId;
+        // The life has changed on both machines while the old repair was in flight.
+        local._respawnSeq = 1;
+        remote._respawnSeq = 1;
+        remote.gameState.score = 123;
+        wire.drain();
+        expect(apply).toHaveReturnedWith(false);
+        expect(local.gameState.score).toBe(987);
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(peer.peerResyncInputBarrier.requestId).not.toBe(first);
+        expect(host.pendingResyncs).toEqual(['P1']);
+        expect(build).not.toHaveBeenCalled();
+        other.isProcessingPhysics = false;
+        await driveSessionRecovery(vi, wire, host, peer, 500);
+        expect(build).toHaveBeenCalledTimes(1);
+        expect(local.gameState.score).toBe(123);
+        const recovered = peer.lastAppliedResyncFence;
+        peer._handleResyncChunk({ from: 'H0', data: stale.payload });
+        wire.drain();
+        expect(peer.lastAppliedResyncFence).toBe(recovered);
+        expect(apply).toHaveBeenCalledTimes(2);
+        expect(console.error).toHaveBeenCalledTimes(1);
+        expect(console.error).toHaveBeenCalledWith('Failed to apply resync payload:', expect.any(Error));
+        expectRetired(host);
+        expectRetired(peer);
+    });
+
+    it('keeps the input fence until the receiving player finishes physics', async () => {
+        const {
+            host, peer, wire, local, remote, other,
+        } = await room();
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        local.gameState.isProcessingPhysics = true;
+        wire.drain();
+        await advance(64);
+        expect(peer.pendingInboundResyncApply?.boardOnly).toBe(true);
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(local.gameState.score).toBe(987);
+        local.gameState.isProcessingPhysics = false;
+        await driveSessionRecovery(vi, wire, host, peer, 300);
+        expect(local.gameState.score).toBe(remote.gameState.score);
+        expectRetired(host);
+        expectRetired(peer);
+        other.isProcessingPhysics = false;
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it('rejects capture if its owner begins a cascade during serialization', async () => {
+        const {
+            host, wire, remote, other,
+        } = await room();
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        const inputBarrier = host._getSatisfiedResyncInputRequirement('P1');
+        expect(inputBarrier).toBeTruthy();
+        const serialize = remote.garbageQueue.serialize.bind(remote.garbageQueue);
+        vi.spyOn(remote.garbageQueue, 'serialize').mockImplementationOnce(() => {
+            remote.gameState.isProcessingPhysics = true;
+            return serialize();
+        });
+        expect(() => buildFfaBoardRepair(host, 'P1', { inputBarrier })).toThrow('syncpoint changed during capture');
+        expect(remote.gameState.isProcessingPhysics).toBe(true);
+        expect(host.syncpoint).toBe('busy');
+        remote.gameState.isProcessingPhysics = false;
+        other.isProcessingPhysics = false;
     });
 
     it.each(['respawn', 'migration', 'round', 'seed', 'roster', 'ack'])(
