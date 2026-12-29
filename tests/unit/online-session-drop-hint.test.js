@@ -437,3 +437,59 @@ it('ignores a stand-alone copy once READY has fixed the input fence', async () =
     expect(seat.lastInputSeq).toBe(2);
     expect(peer.resyncInputFrozen).toBe(false);
 });
+
+it('keeps a late drop and the canceled board out of a new repair after rematch', async () => {
+    const { wire } = session;
+    const { hint } = await inFlight();
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    // Let the drop finish and the peer send its fence. Hold the resulting board.
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+    await vi.advanceTimersByTimeAsync(32);
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+    expect(peer.resyncInputFrozen).toBe(true);
+    expect(host.resyncTransfers.size).toBe(1);
+    const delayed = wire.pending.splice(0);
+    expect(JSON.parse(delayed[0].serialized).msgType).toBe(MessageTypes.GAME_STATE_RESYNC);
+
+    host.forceEndMatch();
+    wire.drain();
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(peer.resyncInputFrozen).toBe(false);
+    host.restartFullGame();
+    wire.drain();
+    await advance(6500);
+    expect(peer.roundGeneration).toBe(hint.payload.roundGeneration + 1);
+    expect(peer.gamePhase).toBe('playing');
+
+    // The host is preparing again. Only this round's commands are eligible.
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    const current = host.players.get('P1');
+    expect(current.lastInputSeq).toBe(0);
+    expect(current.gameState.lockedPieces).toHaveLength(0);
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+    const fresh = wire.pending.splice(0);
+    expect(JSON.parse(fresh[0].serialized).msgType).toBe(MessageTypes.GAME_STATE_RESYNC);
+    const barrier = peer.peerResyncInputBarrier;
+    expect(barrier).toMatchObject({ roundGeneration: peer.roundGeneration, inputFence: 0 });
+    const apply = vi.spyOn(peer, '_applyResyncState');
+    wire.pending.push(...delayed);
+    wire.drain();
+    expect(peer.peerResyncInputBarrier).toBe(barrier);
+    expect(peer.resyncInputFrozen).toBe(true);
+    expect(apply).not.toHaveBeenCalled();
+
+    wire.pending.push(...fresh);
+    wire.drain();
+    await advance(128);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(left()).toBe(true);
+    await advance(96);
+    expect(current.lastInputSeq).toBe(1);
+    expect(current.gameState.currentPiece.x).toBe(peer.getLocalPlayer().gameState.currentPiece.x);
+});
