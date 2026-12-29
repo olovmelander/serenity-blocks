@@ -5,6 +5,19 @@ This follow-up keeps the historical overnight and preflight reports intact.
 The 08:00 CET upper bound from the preceding session is 29 December 2026,
 07:00 UTC. No need to wait until then once verification finishes.
 
+## What changed
+
+The 86 requested commits are live on main and Pages. The four follow-up
+fixes are local. They get recovery confirmations to the host sooner,
+restore missing incoming rows when the host locks first, keep the menu
+warm-up from being skipped and release a ready lobby sooner on slow displays.
+
+The final fixed-seed comparison found 239 → 183 active freezes over one
+second across 480 simulated matches per build. Warm lobby entry on High
+fell from 12.2 s to 5.0 s in a small software-rendered sample. Long stalls
+remain. See the [fixed rematch comparison](#fixed-rematch-comparison)
+and [handoff](#handoff) for limitations and reproduction steps.
+
 ## Publication boundary
 
 - Clean checkout at 70563da5d070e56aaa69071b38a088bf66749ef3 on
@@ -430,3 +443,133 @@ median 464 → 432 ms and p95 1,008 → 928 ms. The active p99 rose from
 1,152 to 1,264 ms. The full-series table describes natural play under
 common starting conditions. Next action is to finish a fixed-seed
 comparison for every round and repeat the instrumented image run.
+
+## Fixed rematch comparison
+
+Previous checkpoint 62191c7c. The following comparison is the primary
+estimate for the new code. It supersedes the natural rematch timings
+above. The published merge is the control. Every guest must agree with
+the host at the result, be unfrozen and have a stopped loop. The check
+rejects any send or decoder failure, lost seat or timer after teardown.
+
+Use the same real rematch voting path, preset the next host seed and
+reset the simulated drivers each match. Each room plays three 120 s
+matches. Four players at level 1 on clean, lossy and wifi start at
+517564. Two at level 9 on wifi start at 7938. Add 7919 to the piece
+seed on each rematch. The 16 ms sampler and per-seat drivers are
+identical. Drivers react to their boards. Actual moves and individual
+packet losses can differ after the game or network diverges.
+
+| Active holds over one second | Public | Local | Difference |
+| --- | ---: | ---: | ---: |
+| 20 original link seeds, 240 matches per arm | 118 | 92 | −22.0% |
+| 20 new link seeds, 240 matches per arm | 121 | 91 | −24.8% |
+| Combined, 480 matches per arm | 239 | 183 | −23.4% |
+
+Of 40 links, 23 improved, two tied and 15 regressed. The first 20
+alone had a paired resampling interval from 57 fewer to three more
+long holds. An independent set drawn with seed 20261229 also improved.
+Resampling 40 paired link groups 20,000 times with seed 517564
+gave a middle 95% range of 15 to 98 fewer across the combined set.
+This describes variability in these simulations only.
+
+| Combined, active portion of each freeze | Public | Local |
+| --- | ---: | ---: |
+| Sampled holds with a live piece outside physics | 4,338 | 4,426 |
+| Median | 464 ms | 432 ms |
+| p95 | 1,024 ms | 960 ms |
+| p99 | 1,312 ms | 1,264 ms |
+| Maximum | 2,928 ms | 2,176 ms |
+| Total active hold time | 2,304.288 s | 2,193.200 s |
+
+Holds are shorter on average but slightly more frequent. Including
+physics and other inactive time, holds over one second fell 312 → 235.
+Worst total hold in the new build was 2,320 ms. In the first 20 links
+alone active p99 rose 1,264 → 1,328 ms, and the maximum rose from 1,968
+to 2,176 ms. On the second 20, p99 fell 1,344 → 1,248 ms.
+
+- All 1,680 player results agreed per build, including 320 rematches.
+  Peer event logs on the new build show 4,583 completed recoveries and
+  12 cancelled at shutdown out of 4,595. Every completed input fence
+  was acknowledged, with no pending holds. The sampled count is lower
+  because it excludes time between observations and after the result.
+- 5,508 optional READY envelopes plus 5,508 reliable replies. The
+  additional copies used 1,847,223 bytes as serialized JSON before loss
+  and network framing. Under deliberately duplicated, lost and reordered
+  traffic the validation counter rose from 711,038 to 712,817. Input
+  rejections rose 11,209 → 11,495. They include stale placements,
+  expired moves and legacy sequence checks. No decode or send failures.
+- Worst active hold on the new build occurred on wifi link 2704 in
+  case 4, third match, P1 at 352,856 ms. READY transit 224 ms, host
+  wait 1,408 ms and delivery 544 ms. Host had the required input at
+  all 88 samples, but another board was processing physics at every
+  sample. Keep the idle capture guard. The independent set's worst
+  case also had physics in progress for 96 of 96 host wait samples.
+
+### Eight players
+
+Separate protocol v2 run with update intervals 33, 7, 16, 32, 17,
+4, 10 and 20 ms. Level 5, piece seeds 11953, 183337, 431730. Lossy
+and wifi on links 6637, 100452, 731921 and 282901. Driver seed reset
+on each rematch. 24 matches per build, including 16 rematches each.
+192/192 matching results per build. Active holds over a second fell
+15 → 5. All were on wifi. Median 528 → 440 ms, p95 1,088 → 944 ms,
+p99 1,312 → 1,152 ms. Maximum rose 1,664 → 1,680 ms. All 174 peer
+recoveries completed in the new build. Three host transfers retired at
+shutdown before the final ACK. No stranded inputs or timers. This
+small test complements the two and four-player trials.
+
+### Recovery during browser play
+
+The new state probe kept the screenshot test's original assertions.
+It saw an eligible live guest, one successful request and a 354 ms
+freeze. All 32 key checks passed. The previous declined request did
+not recur. The cause of that single refusal is unknown.
+
+Repeated the two-browser check with 12 real recovery requests to the
+mock host, each immediately followed by a duplicate. All 12 duplicates
+were suppressed by the normal cooldown. All 12 accepted recoveries
+unfroze the guest, median 326 ms, maximum 643 ms. The two clients
+passed 32/32 key probes. No uncaught exceptions or unfinished transfers.
+Inspected the list, lobby, start and both guest play captures. The
+Forest light and particle effects, next pieces, boards and HUD rendered.
+One capture showed a dim opponent and an alive badge after top-outs.
+The still cannot establish how long the two visuals differed.
+List times in this stress diagnostic were 9,027 and 12,636 ms with
+one guest pipeline timeout. This reinforces the high variability of
+software graphics. Keep the diagnostic separate from the ABBA pairs.
+
+## Handoff
+
+All changes since 06a1d343 are local to codex/serenity-latency-2026-12-28.
+Last verified game code a57a09fcf305d825b926d3844a12f25cc5a40807.
+All later commits through this handoff are reports only. Use
+`git log -1 --oneline` for the newest checkpoint, `git status --short --branch`
+and `git diff --cached` for pending edits. The verification kit includes the final
+SHA, a Git bundle based on the published merge, evidence and runnable
+scripts. There are no pending edits to game code or failed Git saves.
+
+Use the kit README for setup, working directories and the exact browser
+and regression commands. With the candidate and control linked under
+both fresh kit copies, run
+
+```bash
+QA_CPU=4 bash "$kit/room-pairs.sh"
+python3 "$kit/room-report.py"
+QA_CPU=4 bash "$kit/eight-seats.sh" fixed
+python3 "$kit/eight-report.py"
+TEST_CPU_LIST="0 1 2 3" bash "$other/repeat.sh"
+python3 "$kit/combined.py" "$other"
+```
+
+1. **P1** Verify native Steam with two separate accounts and devices.
+   Compare READY send and receipt, host wait and input unlock when
+   both sides clear simultaneously. Steamworks.js accepts the send
+   type but ignores the logical channel in electron/steam-integration.js.
+   Preserve input and idle checks. Investigate long waits on link 2704.
+2. **P1** Recheck cold and warm lobby entry on native graphics with
+   the same resolution and effects. See [the benchmark guide](docs/NATIVE_BENCH.md)
+   and run `node scripts/native-bench.mjs --themes=forest --quality=High --width=1280 --height=720`.
+   Inspect the slow frames, one refused request and respawn presentation.
+3. **P2** Isolate the existing lint debt separately. No new lint errors,
+   no disabled rules and no changes to game speed or visual settings.
