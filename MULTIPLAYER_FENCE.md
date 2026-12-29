@@ -187,3 +187,47 @@ Active freezes exclude death and the player's own physics. Times in ms.
 Next finish the mode and board matrix, production build and full suite.
 Last verified code 8f013616. The kit includes scripts, seeds, the
 strict failure output and all comparison summaries.
+
+## 23:26 CET | Regression and release checks
+
+After 87827649, verified no changes to game or test files since
+8f013616. Linux x64 cloud CPU AMD EPYC 9V45, Node 24.22.3,
+Vitest 4.1.12. All networking results are from independent local
+game instances on simulated transports. No real Steam, dedicated
+GPU, controller latency or rendered frame-rate evidence.
+
+* Compatibility in both directions against 1a1f410c gave 192/192
+  results in agreement in 48 games including 32 rematches. The wider
+  matrix gave 410/410 in 86 games including 50 rematches and 28
+  spectator views. All 996 presentations of the deciding boards
+  passed. The underlying simulations still differed from the
+  confirmed board in 558 observations (previous 547). 24 live stream
+  samples were stale (previous 16). No transfer exhaustion, decoder
+  failure, send failure or timer remaining after cleanup.
+* The original round-stops.py check failed on case 10. A direct
+  replay of cases 10 and 7 confirmed both transfers stopped exactly
+  when the host synchronizer closed in the finished phase. Case 10
+  stopped at 253795 ms. The outer loop sampled 253808. Case 7 both
+  clocks read 386088. Wire and timing traces matched byte for byte.
+  An extra whole-file check failed on new result record IDs. A field
+  comparison found only those six random IDs differed. clock-stamp.sh
+  checks their format and uniqueness and requires every other field
+  to match. Kept the original strict checks and their failure logs.
+* Eight players, raw v2, simulated Wi-Fi, seeds 281229, 772676,
+  196536 on 1217. Three 20-minute rounds gave 170,429 inputs and
+  41,053 hard drops, 24/24 agreed, 310/310 recoveries and no retained
+  timers. Against the previous matched run, stale rejections fell
+  2,116 → 1,964 but unconfirmed clear rejections rose 155 → 171.
+  Total raw hold time rose 136,297 → 139,712 ms and worst rose
+  1,184 → 1,328 ms. One run, no latency improvement established.
+* Type check, type and lint ratchets, boundaries, architecture,
+  theme lifecycle, release checks, production build and local Pages,
+  boot and IP checks passed. Changed files had 0 lint errors and 12
+  existing warnings. The repository lint baseline still has 56
+  errors and 2,773 warnings. Store configuration lacks a Steam AppID
+  and a privacy contact. Built with Vite 7.3.8 on an isolated copy
+  of materialized sources. Added the review page for the local Pages
+  check after verifying its Git blob. Mixed imports and large chunks
+  still warn. No publish, merge, or push.
+
+Next run the full suite alone and verify the review kit and branch.
