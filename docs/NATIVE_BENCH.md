@@ -82,6 +82,35 @@ caches can vary. Repeat the same command under matched conditions. Inspect the s
 rendered content before interpreting differences. Follow [ADR-0016](adr/0016-perf-claims-require-a-verified-instrument.md)
 for controlled comparisons. A capped run or a high callback rate alone cannot substantiate 400 FPS.
 
+## Compare two revisions on one machine
+
+Use the same driver, display setup, power profile and quiet desktop for
+both builds. Commit or isolate local edits first. On each revision, run
+the same command and keep the entire directory the runner prints.
+
+```bash
+node scripts/native-bench.mjs --themes=forest,black-hole --quality=High --repeat=3 --seconds=18 --backend=webgpu
+node scripts/native-bench-compare.mjs path/to/earlier-run path/to/later-run > comparison.json
+```
+
+Run the second command once from the newer checkout. It rereads every raw
+trial. A mismatched plan, machine, browser, renderer, GPU, dirty build or
+failed trial stops the comparison with exit code 2. At least two passes
+per build are required. Driver versions and background load need manual
+verification.
+
+The tool compares rest and the two storms independently. Across all passes
+in a window, canvas size, pixel ratio, theme quality, event count and
+median and p95 draws must match. Median and p95 triangle counts may vary
+by at most 2%. Missing evidence or a mismatch excludes that window, omits
+its metrics and sets exit code 1. Inspect the exclusion before rerunning.
+
+Each metric includes the median and range across passes. Delta and percent
+use later minus earlier. A zero baseline leaves percent null. A null metric
+means a sample was unavailable in at least one pass. Treat overlapping
+ranges as inconclusive. Separate ranges are a reason to investigate,
+without implying statistical significance or proving a GPU speedup.
+
 ## Complementary multiplayer check
 
 With Playwright and its Chromium installed, run `npm run dev` and use another terminal after the
