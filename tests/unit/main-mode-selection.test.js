@@ -298,6 +298,83 @@ describe('mode card startup across overlapping requests', () => {
         expect(theme.switchTheme).not.toHaveBeenCalled();
     });
 
+    it('warms only the world selected when the graphics backend becomes ready', async () => {
+        const { ThemeManager } = await import('../../src/themes/theme-manager.js');
+        const theme = new ThemeManager(null, { assetManager: {} });
+        app.themeManager = theme;
+        const initialized = [];
+        const started = [];
+        function Scene(name) {
+            this.name = name;
+            this.init = () => { initialized.push(name); };
+            this.start = () => {
+                started.push(name);
+                this.hasStarted = true;
+            };
+            this.pause = () => {
+                this.lifecycleState = 'paused';
+                this.isPaused = true;
+                return true;
+            };
+            this.cleanup = () => {};
+        }
+        for (const name of ['forest', 'ocean']) {
+            theme.themeRegistry.set(name, async () => ({ default: Scene.bind(null, name) }));
+        }
+        const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(queueMicrotask);
+        const backend = deferred();
+        theme.preloadAsyncRenderPipelines = vi.fn(() => backend.promise);
+        try {
+            await theme.switchTheme('forest');
+            const warm = app.warmInitialThemeForFirstEntry();
+            await Promise.resolve();
+            expect(theme.preloadAsyncRenderPipelines).toHaveBeenCalledOnce();
+            await theme.switchTheme('ocean');
+            backend.settle();
+            await warm;
+            expect(initialized).toEqual(['forest', 'ocean']);
+            expect(started).toEqual(['ocean']);
+            expect(theme.pendingThemeName).toBe('ocean');
+            expect(theme.pendingThemeInstance.name).toBe('ocean');
+        } finally {
+            frames.mockRestore();
+            theme.cleanup();
+        }
+    });
+
+    it('does not request the menu backend once the mode card owns startup', async () => {
+        const theme = skippedIntro();
+        theme.preloadAsyncRenderPipelines = vi.fn();
+        theme.prewarmTheme = vi.fn();
+        manager.beginSelection();
+        await app.warmInitialThemeForFirstEntry();
+        expect(theme.preloadAsyncRenderPipelines).not.toHaveBeenCalled();
+        expect(theme.prewarmTheme).not.toHaveBeenCalled();
+    });
+
+    it('leaves scene creation to online entry if Play wins the race with backend loading', async () => {
+        const theme = skippedIntro();
+        const online = directOnlineStart(theme);
+        const backend = deferred();
+        const cover = deferred();
+        theme.preloadAsyncRenderPipelines = vi.fn(() => backend.promise);
+        theme.prewarmTheme = vi.fn();
+        await app.loadInitialTheme();
+        const warm = app.warmInitialThemeForFirstEntry();
+        await Promise.resolve();
+        expect(theme.preloadAsyncRenderPipelines).toHaveBeenCalledOnce();
+        overlay.waitForCinematicLoadingOverlayPresented.mockReturnValueOnce(cover.promise);
+        const card = select('online-multiplayer');
+        backend.settle();
+        await warm;
+        expect(online.onActivate).not.toHaveBeenCalled();
+        cover.settle();
+        await card;
+        expect(theme.prewarmTheme).not.toHaveBeenCalled();
+        expect(theme.resumeThemes).toHaveBeenCalledOnce();
+        expect(online.onRuntimeReady).toHaveBeenCalledOnce();
+    });
+
     it('keeps the latest choice when the previous card is still preparing the theme', async () => {
         const preload = deferred();
         app.themeManager.preloadAsyncRenderPipelines = vi.fn().mockReturnValueOnce(preload.promise);
