@@ -1,5 +1,15 @@
 # Multiplayer command delivery during recovery
 
+The original freeze fell from 1472 to 384 ms in a controlled replay.
+Across 360 simulated matches per build, pauses over one second fell
+from 83 to 62 and repeated recovery chunks from 856 to 141. The
+remaining worst pause was 1520 ms on a different connection. Late
+inputs on capped links still need investigation. No change to visual
+settings, gameplay rules or saves.
+
+See the [comparison](#2101-cet--full-link-comparison), [risks](#outstanding-p1-risks)
+and [verification](#final-verification).
+
 Started 2026-12-29 20:15:04 +01:00 Europe/Stockholm.
 Branch codex/serenity-performance-2026-12-29, starting commit
 cb72780fd07af0b960531da71837786d92bc82c9. Index, tracked and
@@ -236,3 +246,28 @@ result again. The following are separate sets and can overlap.
   passed. Left the existing build directory and deployments untouched.
 
 Next run the full suite separately, then verify the branch and bundle.
+
+## Final verification
+
+2026-12-29 21:26 CET. Verified 677564bc before and after the full
+suite, with the same code as fd6c2d01. Ran
+`taskset -c 0,2,3 npm test -- --maxWorkers=2 --no-cache --reporter=verbose`.
+In 1084.53 seconds, 1753 files passed, 33805 tests passed and none
+failed. The same three skips cover two Three.js hook cases and one
+Crystal Cave shader. All 3796 tests in the 241 selected multiplayer
+files passed without skips, including 22 new regression cases. No
+new memory-controller kills.
+
+Reviewed the eight changed files against cb72780f and checked whitespace.
+No WIP, failed checkpoints or uncommitted source. This last update only
+changes the report. The task branch is local. Main and the local
+origin/main reference remain at 4153bd41. No push, merge or deployment.
+
+Use `git log -1 --oneline` or the kit's LOCAL_HEAD.txt for the tip.
+The kit includes a Git bundle since 4153bd41, exact commands in README.md,
+test helpers, paired measurements and a two-machine Steam checklist.
+After setup use `bash "$kit/replay.sh" pins` for the targeted replay,
+then `bash "$kit/replay.sh" matrix` for unmodified comparisons.
+Start by tracing reliable line-clear delivery on link 437.
+Also compare late movements at host lock on 22038 and 849398. Live Steam,
+controller behavior and GPU frame times still require real hardware.
