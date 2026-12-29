@@ -508,3 +508,35 @@ QA_CPU=2 bash "$kit/verify-cpu.sh"
 The room driver runs the input trace too. Use fresh tags or a fresh
 kit for repeats. Next check lobby entry, visible play and repeated
 recoveries on separate Chromium processes with the effects enabled.
+
+## 13:00 CET. First online visit on a fresh development server
+
+- After bf181bfa the first two-browser run exposed a P1 regression.
+  Vite 7.3.8 discovered fflate at lobby entry, rebuilt its dependency
+  cache and reloaded the page. That destroyed the running session.
+  The probe then failed with "window.__getMode is not a function".
+  The Vite log named the new dependency. Production uses a prebuilt
+  bundle. The regression required a fresh development cache.
+- 3eff1a44 explicitly includes fflate in vite.config.js. The new
+  tests/unit/online-vite-deps.test.js loads the real serve configuration.
+  It failed without the include. All 36 tests passed with it. A fresh
+  disposable server had the codec among 24 optimized dependencies before
+  joining. No HMR reload. Both clients reached play, 32/32 keys were
+  handled synchronously and the guest unfroze in 336 ms. Inspected
+  the list, ready room, opening and playing screenshots. Both boards,
+  previews, standings, Forest lighting and particle effects were visible.
+  The harness switches the limit to 99 frags after the lobby capture.
+- Explicit lint on the root config, outside the project's src lint
+  scope, found 267 existing errors and a warning. A first multiline
+  change added two indent findings. Kept the dependency list on its
+  original lines. Rechecked the effective include and test lint. Verify
+  the exact before and after counts and repeat the suite and build
+  at this checkpoint. The gameplay and shipped source are unchanged.
+
+```bash
+taskset -c 3 node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-vite-deps,boot-static-import-graph,online-lobby-lifecycle,main-mode-selection,ffa-resync-compression}.test.js
+CPUS=0,1,2,3 bash "$kit/verify-chromium.sh"
+```
+
+Remaining work is paired entry, repeated browser recovery, the isolated
+retry experiment and verification against 3eff1a44. All Git saves verified.
