@@ -265,6 +265,13 @@ describe('asking to play again', () => {
         expect(peer.getLocalPlayer().isAlive).toBe(false);
         expect(occupied(local)).toBe(occupied(remote));
         expect(occupied(local)).toBeGreaterThan(0);
+        // The packed snapshot supplies a display fragment per cell. Even a
+        // repeated knockout frame must preserve the single connected slab.
+        expect(local.lockedPieces).toHaveLength(1);
+        host.broadcastGameState();
+        wire.drain();
+        expect(local.lockedPieces).toHaveLength(1);
+        expect(local.lockedPieces[0].shape.flat().filter(Boolean)).toHaveLength(occupied(remote));
         expect(local.piecesPlaced).toBe(remote.piecesPlaced);
         expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
         expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBe(before);

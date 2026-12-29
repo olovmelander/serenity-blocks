@@ -242,3 +242,21 @@ Passed all 20 partitions, 84 elections, both sets of 17 lifecycle
 checks and 48 mixed-version matches with 32 rematches. Both host
 directions agreed on all 192 results. Source and release gates passed.
 Next finish the build, broad matrix, eight-player soak and full suite.
+
+## 17:35 CET. P1 preserve physical pieces on a confirmed knockout
+
+The first full run started at 20cd64c8. Two unchanged placement tests
+failed at 0 and 160 ms delay on 64fd81a4. Both passed on 420f0058.
+The score was correct but the packed snapshot in 0abd9aac replaced
+11 locked tetrominoes with 44 individual display cells. A new check
+also reproduced 198 fragments for one connected garbage slab.
+
+Reuse the promotion path to reconstruct the local pieces after restoring
+blind times. The test checks the grouped body after a second snapshot.
+All 625 tests in 24 files passed including online-session-placement.
+The first comment brought the owner one line above the architecture
+limit. Clarified comments, kept the baseline unchanged and repeated
+the three failing cases, ESLint and architecture. All passed with
+12 existing length warnings. Next repeat the simulations, release
+gates, production build and full suite. Disregard the initial suite
+for final verification because this correction landed during it.

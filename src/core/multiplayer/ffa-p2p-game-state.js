@@ -2590,11 +2590,12 @@ export class FFAGameStateP2P {
                 if (adoptBoard && ownsLocalPiece) {
                     this._reconcileLocalPiece(player.gameState, playerData.currentPiece);
                 }
-                // Hidden cells come with an adopted board (blind.js); a board we own keeps
-                // its own, which it takes from the same queue entries as the host.
+                // Only adopted boards receive the host's hidden cells.
                 if (adoptBoard && playerData.blind !== undefined) {
                     restoreBlindSnapshot(player.gameState, playerData.blind);
                 }
+                // Rejoin packed cells into local pieces after restoring their blind times.
+                if (adoptBoard && knockedOut) promoteOpponentBoard(player.gameState);
 
                 // Reconstruct the garbage queue from the host snapshot (drives the GARBAGE
                 // meter + the peer's predicted insertion). The peer NEVER enqueues locally
