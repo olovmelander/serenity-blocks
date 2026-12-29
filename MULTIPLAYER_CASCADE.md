@@ -181,3 +181,75 @@ QA_CPU=1 bash "$kit/steam-examples.sh"
 
 Next check four more eight-player links, the hour soak, the mixed-build
 and migration matrices and the full release checks.
+
+## 15:57 CET. Paired games, timer cleanup and the deciding frame
+
+Verified c133b402a635d0db4f9960cfc09a19a3ac8c054c, clean checkout.
+The joining machine now records repairs. All simulation changes are in
+14c1228c. The main 264 games used that code. The additional 24 games
+also included the new diagnostics. Both used 04f4e248 as the control.
+
+The Linux x64 runner used Node 24.22.3 on an AMD EPYC 9V45 with four
+CPUs of quota. The tests drive separate instances of the actual game
+loop with fake clocks and serialized mock traffic. No rendering, warm-up
+or FPS measurement. Two and four seats use 16 ms ticks. Eight use V2
+snapshots with frame intervals of 33, 7, 16, 32, 17, 4, 10 and 20 ms.
+The main runs repeated 20 links at two and four seats, four links at
+eight seats, then four more at eight. Three two-minute matches per
+profile and link. The bot policy, initial seeds, settings and schedules
+match. After a different outcome, later moves and packet draws can vary.
+Lossy adds 50–150 ms delay, 5% loss, 5% duplication and 10% reordering.
+Poor Wi-Fi adds 80–240 ms, 8% loss, 2% duplication, 15% reordering and
+bursts of three drops. See the review kit for seeds and transport code.
+
+Each active hold measures time spent frozen during recovery while alive
+with a controllable piece and no local cascade. Samples are 16 ms apart.
+Both arms played 288 games including 192 rematches. The 1,224 results
+per build agreed exactly with that game's host. Zero send or decode
+failures, stuck holds at exit or leftover timers.
+
+| Recovery metric | 04f4e248 | New | Difference |
+| --- | ---: | ---: | ---: |
+| Active hold time | 804,096 ms | 787,856 ms | −16,240 ms (2.02% less) |
+| Per remote seat minute | 429.51 ms | 420.84 ms | −8.67 ms |
+| Holds affecting control | 1,854 | 1,818 | −36 |
+| Median / p95 | 384 / 848 ms | 384 / 848 ms | 0 |
+| p99 / maximum | 1,152 / 1,872 ms | 1,120 / 1,792 ms | −32 / −80 ms |
+| Over one second | 34 | 31 | −3 |
+| Stale placement rejections | 4,211 | 3,783 | −428 |
+| Sampled input, snapshot and recovery bytes | 2,337,671,742 | 2,337,876,820 | +0.009% |
+
+The byte counts exclude other traffic and Steam packet overhead.
+Of 1,897 freezes on the new code, 1,887 completed at or above the
+required input sequence. Ten ended with sync shutdown. Control had
+1,937 freezes, 1,926 completed and 11 shutdowns. No unmatched freeze.
+111 locks were corrected locally. One correction need not save one
+freeze. Both arms include rejected inputs and interrupted transfers.
+See expired.json for totals.
+
+- On 731921 case 7, unrestricted recovery reduced total time held
+  11,424 → 6,464 ms, maximum 1,872 → 864 ms. On the main 264 games the
+  total fell 765,664 → 749,024 ms. On the additional 24 eight-seat
+  games it rose 38,432 → 38,832 ms, with 3 → 1 holds over a second.
+- Two-seat poor Wi-Fi improved 5.81% with 13 better and seven worse
+  links. Holds over a second rose from two to three. Four-seat clean
+  stayed at zero. Four-seat lossy improved 0.74%. Four-seat poor Wi-Fi
+  was unchanged, including 1,792 ms on 251227.
+- Across 96 three-game comparisons 22 improved, 12 worsened and 62
+  tied. Excluding 731921 still saves 1.11% overall. Resampling the 26
+  distinct link seeds as groups 10,000 times gave a central 95% range
+  of −5.20% to +0.83%. This is a sensitivity check on selected links.
+  The overall change is within sample variation.
+
+The final local grids differed from the host at loop exit in 274 control
+and 260 new views. These are inactive boards. They can advance during
+result confirmation. On 1217, case 3, round three, P2 retained four
+deaths locally while the confirmed result had three on both versions.
+The first display replay used the wrong bot streams. Replaying with
+the exact same streams and rematch seeds reproduced all seat metrics
+and final states. Both scoreboards showed three on all four clients.
+All 48 board presentations matched the deciding frame per build.
+
+Next check the independent duel seeds, wider multiplayer matrix and
+full suite. The simultaneous-cascade wait itself is still possible.
+Do not reduce the host's consistency requirements to shorten it.
