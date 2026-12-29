@@ -248,3 +248,34 @@ send failures, decode failures or residual timers.
 Next run the full suite on this fixed snapshot with two workers in
 isolation. Reproduction scripts and summarized evidence are in the
 local review kit. Use its README for setup and exact commands.
+
+## 20:13 CET | Final verification and recovery
+
+Verified 27dfa70f8dd56aa225f029408d8a7ebf4bdc6829 before and after the
+isolated suite. Its game and tests match the last code commit
+f4ac5cfa0c82d06c1c4f8941f707abd8de03cf69. The final update is
+documentation only. Read the tip with `git log -1 --oneline` or
+LOCAL_HEAD.txt in the verified bundle kit.
+
+- `taskset -c 0,2,3 npm test -- --maxWorkers=2 --no-cache --reporter=verbose`
+  passed in 1198.23 s. All 1753 files passed. 33783 passed, zero
+  failed. Three existing skips covered two Three.js hook cases and
+  one Crystal Cave shader case. All 3774 checks in the 241 selected
+  multiplayer files passed without skips. The knockout test and High
+  Coast passed. The memory controller recorded no new worker kills.
+- No additional source changes since the repeated production build,
+  cross-version and endurance runs. The 56 existing repository lint
+  errors remain. No quality, renderer, rules or save changes.
+- Reviewed the diff from b8ee10c7 and checked whitespace. No open
+  WIP, failed commits or pending local tests. Everything stays on
+  codex/serenity-performance-2026-12-29. No push, merge or deployment.
+  The local main reference remains 4153bd41.
+
+For the next session, use the review kit's README to verify and
+fetch the Git bundle into a clone containing the main base. After
+configuration, run `bash "$kit/replay.sh" pins` to check the original
+two incidents. Use its capped, wifi, duels and fours commands for
+unrestricted comparisons. Preserve the final input and knockout
+checks while investigating link 870531. Test with two real Steam
+machines and representative graphics hardware before release.
+Rendered FPS and real Steam latency remain unmeasured.
