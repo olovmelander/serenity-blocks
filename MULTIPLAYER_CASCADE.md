@@ -333,3 +333,84 @@ from the same runner, using separate scenarios and counts.
 
 Next finish the mode and spectator matrix. Run full Vitest on the
 clean tree without any other CPU-heavy work. No changes pending.
+
+## 16:24 CET. Final checks and handoff
+
+The full run started and ended on the clean commit
+8b9649011a523c12389a568d1561b56d864774c5. The last runtime change was
+c133b402. The last regression test was f7bcb7d5. This handoff changes
+only this file. Find its SHA with `git log -1 --oneline` or read
+LOCAL_HEAD.txt in the review kit.
+
+**Vitest passed.** 33,736 tests in 1,752 files, 1,112.62 seconds.
+34 more passing checks than the previous session. No failures. The
+same three conditional skips were two Three.js r187 checks and Crystal
+Cave at Minimal. The multiplayer subset passed all 3,727 tests in 240
+files. Direct ESLint on all eight changed JavaScript files had zero
+errors and the same 12 line length warnings. No rules disabled.
+
+**Integration passed.** The 86-match mode matrix includes the 42-game
+sweep. 410/410 results agreed, 28 spectator views and 50 rematches.
+Standard, Blind, Full Blind, Hot Potato, cancellation and Survivor ran.
+Both formats retained the same comparison counts as the prior build.
+Of 3,844 board comparisons, 15 were a piece ahead and 12 were inactive
+grids. No unexplained physical differences remained. On the fixed 65 ms
+link, four death counters showed the same two as the live host while
+snapshot 1818 was 85 ms old and still showed one. Reproduced on the
+prior build. 548 of 549 transfers completed. One was stopped on sync
+shutdown in natural case 4 on both builds. No failed rematch, exhausted
+retry budget, send or decode failure, or remaining simulation timer.
+
+### Reproduce
+
+See README.md in the local review kit for the exact commits, worktree
+setup, additional seed pairs, comparison scripts, packaging checks and
+full commands. The kit includes scripts and summaries outside Git.
+From the candidate checkout after configuration, choose available CPUs.
+
+```bash
+qa="$kit/qa-tools"
+export QA_CPU=1
+bash "$kit/one-lock.sh"
+bash "$kit/lock-fuzz.sh" trial1
+bash "$kit/steam-examples.sh"
+bash "$kit/clean-case.sh"
+bash "$qa/cross-verify.sh" candidate Final "$QA_CPU"
+bash "$qa/coverage-matrix.sh" candidate Verified "$QA_CPU"
+bash "$kit/room-pairs.sh"
+bash "$kit/eight-seats.sh" fixed
+bash "$kit/extra-seats.sh" 23 4096 7049 121229
+python3 "$kit/report-recovery.py" --extra
+bash "$kit/hour.sh" hourDrop candidate 281229 1217
+python3 "$kit/terminal.py"
+bash "$kit/new-duels.sh"
+python3 "$kit/report-recovery.py" --fresh
+CHECK_CPUS=2 bash "$qa/verify-source.sh" stable
+npm run check:release-gates
+node scripts/ts-ratchet-check.mjs
+CPUS=0,2,3 WORKERS=3 bash "$qa/full.sh" final
+npm run build
+install -Dm644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
+npm run check:pages-artifact
+CI=true npm run check:ip-strings
+```
+
+### Remaining work in priority order
+
+1. **P1.** Measure reliable delivery on Steam using the updated
+   docs/TWO_MACHINE_STEAM_VALIDATION.md section E. Record transfer
+   size, retransmissions and control holds across a rematch. Start
+   with 251227 and the 770383 duel delayed at READY. Avoid guessing
+   at retry thresholds from mock data.
+2. **P1.** Keep testing overlapping cascades with independent input
+   streams. Candidate four-player Wi-Fi still has 26 holds above one
+   second. Unproven repairs must still wait for safe world capture.
+3. **P2.** Run the High preset and native GPU benchmark on a gaming
+   machine. This session did not measure hardware FPS, controller
+   latency, display quality or real Steam transport. No changes to
+   graphics, effects, scoring or speed.
+
+All checkpoints are local to codex/serenity-performance-2026-12-29.
+Starting SHA and prior published baseline are at the top. Reviewed
+all 11 changed files and ran `git diff --check 04f4e248 HEAD`. No
+failed checkpoint, unresolved edit or WIP. No push or deployment.
