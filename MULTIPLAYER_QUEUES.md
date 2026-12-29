@@ -172,3 +172,55 @@ every 16 ms. Later commands, boards and loss draws may differ.
 
 Next finish the independent 40-link sample, final-board presentation,
 long session and source checks. Run the production and full suite gates.
+
+## 22:13 CET | Extra connections and release checks
+
+Verified 16799df7, same application and tests as d657aabf. All changes
+remain local. No changes to gravity, lock timing, rendering or audio.
+
+- The original capped sample had 25 stale commands on 12 pieces at
+  cb72780f, 58 on 21 at 86efc5d5 and 59 on 21 here. Matched all 11
+  affected earlier links to saved timing files. The corresponding move,
+  rotation and drop counts were 17/0/8, 39/0/19 and 41/1/17. Of the 59
+  here, 57 were sent before observed lock. The 25 to 58 increase on
+  these links is real. It did not repeat on a new set of 40 links.
+- With the same four-player conditions and 40 new seeds selected
+  before testing, the three builds respectively rejected 39, 34 and 38
+  late commands in 120 games each. The 34 to 38 change ranged from
+  −27 to +41 in paired resampling. The earlier 25 to 58 result alone
+  cannot establish a general regression. Late movement remains open.
+- In this independent sample the two fixes cut host wait from 44011
+  to 26577 ms (−39.61%). Active time fell 813872 to 786048 ms
+  (−3.42%, range −9.52 to +3.00%). Median 416 to 400, p95 784 to 768,
+  p99 1024 to 1040 ms. Long holds rose 22 to 23, maximum unchanged
+  at 1504 ms. On 4563431 three retries on the first repair packet
+  accounted for most of that delay. All 567 scoped repairs applied.
+  One full transfer on 6084127 stopped at match end. All results agreed.
+- The wider mode and transport matrix passed 86 matches including 50
+  rematches. 410/410 results agreed, 28 from spectators. Confirmed
+  450/450 transfers. Zero abandoned timers, exhausted retries, send
+  or decode errors. The 42-game comparison matched 996/996 displayed
+  boards and pieces on the deciding frame. Raw internal boards differed
+  547 times after confirmation. The live sample recorded 3711 same-frame
+  and 594 same-ack comparisons, 16 unavailable streams, 8 local pieces
+  one placement ahead and 479 differences in unused queue fields.
+- Three 20-minute eight-player Wi-Fi rounds at level 5 with progression
+  ran 165375 commands, 39782 drops, 260 respawns and 316/316 repairs.
+  24/24 agreed, no send or decode failures or timers left. Simulated
+  freeze time including inactive periods was 136297 ms vs 136096
+  previously. Worst 1184 ms both times. Stale placements 2063 to 2116,
+  expired 11 to 21. This single endurance run shows no latency gain.
+- Typecheck, boundaries, architecture, theme lifecycle, lint and TS
+  ratchets and release checks passed. Changed files had 0 lint errors
+  and 16 warnings. Repository lint remains at 56 pre-existing errors
+  and 2773 warnings. Store release still needs a Steam AppID and
+  privacy contact. Built an isolated copy of the materialized files
+  at 16799df7 with npm run build. 2485 modules, 63 s, 1402 KB main
+  static closure. Mixed import and large chunk warnings remain.
+  The Pages artifact and IP checks passed locally using the omitted
+  review page verified against its tracked Git blob. No deployment.
+
+Next run the full suite alone with two workers. See README.md in
+the replay kit for the commands including pins, matrix, late, fresh,
+earlier, cross-verify, coverage-matrix and hour. The archived temporary
+simulation logs were compared against the originals before cleanup.
