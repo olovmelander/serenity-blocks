@@ -253,3 +253,26 @@ All 48 board presentations matched the deciding frame per build.
 Next check the independent duel seeds, wider multiplayer matrix and
 full suite. The simultaneous-cascade wait itself is still possible.
 Do not reduce the host's consistency requirements to shorten it.
+
+## 16:00 CET. Keep the final free step in the safety check
+
+Verified 5cb9447f. Another input stream exposed one 128 ms recovery
+even with no artificial latency. On link 35122, seed 517564, case 0,
+the first match reached placement 50 with input 204 fully acknowledged
+at 45,640 ms. Three garbage rows had grounded the host's I piece.
+On P3 the same piece at (3,2) was still falling. Both builds correctly
+chose full recovery at 45,704 ms. The boards agreed by 45,880 ms.
+The test kit reproduces this with clean-case.sh on both versions.
+
+Added a gravity lock regression that exercises the same guard. Copying
+a legal pose alone would be unsafe. Removing the extra free step on
+a disposable copy made the test fail with an incorrect agreement.
+The real game passed all 92 tests in the four related files and scoped
+ESLint passed. No runtime change.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{ffa-gravity-lock,online-session-gravity-recovery,online-session-attack-parity,ffa-net-event-log}.test.js
+```
+
+Next record the 36 new seed pairs and finish the display and mode
+checks. Last game code c133b402.

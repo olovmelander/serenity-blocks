@@ -167,3 +167,21 @@ it('still requests exact recovery for an unexplained difference', async () => {
     expect(recover).toHaveBeenCalledTimes(1);
     expect(local.lockedPieces.at(-1).x).toBe(2);
 });
+
+it('requires full recovery when the corrected stack would ground the falling piece', async () => {
+    const { state, view } = await crossedLock();
+    const landing = getGhostLandingY(seat.gameState);
+    expect(getGhostLandingY(local)).toBeGreaterThan(landing);
+    // The piece fits at this height on both boards. Only the host is
+    // touching the stack, so the clock on the peer cannot stand in for it.
+    view.currentPiece.y = landing;
+    local.currentPiece.y = landing;
+    const recover = vi.spyOn(peer, '_requestResync');
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(local.lockedPieces.at(-1)).toMatchObject({ x: 2, y: 22 });
+    expect(local.currentPiece.y).toBe(landing);
+});
