@@ -96,3 +96,25 @@ node_modules/.bin/eslint src/core/multiplayer/ffa-input-batching.js src/core/mul
 
 Next compare the same 264 matches, partition, host migration, mixed builds
 and longer rounds, then verify the full suite and build.
+
+## 14:24 CET. P2 Steam validation was skipping jitter
+
+Verified 28e879e7, the latest game change. The old second URL in
+docs/TWO_MACHINE_STEAM_VALIDATION.md set a delay range but left the
+harness disabled even on a clean dev profile. In production the
+range was also zero. The first loss preset worked. Corrected the
+opt-in and added a separate hard-drop scenario with a read-only
+host event query. Live Steam remains unverified.
+
+- The kit's check-steam-examples.mjs reads the actual URLs. It failed
+  on the old instructions and passed on both development and production
+  configuration with the new ones. The added example schedules 160 ms
+  for the copy and 530 ms for reliable delivery before native transit.
+- Ran all 16 network impairment tests and both console expressions
+  against serialized game sessions via bash "$kit/steam-examples.sh".
+  The first fixture needed a window stub. The next exposed the initial
+  lobby transfer in the results. Filtering for active play produced
+  exactly the two expected input receipts. All checks passed.
+
+Next investigate the tail on links 731921 and 251227 and finish
+the larger regression matrix. The working game stays on 28e879e7.
