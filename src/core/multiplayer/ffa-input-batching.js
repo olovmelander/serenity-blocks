@@ -922,7 +922,7 @@ export function drainFfaInputBatches(game, onlySteamId = null) {
 }
 
 /** Validate, reassemble, schedule, and rate-brand one peer input packet. */
-export function processFfaInputBatch(game, steamId, packet, timestamp) {
+export function processFfaInputBatch(game, steamId, packet, timestamp, ready = undefined) {
     if (!game?.isHost) return;
     const player = game.players?.get?.(steamId);
     if (!player || steamId === game.localPlayerId) {
@@ -932,7 +932,7 @@ export function processFfaInputBatch(game, steamId, packet, timestamp) {
     const hint = packet?.dropHint !== undefined;
     if (hint && (packet.inputs !== undefined || packet.fixedTickGroupId !== undefined
         || hostGroupsByGame.get(game)?.has(steamId) || futureInputsByGame.get(game)?.has(steamId))) return;
-    const batchData = hint ? { inputs: readDropHint(game, steamId, player, packet) } : packet;
+    const batchData = hint ? { inputs: readDropHint(game, steamId, player, packet, ready) } : packet;
     const packetInputs = batchData?.inputs;
     if (!Array.isArray(packetInputs)) return;
     if (packetInputs.length > FFA_INPUT_BATCH_LIMIT) {

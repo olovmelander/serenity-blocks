@@ -9,7 +9,8 @@ import { MessageTypes } from '../../network/message-types.js';
 import { isFfaRoundClosed, normalizeFfaRoundSeed } from '../ffa-round-policy.js';
 import { predatesRespawn } from './respawn.js';
 import { applyFfaResyncSidecar, snapshotAfterRecovery } from './resync-sidecar.js';
-import { stageFfaInputRecovery } from '../ffa-input-batching.js';
+import { processFfaInputBatch, stageFfaInputRecovery } from '../ffa-input-batching.js';
+import { recoveryDropHint } from './drop-hint.js';
 import {
     abortResyncTransfersForPeer,
     handleResyncAck,
@@ -74,11 +75,18 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
     });
     registry.register(MessageTypes.GAME_STATE_RESYNC_READY, (msg) => {
         if (!game.isHost) return;
+        const first = game.hostResyncInputBarriers?.get(msg.from)?.status === 'prepare';
         const ready = acceptHostResyncReady(game, msg.from, msg.data);
         if (!ready) return;
         // PREPARE retries can elicit a second READY while the original
         // transfer is still awaiting acknowledgments on a slow link.
         if (outgoingResyncFor(game, msg.from)?.inputBarrier?.requestId === ready.requestId) return;
+        // Only the first authenticated reply may carry the missing final drop.
+        // Run it through normal command validation before checking the fence.
+        if (first && ready.acceptsBoard && msg.data.dropHint !== undefined && ready.reason === 'desync_detected'
+            && supportsBoardRepair(game, msg.from)) {
+            processFfaInputBatch(game, msg.from, msg.data, msg.timestamp, ready);
+        }
         game.queueResync(msg.from);
     });
 }
@@ -100,7 +108,9 @@ export function drainFfaPeerResyncInputBarrier(game) {
             // waits for contiguous input and an idle capture, whichever wins.
             if (sent !== false) {
                 try {
-                    network.sendUnreliableNoDelay?.(host, MessageTypes.GAME_STATE_RESYNC_READY, payload);
+                    const drop = payload.boardRepair && recoveryDropHint(game, fence.inputFence);
+                    const hint = drop ? { ...payload, ...drop } : payload;
+                    network.sendUnreliableNoDelay?.(host, MessageTypes.GAME_STATE_RESYNC_READY, hint);
                 } catch {
                     game._recordNetEvent?.('resync_ready_hint_failed');
                 }

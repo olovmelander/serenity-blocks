@@ -55,10 +55,13 @@ rejecting the transfer.
   contiguous acknowledgement through that sequence and the simulation is idle. The reliable payload
   echoes the exact request/fence/ack tuple, which the peer preflights against the sidecar before applying,
   pruning acknowledged history, and unfreezing.
-- Each reliable `READY` may also travel as one identical no-delay copy. This lets the host learn
-  the fence even when a reliable retransmission is holding up the peer's queue. Both copies use
-  the same authenticated handler. Neither authorizes an early snapshot, changes the deadline on
-  duplicate delivery or replaces reliable delivery of input history, recovery chunks or ACKs.
+- Each reliable `READY` may also send the same fence on the no-delay lane. When a predicting FFA
+  player just hard-dropped (within 80 ms), the fast reply can include the existing bounded
+  drop hint for that placement. Only the first accepted reply for a board mismatch can offer it.
+  The host checks the session, round, migration, life, placement and final command number.
+  Unseen commands must form a contiguous suffix and pass the normal input and rate checks.
+  Missing, invalid and stale hints leave the reliable path intact. Duplicates cannot extend
+  the deadline or advance the fence. Input history, chunks and ACKs still travel reliably.
 - A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
   for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
   if it is at least 4 KiB and shrinks. Even one chunk can span multiple transport packets after
