@@ -455,9 +455,14 @@ function* triggerSteps(board, known, weights, allowUnknown, probe, sliced, obser
     const canBound = !play || (play.weights.tLines >= 0 && (play.flat || play.weights.tSquare >= 0));
     const reachable = new Map();
     let previewShots;
-    for (let y = Math.max(board.top, board.first); y < board.height; y++) {
+    // A straight drop can fill a row only if every gap is open from above.
+    // Hidden rows also block columns, even though they cannot score a clear.
+    let open = FULL;
+    for (let y = board.top; y < board.height; y++) {
         const missing = FULL ^ board.rows[y];
-        if (!missing || bits[missing] > 4) continue;
+        open &= missing;
+        if (!open) break;
+        if (y < board.first || open !== missing || bits[missing] > 4) continue;
         for (const {
             key, form, x, dy,
         } of triggerAlignments(missing)) {

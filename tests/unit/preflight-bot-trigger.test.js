@@ -4,7 +4,9 @@ import {
 import {
     COLS, HIDDEN_ROWS, ROWS, SHAPES,
 } from '../../src/core/constants.js';
-import { GRAVITY_WEIGHTS, searchGravity } from '../../src/core/ai/gravity-search.js';
+import {
+    GRAVITY_WEIGHTS, reachableTrigger, readGravityBoard, searchGravity,
+} from '../../src/core/ai/gravity-search.js';
 import { VERSUS_WEIGHTS, versusTrigger } from '../../src/core/ai/versus-evaluation.js';
 import * as cascade from '../../src/core/stillfall/stillfall-cascade.js';
 
@@ -45,6 +47,20 @@ function rootProbes(rows, play) {
 
 describe('versus bot trigger probes', () => {
     const well = Array(4).fill('#########.');
+
+    it('stops scanning buried gaps once every column has a blocker, including hidden rows', () => {
+        const grid = Array.from({ length: 100 }, (_, y) => {
+            const row = Array(COLS).fill({ id: y + 1 });
+            row[y < HIDDEN_ROWS ? COLS - 1 : 0] = null;
+            return row;
+        });
+        const board = readGravityBoard(grid);
+        const readBottom = vi.fn(() => board.rows.at(-1));
+        const rows = Array.from(board.rows);
+        Object.defineProperty(rows, rows.length - 1, { get: readBottom });
+        expect(reachableTrigger({ ...board, rows }, ['I'])).toBe(0);
+        expect(readBottom).not.toHaveBeenCalled();
+    });
 
     it.each([false, true])('keeps the I payout and pacing with flat attacks set to %s', (flat) => {
         const play = { weights: VERSUS_WEIGHTS, minAttackLines: 2, flat };
