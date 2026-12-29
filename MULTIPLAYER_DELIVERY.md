@@ -124,3 +124,76 @@ experiment. Repeated the checks independently on the actual source.
 Next run all three 40-link sets on fd6c2d01 with the optimization
 enabled from the start. Check older hosts and peers, partitions, final
 boards, rematches, the long session, build and complete suite.
+
+## 21:01 CET | Full link comparison
+
+Verified 0abf2871. Source fd6c2d01bf41a1c034f8bf37cd5b075fb7324c8c.
+Linux x64, AMD EPYC 9V45 virtual CPUs, four CPUs of quota, Node 24.22.3,
+Vitest 4.1.12. Local independent sessions with serialized messages and
+simulated clocks. No renderer, GPU measurements or live Steam.
+
+- Per build, 40 link seeds × three successive two-minute matches in
+  each of three scenarios. Start seed 517564 at level 1 with four
+  players, 7938 at level 9 in duels. Production loops and the same
+  seeded playing policy from the first move. No warm-up exclusion.
+  Wi-Fi uses 80–240 ms delays, 8% loss with 5% bursts of length 3,
+  2% duplication and 15% reordering. The capped cases add a 2 Mbps
+  send queue per player. Sample every 16 ms. Count active holds only
+  outside the affected player's own physics and elimination.
+- Compared against cb72780f. Used the saved control traces from the
+  previous comparison for uncapped play and duels. All 40 repeated
+  capped four-player timing traces matched those controls exactly.
+  Inputs, later boards and packet draws can change after a repair.
+  The unrestricted runs include those effects.
+
+| Scenario | Total active ms | Over 1 s | Median ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four, Wi-Fi | 785552 → 723936 | 32 → 19 | 384 → 384 | 848 → 768 | 1088 → 1024 | 1440 → 1376 |
+| Four, capped | 838256 → 820448 | 42 → 39 | 432 → 416 | 832 → 800 | 1104 → 1088 | 1472 → 1520 |
+| Duel, capped | 339776 → 345760 | 9 → 4 | 384 → 384 | 768 → 752 | 1056 → 928 | 1328 → 1152 |
+
+- For total active time, 10000 resamples of the 40 paired links gave
+  middle 95% ranges of −14.10% to −1.11% for four-player Wi-Fi
+  (−7.84%), −6.69% to +2.63% with the cap (−2.12%) and −4.17% to
+  +7.95% in duels (+1.76%). Both capped totals are within variation.
+  The slowest samples involve different links. Median and tail times
+  describe recovery holds with positive active time.
+- Overall active time fell 1963584 → 1890144 ms (−3.74%) and holds
+  over one second fell 83 → 62 (−25.3%). Host wait after accepting
+  READY fell 164814 → 103437 ms (−37.24%). Delivery time changed by
+  only −0.55%. These phase totals also include zero-active spans.
+- Repeated chunks fell 856 → 141 (−83.53%). Of those, 757 → 129
+  were sent at or after the client's completion. Repeated JSON bytes
+  fell 5161460 → 805092. Across both capped tests total framed bytes
+  fell just 0.31%, measured before packet loss. Largest fast reply
+  carrying commands was 724 bytes, below the 1200-byte limit.
+- All 1200 result views per build agreed. No frozen final player,
+  decode or send failure, or remaining simulation timer. All 1182
+  targeted board repairs completed at their exact input fence.
+  Of 4344 starts the host confirmed 4319. Each of the other 25
+  transfer IDs matched a cancellation at round end. One full-state
+  transfer on 35122 started 48 ms before the end and was canceled
+  on both ends. The other 24 clients completed before or during
+  teardown. See receipts.py and audit-captures.py.
+
+### Outstanding P1 risks
+
+- Link 437 at 369192 ms in the capped four-player run produced the
+  1520 ms hold. Handshake 208 ms. P2's last drop 505 was already
+  176 ms old. Commands 502–505 needed another 448 ms at the host
+  followed by 260 ms of that player's clear. The board then took
+  604 ms, queued behind a reliable line-clear event. See trace-437.py.
+  Investigate that queue, preserving event order and delivery.
+- Stale placement rejections went 25 → 58 on capped four-player
+  links, 51 → 37 uncapped and 5600 → 5744 in duels. The capped
+  four-player increase merits follow-up. Of its 58 rejections, only
+  two matched a command already offered in a fast reply for that
+  seat and round. On the only same-tick match the host had already
+  acknowledged that sequence. This does not rule out an indirect
+  timing effect. Keep the guard against moving the next piece.
+  Replay 22038 and 849398 with host and peer lock timing.
+
+Reproduce with `bash "$kit/replay.sh" matrix` after the setup in the
+review kit. All nine analysis outputs and the three selected replays
+matched on independent reanalysis of the captures. Next finish the
+long session, deciding frames, build and complete suite.
