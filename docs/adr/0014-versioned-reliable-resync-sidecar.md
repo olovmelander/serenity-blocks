@@ -65,6 +65,10 @@ rejecting the transfer.
   During PREPARE for a board mismatch a stand-alone hard drop can still arrive,
   just like its reliable original. It cannot authorize a capture or set the fence.
   Once the host accepts READY only that first reply can supply commands through its fence.
+  A fast reply covers one piece. If pending inputs span placements and a live snapshot
+  first acknowledges the exact fence 250–499 ms after READY, the peer may repeat the
+  bare reply once before the ordinary PREPARE retry. A host change, a retry or an
+  inbound repair suppresses it. Reliable delivery and all capture checks still apply.
   After the host sends the entire matching capture, a new hard drop can overtake
   the final ACK. Its whole suffix must follow the captured input sequence. This
   neither changes the fence nor retires the transfer. The final ACK is still required.

@@ -190,11 +190,12 @@ it('cannot move a new spawn or mask a stale rejection after the host locks first
 // The reliable batch, its recovery replay and reliable READY can all sit
 // behind one retransmission. Deliver only the no-delay READY until recovery.
 async function recoverBatch({
-    delay = 16, clockShift = 0, last = hard, busyMs = 0,
+    delay = 16, clockShift = 0, first = left, last = hard, busyMs = 0,
 } = {}) {
     const { wire } = session;
-    left();
+    first();
     peer.flushInputBatch();
+    if (first === hard) await vi.advanceTimersByTimeAsync(32);
     last();
     peer.flushInputBatch();
     expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
@@ -542,3 +543,67 @@ it.each(['partial', 'unrelated', 'overlap', 'gap', 'move'])(
         expect(host.resyncTransfers.size).toBe(1);
     },
 );
+
+async function delayedReceipt({ first = hard, wait = 320, delay = 16 } = {}) {
+    const { ready, reliable } = await recoverBatch({ first, last: left, delay });
+    const batches = reliable.filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH);
+    host.network.handleMockP2PMessage(batches[0]);
+    await vi.advanceTimersByTimeAsync(32);
+    host.network.handleMockP2PMessage(batches[1]);
+    expect(seat.lastInputSeq).toBe(2);
+    await vi.advanceTimersByTimeAsync(wait - 32);
+    session.wire.pending.splice(0);
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+    return { ready, reliable, send };
+}
+
+it('confirms a delayed two-piece acknowledgment before PREPARE retries, without replaying inputs', async () => {
+    const { ready, reliable, send } = await delayedReceipt();
+    expect(ready.payload.dropHint).toHaveLength(1);
+    expect(peer.inputHistory.map((input) => input.data.placement)).toEqual([1, 2]);
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(peer.inputHistory).toHaveLength(0);
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(send).toHaveBeenCalledTimes(1);
+    const original = reliable.find((msg) => msg.msgType === MessageTypes.GAME_STATE_RESYNC_READY);
+    expect(send).toHaveBeenCalledWith(host.localPlayerId, MessageTypes.GAME_STATE_RESYNC_READY, original.payload);
+    expect(original.payload).not.toHaveProperty('dropHint');
+    expect(peer.resyncInputFrozen).toBe(true);
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    for (const msg of reliable) host.network.handleMockP2PMessage(msg);
+    await advance(128);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each([
+    ['one piece', { first: left }], ['prompt', { wait: 64 }], ['late', { wait: 512 }],
+    ['partial', {}], ['incoming repair', {}], ['host changed', {}], ['expired hint', { delay: 112 }],
+])('avoids another READY for a %s acknowledgment', async (scenario, options) => {
+    const { send } = await delayedReceipt(options);
+    if (scenario === 'partial') seat.lastInputSeq = 1;
+    if (scenario === 'incoming repair') peer.resyncBuffers.set('receiving', {});
+    if (scenario === 'host changed') peer.network.hostSteamId = 'new-host';
+    peer.syncFromHost(host.buildStateSnapshot());
+    if (scenario === 'prompt') {
+        await vi.advanceTimersByTimeAsync(256);
+        peer.syncFromHost(host.buildStateSnapshot());
+    }
+    expect(send).not.toHaveBeenCalled();
+});
+
+it('keeps reliable recovery working if a delayed confirmation fails to send', async () => {
+    const { send, reliable } = await delayedReceipt();
+    send.mockImplementationOnce(() => { throw new Error('unavailable'); });
+    peer.syncFromHost(host.buildStateSnapshot());
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(peer.resyncInputFrozen).toBe(true);
+    for (const msg of reliable) host.network.handleMockP2PMessage(msg);
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+});

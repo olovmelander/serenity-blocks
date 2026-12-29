@@ -29,6 +29,7 @@ import {
     commitValidatedPeerResyncCompletion,
     drainPeerResyncBarrier,
     getSatisfiedHostResyncRequirement,
+    RESYNC_INPUT_BARRIER_RETRY_MS,
     validatePeerResyncCompletion,
 } from './resync-input-barrier.js';
 import {
@@ -91,6 +92,33 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
     });
 }
 
+// A fast READY can carry commands for only one piece. If the pending
+// window crosses a lock, retain the bare reply for this exact barrier.
+const splitReplies = new WeakMap();
+
+/** @param {Record<string, any>} game @param {number} sequence */
+export function confirmFfaResyncInputs(game, sequence) {
+    const barrier = game.peerResyncInputBarrier;
+    if (!barrier || sequence !== barrier.inputFence) return;
+    const pending = splitReplies.get(barrier);
+    if (!pending) return;
+    splitReplies.delete(barrier);
+
+    // One opportunity halfway to the host's normal PREPARE retry. A live
+    // snapshot proves the host no longer needs the queued commands.
+    const age = Math.floor(sessionTimeMs()) - barrier.readySentAt;
+    if (age < RESYNC_INPUT_BARRIER_RETRY_MS / 2 || age >= RESYNC_INPUT_BARRIER_RETRY_MS
+        || game.gamePhase !== 'playing' || game._disposed || game.isHost || !game.resyncInputFrozen
+        || game.roundGeneration !== barrier.roundGeneration || barrier.readyRetryPending
+        || game.pendingInboundResyncApply || game.resyncBuffers?.size
+        || game.network?.hostSteamId !== pending.host) return;
+    try {
+        game.network.sendUnreliableNoDelay?.(pending.host, MessageTypes.GAME_STATE_RESYNC_READY, pending.payload);
+    } catch {
+        game._recordNetEvent?.('resync_ready_hint_failed');
+    }
+}
+
 /** @param {Record<string, any>} game */
 export function drainFfaPeerResyncInputBarrier(game) {
     return drainPeerResyncBarrier(game, {
@@ -106,9 +134,16 @@ export function drainFfaPeerResyncInputBarrier(game) {
             // READY can sit behind retransmissions while the peer cannot play.
             // Race the same small fence on the no-delay lane. The host still
             // waits for contiguous input and an idle capture, whichever wins.
+            const barrier = game.peerResyncInputBarrier;
+            if (barrier) splitReplies.delete(barrier);
             if (sent !== false) {
                 try {
                     const inputs = payload.boardRepair && recoveryInputHint(game, fence.inputFence);
+                    const first = game.inputHistory?.[0]?.data?.placement;
+                    if (inputs && barrier?.readySentAt === null
+                        && Number.isSafeInteger(first) && first < inputs.placement) {
+                        splitReplies.set(barrier, { host, payload });
+                    }
                     const hint = inputs ? { ...payload, ...inputs } : payload;
                     network.sendUnreliableNoDelay?.(host, MessageTypes.GAME_STATE_RESYNC_READY, hint);
                 } catch {

@@ -2097,8 +2097,7 @@ export class FFAGameStateP2P {
         this._applySnapshotState(state, { forceLocal: false, reconcileLocal: true });
         // The local falling piece is now locally OWNED (see _reconcileLocalPiece): the
         // snapshot no longer resets it, so the old reset+replay reconciliation would
-        // DOUBLE-APPLY inputs. _reconcileLocalPlayer is prune-only now — it only bounds
-        // the unacked-input history; the piece pose is never yanked by a stale host frame.
+        // DOUBLE-APPLY inputs. Only process the acknowledgment, leaving the pose alone.
         this._reconcileLocalPlayer();
     }
 
@@ -2111,7 +2110,7 @@ export class FFAGameStateP2P {
      * silently swallowed whenever a lock/line-clear animation set isProcessingPhysics —
      * the visible "rotation snaps / feels off" on the peer's own board. The local
      * falling piece is now LOCALLY OWNED (see _reconcileLocalPiece / _applySnapshotState),
-     * so it is never yanked by a remote frame; this only bounds inputHistory.
+     * so acknowledgments can prune history and confirm recovery without moving it.
      */
     _reconcileLocalPlayer() {
         if (this.isHost) return;
@@ -2120,6 +2119,7 @@ export class FFAGameStateP2P {
         const serverLastSeq = player.lastInputSeq || 0;
         if (!this.inputHistory) this.inputHistory = [];
         this.inputHistory = this.inputHistory.filter((input) => input.seq > serverLastSeq);
+        if (this.resyncInputFrozen) resyncInputBarrier.confirmFfaResyncInputs(this, serverLastSeq);
     }
 
     /**
