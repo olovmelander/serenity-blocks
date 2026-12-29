@@ -51,3 +51,34 @@ runs separately. No Steam or GPU measurements.
   path and the need for distinct old/new capability cases. Both resolved.
 - Next compare 40 original links and 8 capped links against b8ee10c7,
   inspect delayed packets and run compatibility, stress, full suite and build.
+
+## 19:09 CET | P1 placement recovery and failure handling
+
+Verified log 422743f1, fix 03bd336d and tests 5a93b4ab. The latter
+only adds test coverage. No pending source edits.
+
+The host can reject expired or excessively advanced placement batches
+before the usual same-piece comparison. Both cases left controls frozen
+after three rejected inputs in the new production-loop tests. They now
+use the same isolated repair once the contiguous prefix is complete.
+Link 831284 at 234832 ms showed 1008 → 864 ms of held time. Only one
+such fully playable case occurred in the first 120-game pass. Later
+traffic changed and the three games on that link had 1904 ms more
+total held time than d7d1c0f5. No claim of an aggregate placement win.
+
+- The two new tests failed before the change and passed afterwards,
+  including the next move at sequence four. The related run passed
+  685/685. A further 58/58 checks include three new tests for a changed
+  life followed by full retry, receiver physics, and capture interrupted
+  by owner physics. The expected failed apply is asserted.
+- A separate trial also scoped eligible repairs when all boards were
+  idle. In 24 capped four-player games that reduced recovery traffic but
+  increased aggregate held time from 160976 to 171456 ms relative to
+  d7d1c0f5. Discarded that trial. Normal idle transfers stay unchanged.
+- Replayed both original incidents from the portable scripts on the final
+  source. Every recorded pre-incident comparison frame, recovery packet,
+  impairment decision for those packets, event and freeze span matched
+  the controls. Both paired timing results were identical to the first run.
+
+Next validate unrestricted replays on 03bd336d, final boards, mixed
+versions, partitions, long sessions, source gates, production and suite.
