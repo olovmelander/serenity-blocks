@@ -7,7 +7,7 @@ import { ensureAttackCredit } from '../versus-rules.js';
 import { normalizeFfaRoundSeed } from '../ffa-round-policy.js';
 
 /**
- * Only for adopted opponent boards. They never run spawnPiece on the peer, so
+ * For adopted opponents and a knocked-out local player. Neither predicts a spawn, so
  * keep the cursor beside the preview as boards arrive. This also handles a late
  * join and a second election without replaying the whole match.
  * @param {any} player

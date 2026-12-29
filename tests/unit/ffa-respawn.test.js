@@ -244,6 +244,38 @@ describe('survivor', () => {
 });
 
 describe('asking to play again', () => {
+    it('shows the authoritative knockout after local physics without a full download', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        const remote = host.players.get('P1').gameState;
+        const local = peer.getLocalPlayer().gameState;
+        const before = wire.count(MessageTypes.GAME_STATE_RESYNC);
+        stackToTheTop(remote);
+        host._spawnNextPieceForPlayer('P1');
+        expect(host.players.get('P1').isAlive).toBe(false);
+        local.isProcessingPhysics = true;
+        host.broadcastGameState();
+        wire.drain();
+        expect(occupied(local)).toBe(0);
+        local.isProcessingPhysics = false;
+        await step(vi, wire, 300);
+        host.broadcastGameState();
+        wire.drain();
+        expect(peer.getLocalPlayer().isAlive).toBe(false);
+        expect(occupied(local)).toBe(occupied(remote));
+        expect(occupied(local)).toBeGreaterThan(0);
+        expect(local.piecesPlaced).toBe(remote.piecesPlaced);
+        expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBe(before);
+        await step(vi, wire, RESPAWN_AFTER_MS);
+        expect(pressKey(peer)).toBe(true);
+        wire.drain();
+        expect(peer.getLocalPlayer().isAlive).toBe(true);
+        expect(occupied(local)).toBe(0);
+        expect(local.currentPiece.type).toBe(remote.currentPiece.type);
+    });
+
     it.each(['desync_detected', 'partition_recovered'])(
         'handles a delayed %s request when a knockout overtakes it',
         async (reason) => {

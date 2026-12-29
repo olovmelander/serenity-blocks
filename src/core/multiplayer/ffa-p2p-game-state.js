@@ -2418,16 +2418,15 @@ export class FFAGameStateP2P {
 
                 player.color = peerColor(playerData.color) || player.color;
 
-                // ── LOCAL-BOARD HOLD decision — computed BEFORE stats so SCORE/LINES/
-                // LEVEL and the GARBAGE queue can be gated by the SAME hold as the grid
-                // (Phase 0). The LOCAL player owns its falling piece AND, during a predicted
-                // clear/cascade/combo, its score/lines/garbage: re-basing any of them to a
-                // latency-stale host frame mid-animation is what made clears "feel way off"
-                // on the peer. forceLocal (hard digest resync) bypasses the hold entirely.
-                const ownsLocalPiece = isLocalPlayer && reconcileLocal && !forceLocal;
-                // PEER-OWNS-BOARD: the local player's entire sim (grid/piece/nextPieces/
-                // dropCounter/score/lines/level/dropInterval) is NEVER re-based per-frame —
-                // it's a pure local sim, corrected only by the forceLocal digest-resync.
+                // Determine ownership before applying the grid, counters and preview.
+                // After a knockout, adopt the host's final board once both cascades
+                // finish. The respawn fence above protects the next life.
+                const predicting = isLocalPlayer && reconcileLocal && !forceLocal;
+                const knockedOut = predicting && this._peerLocalSimEnabled
+                    && playerData.isAlive === false && !playerData.awaitingSpawn
+                    && !playerData.interruptedClear && !player.gameState.isProcessingPhysics;
+                const ownsLocalPiece = predicting && !knockedOut;
+                // Keep the entire live simulation local until an exact resync.
                 // Supersedes the LOCAL-BOARD HOLD heuristic below.
                 const peerOwns = ownsLocalPiece && this._peerLocalSimEnabled;
                 let holdLocalBoard = false;
@@ -2585,7 +2584,9 @@ export class FFAGameStateP2P {
                     adoptSpeed: adoptBoard,
                     adoptDropCounter: !ownsLocalPiece,
                 });
-                if (adoptBoard && !isLocalPlayer) adoptOpponentStream(player, playerData, this.sharedSeed);
+                if (adoptBoard && (!isLocalPlayer || knockedOut)) {
+                    adoptOpponentStream(player, playerData, this.sharedSeed);
+                }
                 if (adoptBoard && ownsLocalPiece) {
                     this._reconcileLocalPiece(player.gameState, playerData.currentPiece);
                 }

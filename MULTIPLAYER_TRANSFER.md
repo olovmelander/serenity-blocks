@@ -92,3 +92,24 @@ Next finish paired tests of the caught-up hard drop and bound any
 wait for a settled comparison. A skipped-queue repair in isolation
 cleared the exact 1,792 ms incident at 62,824 ms but increased total
 holds to 445,232 ms on 20 links. No such change in the game yet.
+
+## 16:57 CET. Preserve the final board before respawn
+
+d814dd42 stopped the obsolete transfer, but the six-seat full-fall
+test caught a regression. The previous passive recovery had also
+masked a stale local knockout. With the O at column 3 the peer retained
+eight placements while the host had ten. Live prediction ownership
+was incorrectly extending into the eliminated life.
+
+The local player now adopts a settled knockout from ordinary host
+snapshots through the existing board and piece stream boundaries.
+Do not interrupt either clear or override an active board. The
+respawn fence still filters earlier frames. A new session test checks
+the grid stays local during physics, matches the host afterward, then
+starts empty with the correct piece. The existing column 3 and 4
+cases passed unchanged. The expanded run passed 571 tests in 23 files,
+typecheck, architecture and type ratchets and scoped lint (12 existing
+length warnings). This run includes the pending skipped-queue repair.
+
+Do not use d814dd42 alone. Next checkpoint the independently tested
+garbage change, then rerun the paired simulations on the corrected build.
