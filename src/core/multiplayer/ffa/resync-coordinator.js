@@ -24,6 +24,7 @@ export const RESYNC_WINDOW = 4;
 // 22 KiB encodes to just under 30 KiB, leaving room for the envelope
 // within a 32 KiB IPC read batch and well below the 64 KiB packet cap.
 const LIVE_WINDOW_CHUNK_LIMIT = 22 * 1024;
+const LIVE_COMPRESSION_MIN_BYTES = 4 * 1024;
 export const RESYNC_TIMEOUT_MS = 300;
 export const RESYNC_MAX_RETRIES = 5;
 export const DOWNLOAD_JOIN_TIMEOUT_MS = 15000;
@@ -342,9 +343,9 @@ export function startResyncTransfer(context, steamId, options = {}) {
     const payload = context.buildPayload({ resyncId, downloadEpoch, inputBarrier });
     const { header } = payload;
     const plain = encodeUtf8(JSON.stringify(payload));
-    // Skip single-packet sends and leave custom framing policies alone.
+    // Even a single duel chunk can span many transport packets after base64.
     const compress = inputBarrier && options.acceptsGzip === true
-        && owner.resyncChunkSize === RESYNC_CHUNK_SIZE && plain.length > RESYNC_CHUNK_SIZE;
+        && owner.resyncChunkSize === RESYNC_CHUNK_SIZE && plain.length >= LIVE_COMPRESSION_MIN_BYTES;
     const bytes = compress ? compressRecovery(plain) : plain;
     // A fifth chunk costs a full round trip with controls frozen. Balance
     // live recoveries only when the entire payload fits in one default window.

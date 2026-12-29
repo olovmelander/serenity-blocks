@@ -45,3 +45,30 @@ board report, transfer, queue and input logs byte for byte.
 Next inspect disagreements on an older piece while the last drop is
 in flight. Also measure actual encoded recovery sizes. Keep real Steam
 delivery separate from simulated packet and CPU costs.
+
+## 16:38 CET. Smaller exact recovery packets
+
+Verified 4860ed62. The host skipped gzip below the 16 KiB chunk
+boundary. A new real-session duel test reproduced a plain 8,419-byte
+envelope with an accepted offer. The new threshold is 4 KiB with level
+3 up to 64 KiB. Preserve the existing offer, size limits, fast setting
+on large captures, CRC, exact envelope and uncompressed fallback.
+
+- New test failed before the change. Now 250 tests across 13 files
+  pass, including old and new peers, migrations and rematches. ESLint
+  on the changed files, typecheck, ratchet and architecture checks pass.
+- In the QA kit compare body and gb on 251227, 1217, 53 and 35122
+  for cases 4 and 10. Across 24 games all 246 serialized captures,
+  game reports, link schedules and input hold spans matched. Sent
+  recovery payloads including retries and controls fell from 1,484,061
+  to 540,414 bytes in duels and 2,182,565 to 2,000,417 with four seats.
+  Excludes transport framing. On 251227 the 10,413-byte chunk became
+  9,273 bytes. This simulator assigns delays independently of size.
+- On 198 larger bodies the level 1 to 3 comparison raised median
+  synchronous encoding from 417 to 465 microseconds and p95 from 648
+  to 740. The 48 smaller bodies have a new encode cost. Remeasure
+  on the target machine. These figures do not establish Steam latency.
+
+Next tackle the missed row in case 4. A separate experimental delay
+for older snapshots reduced total frozen time 7.2% on 20 links but
+worsened seven links. Check natural resolution before adopting any wait.

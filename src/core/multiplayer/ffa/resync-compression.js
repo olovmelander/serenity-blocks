@@ -10,7 +10,9 @@ const MAX_GZIP = 32 * 1024;
 /** @param {Uint8Array} plain */
 export function compressRecovery(plain) {
     if (plain.length > MAX_PLAIN) return plain;
-    const gzip = gzipSync(plain, { level: 1, mem: 0, mtime: 0 });
+    // Search a little deeper on small rooms. Keep large captures on the fastest setting.
+    const level = plain.length <= 64 * 1024 ? 3 : 1;
+    const gzip = gzipSync(plain, { level, mem: 0, mtime: 0 });
     return gzip.length <= MAX_GZIP && gzip.length < plain.length ? gzip : plain;
 }
 
