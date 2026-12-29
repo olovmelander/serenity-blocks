@@ -90,3 +90,45 @@ reported 12 existing line-length warnings in ffa-p2p-game-state.js.
   the post-repair refresh where there is only one recipient. Then
   complete the matrix, mixed-version and endurance checks, build
   and suite. No in-progress edits to game files.
+
+## 23:10 CET | Keep the movement queue clear
+
+After 3fe58632, verified code commit 8f013616 changed
+ffa/resync-coordinator.js and ffa/resync-context.js. On 51 of the first
+late placements with over 80 ms of lead the command waited behind a
+pair of same-frame receipts. Final receipt alone suffices when a
+single binary chunk for this live request is applied as soon as the
+network handler returns. Busy receivers still send progress and
+a later final receipt. No new timers. Repeated completed chunks
+get another final receipt without applying twice. Downloads and
+multi-chunk transfers keep the prior flow. See ADR 0014.
+
+* Two red cases saw two ACKs for one chunk. New coverage in
+  online-session-board-recovery.test.js exercises both snapshot scopes,
+  dropped final receipt, repeated chunk, busy and idle application.
+  27/27 targeted and 676/676 across 38 related files passed. Scoped
+  ESLint and architecture passed. Early test setup replaying an
+  identical transport envelope hit the network duplicate filter.
+  Repeating the chunk through the real sender tests a genuine resend.
+* First compared an additional 40 duel links at 82ea47d8. Total
+  active time fell 1.12% on that set. Across the two groups the
+  change in time at 82ea47d8 was +15,520 ms, interval −9,008 to
+  +41,408. Restoring a forced keyframe only in duels gave −0.38%
+  on the first group alone. No basis to introduce a separate rule.
+  Restricting the receipt saving to one-board captures alone missed
+  most transfers and gave 19 long holds in 240 duels. Rejected.
+* With 8f013616, the two 120-duel groups together had 747 → 365
+  movement batches over 240 ms queued behind actual receipts
+  (−51.1%). Active time 646,832 → 637,680 ms (−1.4%), over 1 s
+  16 → 9 and stale inputs 10,816 → 10,330. Those three changes
+  include zero within the paired 95% resampling intervals. The
+  separate four-player set had 23 → 17 long holds but 38 → 59 late
+  commands. All three groups used an isolated copy verified identical
+  across src to 8f013616. The other panels run on the task checkout.
+* The replay kit in a fresh directory passed all three incident
+  checks. 1217 is a negative example. At 78504 ms the second receipt
+  disappeared, but the next loss hit the input batch instead. Commands
+  343–348 were still stale. Do not infer universal gains.
+* All 20 partition cases, 84 epoch cases and 17 accompanying checks
+  passed. Remaining steps are four-player panels, interoperability,
+  the hour of simulated play, release checks, build and complete suite.
