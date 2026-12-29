@@ -65,3 +65,74 @@ QA_CPU=0 CASES=4 LINK=2704 EXTRA=controlled bash "$qa/observe.sh" released2704 c
 Local test kit root is /workspace/scratch/sb-perf-29/lab and qa points
 to its qa-tools folder. Use a fresh tag for each observer invocation.
 No errors in targeted lint. Existing line-length warnings remain.
+
+## 11:31 CET. Rendering, simulation and online recovery
+
+After 7afc45ff, each code checkpoint was inspected and verified locally.
+The latest code is 5c503c48. The worktree was clean before production build.
+
+- 4a27900d, P2, src/ui/online-scoreboard.js. Full HTML replacement for
+  one changing number also discarded kill highlights. Reuse escaped rows
+  by player ID and change only visible cells, order and status. 49 tests.
+  In Chromium 156 with GPU disabled, eight players × 240 score updates
+  created 1,920 rows and 13,680 elements before and zero of either after.
+  Hidden scores made zero writes, 240 swaps moved 240 rows. A combined
+  replay hit an 8 s harness timeout under load. Repeated with a 90 s
+  harness limit, no changed assertions. All 24,000 row comparisons matched.
+- eabb9497, P2, src/core/ai/gravity-search.js. Track open columns from the
+  top, including hidden rows. Skip impossible straight drops. 126 tests.
+  5,000 randomized trigger scores, 250 bot placements (56,280 points, 98
+  lines), search routes and generator checkpoints agreed with 8729019e.
+  Seed 0x5ba771, tier 10, sampled every fourth of 80 boards, three
+  warm-ups, 12 paired passes. A 24-row trigger probe took 5.57 vs 5.32 µs
+  (−4.6%, within noise). A synthetic buried 48-row gap probe fell from
+  101.70 to 0.11 µs. Full searches had overlapping ranges. Exploratory
+  160-row towers were stopped in favor of bounded trials.
+- ed3f2b49, P1, src/core/multiplayer/ffa/resync-*.js and ADR 0014.
+  A multi-chunk recovery risks losing one of several packets while input
+  is frozen. A peer can opt into bounded gzip on the first accepted READY.
+  fflate 0.8.4 is pinned. All existing state, checksums and ACK fences
+  remain. The first prototype also compressed custom 2 KiB chunks and
+  broke two multi-window tests. Kept custom framing unchanged. A new
+  negotiation fixture needed eight players to exceed one default packet.
+  178 tests pass, including old and unknown capabilities, duplicates,
+  understated lengths, damaged payloads, stale tokens and delayed ACKs.
+  On the first 11 four-seat wifi links, three 120 s rounds per link,
+  prototype recovery chunk bytes fell from 54,454,490 to 9,641,719 (−82%).
+  Active holds over 1 s fell from 41 to 33. A separate larger-chunk
+  experiment used 52,215,052 bytes with 34 long holds. It was left out.
+- f48a3897, P1, OnlineMultiplayerMode.js. Failed activation lost the mode
+  without releasing its poll interval, two subscriptions and three sheets.
+  Normal exit left Create in charge of keyboard and controller focus.
+  83 tests. 100 failure, retry and exit cycles on one cached mode with
+  mocked IPC, simplified DOM and fake time. Across 100 × 1.6 s after
+  failure, 10,000 stray drain calls became zero. All 1,000 active calls
+  still occurred. Stale focus after exit dropped from 100/100 to 0/100.
+- ef32a982, P2, opponent-watch-manager.js and online-versus-layout.js.
+  Use the existing field size class to skip hidden canvases. 138 tests.
+  In Chromium with production CSS, 8 stations × 60 queue changes cut
+  layout reads and clears from 1,440 to 480 each at 12 and 21 px (−67%).
+  At 22 px all 1,440 remained. 2,936 visible samples, 13,413,504 RGBA
+  bytes, matched across resizes and empty queues. An earlier tile hash
+  experiment hurt sparse and changing boards and was left out.
+- 5c503c48, P2. Moved the existing byte conversion helper into core/network
+  and used it for browser recovery and results as well as Steam packets
+  and Cloud records. The old browser path appended one character per
+  byte. 885 tests. Browser slices and padding matched on native and
+  fallback paths. The local staging helper initially counted the rename
+  as one path. Verified both paths explicitly and the commit succeeded.
+
+```bash
+v=node_modules/.bin/vitest
+"$v" run --maxWorkers=1 --no-cache tests/unit/{online-scoreboard,online-peer-markup-escaping,online-session-final-boards,online-versus-hud}.test.js
+"$v" run --maxWorkers=1 --no-cache tests/unit/{preflight-bot-trigger,versus-evaluation,local-multiplayer-fixed-mode}.test.js src/core/ai/{gravity-bot,gravity-support,bot-sliced-planning,bot-infinity}.test.js
+"$v" run --maxWorkers=1 --no-cache tests/unit/{online-session-round-recovery,ffa-resync*,match-compatibility}.test.js
+"$v" run --maxWorkers=1 --no-cache tests/unit/{online-lobby-lifecycle,online-networking-init,online-board-renderer,online-lobby-entry,online-match-stage-sessions,online-room-lifetime,core-menu-lifecycle}.test.js
+"$v" run --maxWorkers=1 --no-cache tests/unit/{opponent-watch*,online-versus-layout,online-versus-hud,online-opponent-board-writer}.test.js
+"$v" run --maxWorkers=1 --no-cache tests/unit/{steam-base64-chunked,steam-record*,steam-cloud*,steam-network*,ffa-resync*,*result-boards*,online-session-round-recovery}.test.js
+```
+
+All 20 partitions, 84 election trials and both sets of 17 targeted tests
+passed. Controls, mixed-version and eight-seat simulations are running.
+Next verify the production artifact, complete the suite and longer runs,
+and improve the benchmark workflow.
