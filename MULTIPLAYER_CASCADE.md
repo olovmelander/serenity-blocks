@@ -20,3 +20,30 @@ Keep the checkpoints local. Resume from Git history and this journal.
   251227. Check the tail, total held time, requests, bytes and rematches.
 - Pending regression, migration, endurance, source and production checks.
   Real Steam relay timing and gaming GPU measurements remain unavailable.
+
+## 15:26 CET. Reproduction and rejected pilot
+
+Verified 6ba9a423. Runtime unchanged. The control reproduced the input
+timing, wire, mismatch and blocked-host logs byte for byte on link 731921
+in a fresh copy. At 177,616 ms the host was waiting for P5's move 257.
+The reliable packet retried, holding the next hard drop until 178,080.
+The optional drop copy reached the host at 177,824, one piece too late.
+The resulting 1,872 ms active hold included 1,444 ms waiting for every
+other board to finish physics. The three rounds had 24 agreed results.
+
+I tested an extra no-delay copy for lateral moves off a ledge in a
+disposable checkout. One such copy at 160 ms prevented that mismatch.
+With ordinary impairment the same three matches worsened overall from
+11,424 to 13,456 ms held. With independent packet draws on nine
+two- and four-seat links, 81 matches, stale inputs fell 1,335 to 1,257
+but total held time rose 332,384 to 335,984 ms. Discarded the change.
+The first diagnostic read the missing delivery array of a dropped packet.
+After fixing that probe the timing, wire and board reports matched an
+uninstrumented rerun. No runtime change or relaxed assertions.
+
+Next inspect a different confirmed stall. On link 251227, case 4, round
+one, the host consumed attack 31 between queue snapshots. P1 saw the
+notice while one lock ahead. At placement 92 the score, lines, input
+sequence and active piece agreed, but the well lacked a single row.
+Three differences at 62,824–62,872 ms led to a 1,792 ms hold. Check if
+the earlier frame can prove the missing lift without assuming any holes.
