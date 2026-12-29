@@ -133,3 +133,34 @@ The isolated multiplayer checks passed 20/20 partitions, 84/84
 elections and both 17-case groups. Both host combinations with the
 prior version agreed on 192/192 views over 48 matches and 32 rematches.
 Next finish the regression suite, endurance run and broad matrix.
+
+## 19:26 CET | P0 regression found by extending duel coverage
+
+Verified 1267a380 and f4ac5cfa. The initial matrix passed 410/410
+result views across 86 matches, including 28 spectator views, 50
+rematches and 996/996 deciding-frame presentations. The eight-seat
+hour passed, including 311/311 input barriers. Then the additional
+duel sample caught a case those gates missed.
+
+- Link 843360, level 9, seed 7938, capped Wi-Fi. On 1267a380 a
+  knockout at snapshot 478 overtook live repair 476 for input 74.
+  Rejecting that repair left the old input fence active. The host,
+  now seeing a dead seat, sent two full retries without a new input
+  barrier. Both failed. The host dropped the peer, the first game
+  ended at 17536 ms, and one frozen client missed the rematch.
+  The external summary also failed on the resulting missing seat.
+  The original control finished all three games. This was introduced
+  during this session.
+- The production session test failed before the fix with controls
+  still frozen. The peer now consumes the validated input acknowledgement
+  without restoring the older piece when this same host has already
+  confirmed a KO in a newer frame of this life. Equal or unconfirmed
+  frames fail closed. An old duplicate after rematch cannot affect play.
+- The isolated reproduction then finished all three games with 6/6
+  results in agreement. All 691 related checks passed on the working
+  code, as did typecheck, scoped lint and architecture fitness. Use
+  `npx vitest run tests/unit/online-session-board-recovery.test.js`
+  or the kit's `bash duels.sh` for serialized links.
+- The first full suite crossed this fix. Treat it as diagnostic only.
+  Next rerun duel comparison, compatibility, targeted replays, release
+  checks, build and the complete suite at the new code revision.
