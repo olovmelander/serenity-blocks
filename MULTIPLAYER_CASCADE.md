@@ -276,3 +276,60 @@ node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{ffa-gravity-l
 
 Next record the 36 new seed pairs and finish the display and mode
 checks. Last game code c133b402.
+
+## 16:03 CET. Additional duels, endurance and production checks
+
+Verified f7bcb7d5. Runtime unchanged since c133b402. Additional evidence
+from the same runner, using separate scenarios and counts.
+
+- **New seeds.** An extra 108 poor Wi-Fi duels per build varied both
+  game and link seeds over 36 sets. All 216 results per build agreed.
+  Active holds fell from 717 to 679, total from 305,552 to 284,992 ms
+  (−6.73%). 19 sets improved, 12 worsened and five tied. p95 fell
+  768 → 752 ms, p99 rose 928 → 944 ms. Both had three holds over a
+  second and a 1,376 ms maximum. The resampled range included zero
+  again (−14.05% to +0.55%). 97 gravity repairs. All 695 freezes ended,
+  three with sync shutdown. No overall speed claim.
+- **Long holds.** Across both paired sets the new build had 34 active
+  holds over a second. Transfer dominated 16, host capture 14 and
+  READY four. In 710 of 712 two- and four-seat samples where the host
+  had all inputs but still waited, physics was active. On 251227 the
+  1,792 ms hold included 528 ms for READY, 416 ms to capture and 848 ms
+  for delivery. One 10,413-byte recovery sent at 64,040 ms incurred two
+  transport retries. The game resent it at 64,640. The first arrived
+  with the next observed completion at 64,888. Retain the reliable
+  ordering until real Steam timing is measured.
+- **Endurance.** Three 20-minute games with eight seats, case 7, V2,
+  poor Wi-Fi link 1217, seeds 281229, 386484 and 33209. 24/24 agreed,
+  167,852 inputs applied, 1,976 rejected, 161 attacks rejected, one
+  request on cooldown. All 297 input barriers completed at or above
+  their input fence. 30 gravity and 55 garbage corrections. No send or
+  decode failures, errors or remaining simulation timers.
+- **Network and presentation.** After c133b402 both host directions
+  passed again against 04f4e248. 192/192 results including 32 rematches
+  across 48 games, both snapshot formats. All 20 partitions, 84 election
+  and two sets of 17 timing and lifecycle cases passed. In a separate
+  42-game sweep all 186 results and all 996 final board presentations
+  matched the deciding frame. 569 inactive grids differed. Poor Wi-Fi
+  opponent state age stayed at 240 / 528 / 752 ms (p50 / p95 / p99).
+  1,534 of 1,278,155 timestamped samples exceeded one second, none
+  exceeded two. No missing grids. These checks observe draw arguments.
+  No physical display timing. Sweep holds rose 65,328 → 67,760 ms
+  against the previous session. Five rematch seeds differed. The
+  comparable first games changed 21,520 → 21,552 ms.
+- **Build.** At c133b402 typecheck, ratchet, boundaries, architecture,
+  theme lifecycle and release gates passed. The repository lint gate
+  passed at its prior 56 errors and 2,773 warnings, no fatal errors.
+  Isolated production build passed with 2,485 modules and existing
+  chunk warnings above 1,700 kB. Startup, Pages and IP checks passed.
+  Compared with the previous build at 5562001d (identical to 04f4e248
+  in source and build inputs), online-fixed-input grew from 563,593
+  to 565,486 bytes (+1,893, 0.34%). Gzip level six grew 162,850 to
+  163,513. Main stayed at 1,413,401 bytes.
+- **Repeatability.** A new kit installation reproduced the isolated
+  731921 proof, timings and randomized lock results byte for byte.
+  Steam guide rerun passed both boot modes, 16 impairment checks and
+  27 mock session checks including the new grounding guard.
+
+Next finish the mode and spectator matrix. Run full Vitest on the
+clean tree without any other CPU-heavy work. No changes pending.
