@@ -217,3 +217,53 @@ clean under direct ESLint.
 
 Next verify the added eight-seat seeds, packet rejections, one-hour
 session, coverage matrix, production artifact and complete Vitest run.
+
+## 14:35 CET. Follow-up and release checks
+
+Verified 2809870e. Game code unchanged since 28e879e7.
+
+- **Fresh eight-seat runs.** Four additional link seeds (23, 4096,
+  7049, 121229), 24 matches per build, 16 rematches and 192/192 agreed
+  views on each. Active holds fell from 74,480 to 38,432 ms (−48.4%).
+  Poor Wi-Fi accounted for 62,912 → 28,400 ms and lossy for 11,568 →
+  10,032 ms. The latter still had more stale inputs (158 → 190).
+  Both builds recorded three holds over a second. The longest rose
+  from 1,248 to 1,408 ms. Keep investigating tail latency.
+- **Every freeze accounted for.** In the main 264 matches, 1,827 of
+  1,838 freezes completed via recovery and eleven ended on sync stop.
+  Every one of the 99 in the fresh runs completed. No leftover holds.
+- **One simulated hour.** Three twenty-minute rounds with eight seats
+  on link 1217, seeds 281229, 956267 and 307137. 24/24 agreed views,
+  156,289 inputs applied, 377 transfers started and completed. 355
+  freezes completed via recovery. The last was cancelled on both
+  sides when sync stopped in round three. No decode or send errors.
+  Zero remaining timers. The 2,318 rejected inputs included 2,042
+  stale, 242 repeated and 34 expired. 185 attack requests were
+  rejected. See hour.out for the breakdown. This was an endurance
+  run. Its rematch seeds differ from the earlier session.
+- **Packet ordering.** The main comparison counted 507,554 → 507,787
+  envelope validation failures under loss and duplication. Replayed
+  2704/10, 251227/4 and 731921/7 with identical reports, timing and
+  reliable recovery traffic. Of 148,383 validations, 29,761 rejected
+  envelopes included 29,578 late snapshots, 68 late optional input
+  packets, three late READY copies and 112 pings or pongs. Ten ping
+  rejections were unrelated to sequence. No reliable input batch
+  failed validation in those three probes. Do not extrapolate their
+  breakdown to all runs.
+- **Deciding frames.** 42 matches, 186 views and 28 rematches.
+  All 996 displayed boards matched the host at the decision. In 557
+  cases the internal simulation grid differed after confirmation.
+  Simulation can continue while the result travels. Poor Wi-Fi live
+  opponent age remained 240 / 528 / 752 ms at p50 / p95 / p99.
+  1,513 of 1,279,706 samples exceeded one second, none exceeded two.
+- **Build.** Isolated production build at 5562001d passed, 2,484
+  modules. The startup checks, Pages artifact and IP checks passed.
+  Existing Vite warnings include chunks above 1,700 kB. Compared with
+  the saved build 9662391a, identical to the control in source and
+  build inputs, online-fixed-input grew from 560,946 to 563,593 bytes
+  (161,978 → 162,850 at gzip level 6). Main stayed at 1,413,401 bytes.
+  No upload, deployment or store packaging.
+
+Next complete the mixed mode matrix and run the full suite without
+other CPU-heavy jobs. A fresh copy of the kit is rechecking the
+one-packet proof and the instructions for real Steam.
