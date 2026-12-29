@@ -591,6 +591,37 @@ describe('piece input when network delay falls', () => {
 });
 
 describe('future placement deadline', () => {
+    it.each([
+        ['placement_expired', 1],
+        ['placement_limit', 5],
+    ])('repairs %s during an unrelated clear after acknowledging the whole batch', async (reason, lead) => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1);
+        const events = vi.spyOn(host, '_recordNetEvent');
+        const other = host.players.get('P2').gameState;
+        other.isProcessingPhysics = true;
+        const seat = host.players.get('P1');
+        const { x } = seat.gameState.currentPiece;
+        for (let i = 0; i < 3; i++) peer.sendInput('move', { direction: -1 });
+        for (const input of peer.pendingInputs) input.data.placement += lead;
+        await advance(800);
+        expect(other.isProcessingPhysics).toBe(true);
+        expect(events).toHaveBeenCalledWith('resync_input_prepare', expect.objectContaining({ reason }));
+        expect(seat.lastInputSeq).toBe(3);
+        expect(peer.resyncInputFrozen).toBe(false);
+        const starts = events.mock.calls.filter(([type]) => type === 'resync_started');
+        expect(starts).toHaveLength(1);
+        expect(starts[0][1].joinSyncpoint.boardId).toBe('P1');
+        expect(seat.gameState.currentPiece.x).toBe(x);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(x);
+        expect(peer.sendInput('move', { direction: 1 })).toBe(true);
+        await advance(96);
+        expect(seat.lastInputSeq).toBe(4);
+        expect(seat.gameState.currentPiece.x).toBe(x + 1);
+        other.isProcessingPhysics = false;
+    });
+
     it('recovers once for a batch beyond the placement window', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;

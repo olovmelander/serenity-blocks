@@ -27,7 +27,8 @@ rejecting the transfer.
   must match that fence. Every reliable capture advances `snapshotSeq`, so two captures at the same
   simulation tick still have an unambiguous order.
 - A predicting free-for-all peer may offer `boardRepair: 1` on READY. The first accepted READY binds
-  the offer. For a live board mismatch with exactly the declared input prefix applied, the host may
+  the offer. A peer can report a board mismatch or the host can reject expired or excessively
+  advanced placements. With exactly the declared input prefix acknowledged, the host may
   send `binary-board-v1` when only other players are clearing. The host checks the busy world marker
   before and after capturing an idle one-player view. Both copies of its marker name the same
   `boardId`. No global join becomes eligible. Full transfers, retries, migration and old clients

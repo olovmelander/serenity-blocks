@@ -204,12 +204,16 @@ export function supportsBoardRepair(game, id) {
         && !player.isDisconnected && !player.gameState?.isProcessingPhysics;
 }
 
+// Peer board comparison and host placement rejection both correct one
+// predicted board. Connection, round, transport and retry repairs remain global.
+const BOARD_REPAIR_REASONS = new Set(['desync_detected', 'placement_expired', 'placement_limit']);
+
 /** Leave the global marker busy. Only unrelated physics may be outside the capture.
  * @param {Record<string, any>} game @param {string} id @param {JoinSyncpointMarker} marker
  */
 export function canCaptureBoardRepair(game, id, marker) {
     const barrier = game.hostResyncInputBarriers?.get(id);
-    return game.isHost && barrier?.acceptsBoard && barrier.reason === 'desync_detected'
+    return game.isHost && barrier?.acceptsBoard && BOARD_REPAIR_REASONS.has(barrier.reason)
         && barrier.status === 'requirement' && supportsBoardRepair(game, id)
         && game.players.get(id).gameState?.currentPiece && marker.blockers.length > 0
         && marker.blockers.every((blocker) => blocker.kind === 'active_physics' && blocker.playerId !== id);
