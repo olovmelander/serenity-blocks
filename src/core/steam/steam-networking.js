@@ -845,18 +845,7 @@ export class SteamNetworking {
             return;
         }
 
-        if (this.mockMode) {
-            if (this.isHost) {
-                this.connectedPeers.forEach((peerInfo, steamId) => {
-                    if (!this.acceptedProtocolPeers.has(steamId)) return;
-                    this._sendMessage(steamId, messageType, data, {
-                        channel: 0,
-                        delivery: 'reliable',
-                        ...options,
-                    });
-                });
-                return;
-            }
+        if (this.mockMode && !this.isHost) {
             const envelope = this._buildEnvelope(messageType, data, {
                 channel: 0,
                 delivery: 'reliable',
@@ -875,6 +864,7 @@ export class SteamNetworking {
         }
 
         this.connectedPeers.forEach((peerInfo, steamId) => {
+            if (steamId === options.excludePeer) return;
             if (this.isHost && !this.acceptedProtocolPeers.has(steamId)) return;
             this._sendMessage(steamId, messageType, data, {
                 channel: 0,

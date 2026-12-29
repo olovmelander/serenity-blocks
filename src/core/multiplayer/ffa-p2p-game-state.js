@@ -3160,13 +3160,9 @@ export class FFAGameStateP2P {
                     });
                 }
             },
-            // Phase 1+2: HOST emits a discrete authoritative CLEAR event per cleared
-            // cascade so OPPONENT mini-boards can animate (peers don't simulate each
-            // other). The host runs buildPhysicsCallbacks for EVERY player; every player
-            // is an opponent to SOME peer (the host included), so broadcast for all and
-            // let each peer skip its own clear. Carries rows + cascadeCount (this is the
-            // only callback that has BOTH). Grid-FREE + reliable (GAME_LINES_CLEAR is in
-            // HOST_AUTHORITATIVE_MESSAGE_TYPES). Peers remember only their own first wave.
+            // Peers animate other boards from reliable per-wave clears. The owner
+            // already animates its own rows and ignores the echo. Queuing that
+            // echo can hold up the owner's recovery behind a retransmission.
             onLineClear: (linesCleared, holeColumns, waveHoleMasks, fullLines, cascadeCount) => {
                 const player = getPlayer();
                 if (!player) return;
@@ -3187,7 +3183,7 @@ export class FFAGameStateP2P {
                     lineCount: linesCleared,
                     cascadeCount: cascadeCount || 1,
                     clean,
-                });
+                }, { excludePeer: steamId });
                 // The host never receives its own broadcast — drive the host's OWN watcher
                 // locally for its opponents (non-local players). The host's own full board
                 // flash comes from triggerFlash→LINE_CLEAR(isLocal) and is unchanged.

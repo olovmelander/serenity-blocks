@@ -51,7 +51,7 @@ describe('opponent clean canvas', () => {
 
         expect(state.network.broadcastToAll).toHaveBeenCalledWith(MessageTypes.GAME_LINES_CLEAR, expect.objectContaining({
             playerSteamId: 'P2', rows: [22, 23], cascadeCount: 3, clean: true,
-        }));
+        }), { excludePeer: 'P2' });
         expect(events[0]).toMatchObject({ steamId: 'P2', cascadeCount: 3, clean: true });
     });
 
