@@ -82,3 +82,54 @@ total held time than d7d1c0f5. No claim of an aggregate placement win.
 
 Next validate unrestricted replays on 03bd336d, final boards, mixed
 versions, partitions, long sessions, source gates, production and suite.
+
+## 19:17 CET | Unrestricted comparison and build
+
+Verified 924af37d. Production source 03bd336d and tests 5a93b4ab.
+Reused the previous session's b8ee10c7 link traces. Fresh control
+runs on 437 and 840341 matched the two incident measurements.
+The same scripted players use the same seeds and link model on each
+build. Traffic, subsequent decisions and input counts can diverge
+after a timing change. These are aggregate simulated results.
+
+| Scenario | Active ms, total | p50 / p95 / p99 before | After | Worst | Over 1 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 120 four-player Wi-Fi games | 864528 → 785552 | 432 / 960 / 1264 | 384 / 848 / 1088 | 1680 → 1440 | 67 → 32 |
+| 24 four-player 2 Mbps games | 175680 → 162656 | 464 / 1008 / 1280 | 416 / 848 / 1184 | 1808 → 1424 | 17 → 7 |
+| 24 level-nine duels at 2 Mbps | 67440 → 69328 | 400 / 816 / 992 | 400 / 784 / 1056 | 1264 → 1072 | 1 → 3 |
+
+- Four-player holds dropped 78976 ms (9.1%) and 13024 ms (7.4%).
+  Total host wait fell 57.4% and 49.4%. JSON recovery traffic fell
+  14.8% and 17.4%. At 2 Mbps the framed recovery chunks went from
+  3492933 to 2860488 bytes. Total traffic fell 1.7%. Aggregate hold
+  time improved on 27/40 and 6/8 links respectively.
+- **Duels were mixed.** Total holds rose 1888 ms (2.8%) across
+  eight links, four better and four worse. There were 161 active
+  interruptions versus 153. Host wait fell 49.7%, but handshakes
+  and delivery took longer. Extend the duel sample before tuning.
+- All 624 final player views agreed. Of 2296 recovery starts, all
+  655 scoped client completions acknowledged the exact input fence.
+  The host received 649 final ACKs and stopped six transfers at the
+  match boundary. Three of the six clients applied before the host
+  stopped and three afterwards. No leftover frozen clients or timers.
+- For active holds without a top-out, 16 ms samples with contiguous
+  inputs waiting solely on other boards fell from 6553, 1143 and 124
+  respectively to zero. Spans including a local top-out still showed
+  some waits. Keep life and round fences in place.
+- Largest remaining capped hold was a different incident on 840341
+  at 220528 ms. Ordered delivery held the initial chunk for 1180 ms
+  and a resend 600 ms later for 580 ms. Both reached the same frame.
+  Link 810's 1440 ms hold included waiting on the player's own input
+  and physics plus delivery. Further work should target transport delay.
+
+The production build passed (2485 modules), as did the Pages artifact,
+boot closure, third-party notice check for fflate and IP checks in a
+disposable build directory. Main JS stayed 1413.40 kB, 406.64 kB gzip.
+Vite still reports mixed dynamic/static imports and large chunks.
+Typecheck, boundaries, architecture, theme lifecycle, TS and release
+gates passed. Lint CI reports the existing 56 errors and 2773 warnings.
+
+The isolated multiplayer checks passed 20/20 partitions, 84/84
+elections and both 17-case groups. Both host combinations with the
+prior version agreed on 192/192 views over 48 matches and 32 rematches.
+Next finish the regression suite, endurance run and broad matrix.
