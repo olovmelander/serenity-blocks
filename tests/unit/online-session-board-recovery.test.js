@@ -211,6 +211,59 @@ describe('recovering one board while another player clears', () => {
         expect(console.error).not.toHaveBeenCalled();
     });
 
+    it('retires a repair overtaken by the host knockout without replaying the old board', async () => {
+        const {
+            host, peer, wire, local, remote, other,
+        } = await room();
+        const trace = vi.spyOn(host, '_recordNetEvent');
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        expect(host.resyncTransfers.size).toBe(1);
+        const old = JSON.parse(wire.pending[0].serialized);
+        expect(peer.resyncInputFrozen).toBe(true);
+
+        // A live snapshot can overtake reliable delivery on a different channel.
+        remote.isAlive = false;
+        remote.gameState.isGameOver = true;
+        remote.gameState.score = 456;
+        host.snapshotSeq += 1;
+        peer._applySnapshotState(host.buildStateSnapshot(), { forceLocal: false, reconcileLocal: true });
+        expect(local.isAlive).toBe(false);
+        expect(local.gameState.score).toBe(456);
+        const apply = vi.spyOn(peer, '_applySnapshotState');
+        other.isProcessingPhysics = false;
+        wire.drain();
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(apply).not.toHaveBeenCalled();
+        expect(local.isAlive).toBe(false);
+        expect(local.gameState.score).toBe(456);
+        expect(local.gameState.isGameOver).toBe(true);
+        expectRetired(host);
+        expectRetired(peer);
+        expect(trace).not.toHaveBeenCalledWith('resync_retry_scheduled', expect.anything());
+        expect(trace).not.toHaveBeenCalledWith('resync_retry_exhausted', expect.anything());
+
+        // No delayed copy may resurrect that life, even after the rematch.
+        host.restartFullGame();
+        wire.drain();
+        await advance(6500);
+        const generation = peer.roundGeneration;
+        expect(generation).toBeGreaterThan(old.payload.roundGeneration);
+        expect(peer.gamePhase).toBe('playing');
+        peer._handleResyncChunk({ from: 'H0', data: old.payload });
+        wire.drain();
+        expect(peer.roundGeneration).toBe(generation);
+        expect(peer.getLocalPlayer().isAlive).toBe(true);
+        expect(peer.getLocalPlayer().gameState.score).toBe(0);
+        expect(peer.sendInput('move', { direction: -1 })).toBe(true);
+        peer.flushInputBatch();
+        await advance(96);
+        expect(host.players.get('P1').lastInputSeq).toBe(1);
+        expectRetired(host);
+        expectRetired(peer);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
     it('retries a rejected repair with a fresh full capture and retires the old chunks', async () => {
         const {
             host, peer, wire, local, remote, other,
@@ -288,7 +341,7 @@ describe('recovering one board while another player clears', () => {
         other.isProcessingPhysics = false;
     });
 
-    it.each(['respawn', 'migration', 'round', 'seed', 'roster', 'ack'])(
+    it.each(['respawn', 'migration', 'round', 'seed', 'roster', 'ack', 'old knockout', 'unconfirmed knockout'])(
         'rejects a stale or mismatched %s before touching the board',
         async (guard) => {
             const {
@@ -306,6 +359,13 @@ describe('recovering one board while another player clears', () => {
                 if (guard === 'seed') peer.sharedSeed += 1;
                 if (guard === 'roster') state.players[0].steamId = 'P2';
                 if (guard === 'ack') state.resyncSidecar.players[0].wrapper.lastInputSeq += 1;
+                if (guard === 'old knockout' || guard === 'unconfirmed knockout') {
+                    local.isAlive = false;
+                    peer._latestLiveSnapshot = guard === 'old knockout' ? {
+                        ...state,
+                        players: [{ steamId: 'P1', isAlive: false }],
+                    } : null;
+                }
                 result = apply(state, scoped);
                 return result;
             });

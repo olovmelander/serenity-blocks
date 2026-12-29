@@ -194,13 +194,14 @@ export function outgoingResyncFor(game, steamId) {
 
 /** A repair can only replace the predicting player's current life in ordinary FFA.
  * @param {Record<string, any>} game @param {string} id
+ * @param {boolean} [superseded] Only a receiver with a newer confirmed knockout may retire a dead board.
  */
-export function supportsBoardRepair(game, id) {
+export function supportsBoardRepair(game, id, superseded = false) {
     const player = game.players?.get(id);
     return !game._disposed && game.gamePhase === 'playing' && !game._pendingRoundStart
         && game._peerLocalSimEnabled && !game._fixedTickEnabled && !game._downloadJoinEnabled
         && readVersusGameType(game.matchConfig) === 'ffa' && !game.matchConfig?.hotPotato
-        && !game.hotPotatoState?.enabled && player?.isAlive && !player.awaitingSpawn
+        && !game.hotPotatoState?.enabled && player?.isAlive === !superseded && !player.awaitingSpawn
         && !player.isDisconnected && !player.gameState?.isProcessingPhysics;
 }
 

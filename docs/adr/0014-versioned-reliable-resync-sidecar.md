@@ -36,6 +36,9 @@ rejecting the transfer.
 - The peer checks the same authority, round, seed, life, owner and exact input acknowledgement before
   restoring that board. It keeps the other players and match history, reconciles newer live garbage,
   and never installs a one-player delta baseline. The final ACK still requests a full keyframe.
+- If a newer live frame from this host has already knocked out that same life, the validated
+  repair is superseded. The peer completes the matching input fence and acknowledges the
+  transfer without restoring the old piece. Local top-out prediction alone cannot retire a repair.
 - A receiver validates schema/version, the safe marker, every duplicated fence, and an exact unique
   roster match against the decoded packed snapshot before committing the incoming baseline or mutating
   live state. A present but unknown, malformed, unsafe, or torn sidecar rejects the transfer and withholds

@@ -221,7 +221,11 @@ export function applyFfaBoardRepair(game, state, completion) {
     const local = game.players.get(id);
     const packed = state.players?.[0];
     const exact = state.resyncSidecar?.players?.[0];
-    if (!completion || game.isHost || game.isSpectator || !supportsBoardRepair(game, id)
+    const live = snapshotAfterRecovery(game._latestLiveSnapshot, state);
+    const superseded = local?.isAlive === false && live?.players.some((player) => (
+        player.steamId === id && player.isAlive === false && !player.awaitingSpawn
+    ));
+    if (!completion || game.isHost || game.isSpectator || !supportsBoardRepair(game, id, superseded)
         || state.gamePhase !== 'playing' || state.roundGeneration !== game.roundGeneration
         || state.migrationEpoch !== game.migrationEpoch || state.sharedSeed !== normalizeFfaRoundSeed(game.sharedSeed)
         || state.resyncSidecar?.capture.joinSyncpoint.boardId !== id || predatesRespawn(local, state)
@@ -232,9 +236,18 @@ export function applyFfaBoardRepair(game, state, completion) {
         || completion.inputFencePlayerId !== id || completion.inputAck !== completion.inputFence
         || exact.wrapper.lastInputSeq !== completion.inputAck) return false;
 
+    // The host can knock us out between capture and delivery. A retry for
+    // an eliminated seat carries no PREPARE and cannot close this fence.
+    // Retire the acknowledged commands without reviving the earlier piece.
+    if (superseded) {
+        game._recordNetEvent?.('resync_board_superseded', {
+            resyncId: state.resyncId, reason: 'newer_knockout',
+        });
+        return Boolean(completeFfaResyncInputBarrier(game, completion));
+    }
+
     // A newer live frame can have delivered garbage during the transfer.
     // Only reconcile this player and never rewind the global attack counter.
-    const live = snapshotAfterRecovery(game._latestLiveSnapshot, state);
     /** @param {StateSnapshot} frame */
     const localFrame = (frame) => ({
         ...frame,
