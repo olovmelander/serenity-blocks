@@ -7,8 +7,8 @@ The 08:00 CET upper bound from the preceding session is 29 December 2026,
 
 ## What changed
 
-The 86 requested commits are live on main and Pages. The four follow-up
-fixes are local. They get recovery confirmations to the host sooner,
+The first release put 86 commits on main and Pages. The four follow-up
+fixes in this report get recovery confirmations to the host sooner,
 restore missing incoming rows when the host locks first, keep the menu
 warm-up from being skipped and release a ready lobby sooner on slow displays.
 
@@ -32,7 +32,10 @@ and [handoff](#handoff) for limitations and reproduction steps.
   Both npm audits reported zero vulnerabilities. Production build and
   Pages artifact checks passed. Before publishing, the public page served
   assets/app-BD7EKYQx.js (28 December 17:05:13 UTC).
-- New fixes stay local on codex/serenity-latency-2026-12-28 from 06a1d343a060efa267a73326f80055907c9bf269.
+- The follow-up branch codex/serenity-latency-2026-12-28 started at
+  06a1d343a060efa267a73326f80055907c9bf269. In the benchmark tables,
+  “Public” and “Published” refer to that baseline. “Local” refers to
+  the candidate containing the four fixes.
   Use git log -1 --oneline, git status --short and git diff --cached
   to confirm the newest checkpoint. Before committing, inspect the staged
   patch. Check the log and status again afterwards.
@@ -169,7 +172,7 @@ Both boot closure and the Pages artifact passed.
 - manifest.json, entry-desktop-BFLqv6uq.js and its two static imports
   returned 200 with their expected types. The opponent movement playtest
   page also returned 200. This is a deployment smoke check.
-- No changes after the merge are on GitHub or Pages.
+- At this checkpoint, GitHub and Pages still served the first release.
 
 ### P1 · Missing incoming rows under clock skew
 
@@ -541,7 +544,10 @@ software graphics. Keep the diagnostic separate from the ABBA pairs.
 
 ## Handoff
 
-All changes since 06a1d343 are local to codex/serenity-latency-2026-12-28.
+The [verification checkpoint](https://github.com/olovmelander/serenity-blocks/commit/a95809e59347edd5941c7c3e09b8b160bc6c8f39)
+contains the 14 follow-up commits on codex/serenity-latency-2026-12-28.
+On 29 December 2026 at 08:50 CET, the fetched origin/main still pointed
+to 06a1d343. It was an ancestor of the checkpoint, with no conflicts.
 Last verified game code a57a09fcf305d825b926d3844a12f25cc5a40807.
 All later commits through this handoff are reports only. Use
 `git log -1 --oneline` for the newest checkpoint, `git status --short --branch`
