@@ -13,18 +13,57 @@ windows are complete. This session starts from published main and stays local.
 - Preserve gameplay, authority, input fences, every visual setting and effect.
   No physical gaming GPU or live multi-account Steam available on this host.
 
-## Coverage plan
+## What changed for players
 
-- [ ] Multiplayer. Reproduce the long input hold on link 2704, trace host
-  and peer timing, validate ordering, loss, migration and repeated matches.
-- [ ] CPU. Profile simulation, garbage collection, movement, UI and bot work.
-- [ ] Rendering. Measure repeated board and effect work, lifetime and reuse.
-- [ ] Loading. Trace startup, online lobby entry and theme transitions.
-- [ ] Stability. Check repeated rooms, restarts, leaks and long sessions.
-- [ ] Tooling. Make comparisons reproducible, run the regression suite,
-  release checks and production build. Document hardware-only gaps.
+Recovering a board after a network interruption usually takes fewer
+packets. Players see confirmed results sooner. Leaving the lobby or
+retrying after a graphics failure no longer leaves the old controls
+or background polling active. The scoreboard keeps its highlights,
+and compact opponent boards skip drawing hidden previews. The game
+still uses the same effects, controls, lock rules and visual settings.
 
-Next action is to replay the slow case and establish repeatable baselines.
+| What we measured | Published build | New build |
+| --- | ---: | ---: |
+| Input holds over 1 s, 240 two- and four-player matches | 92 | 57 |
+| Time blocked across remote players in those matches | 1,104.1 s | 955.4 s |
+| Recovery chunk traffic in those matches | 153.9 MB | 32.3 MB |
+| Time blocked in 24 eight-player matches | 84.2 s | 75.3 s |
+| Eight-player p99 time blocked per incident | 1,152 ms | 1,232 ms |
+| Median time until all nine screens show the result, 120 trials | 1,168 ms | 984 ms |
+| CPU per move with ghost, 24 rows | 411 ns | 120 ns |
+| CPU per garbage insertion on recorded stacks | 130 µs | 70 µs |
+
+Networking used simulated conditions. The most important remaining risk
+is a retried input arriving after the host locks the piece. Five links
+had more long holds, and eight-player tail latency and rejection counts
+rose. One strict live-frame diagnostic still fails at a gravity boundary.
+All 404 corresponding simulation samples and 996 deciding boards agreed.
+Lobby timing varied too much to claim an improvement on native hardware.
+
+**Final verification** passed 33,693 tests in 1,749 files, including
+3,684 multiplayer tests. Three conditional skips. Production and local
+Pages checks passed. Nothing was pushed, merged or deployed.
+
+## Coverage
+
+- **Verified in simulation.** FFA, survivor and spectator scenarios, loss,
+  ordering, partitions, migration, mixed versions, repeated rounds and
+  independent final-board comparisons. The live-frame exception is below.
+- **Verified with seeded comparisons.** Landings, garbage, cascade waves,
+  bot moves and scores. Regression coverage includes single-board, Serenity,
+  local teams, Infinity, Odyssey and other modes in the full Vitest suite.
+- **Exercised in Chromium.** UI churn, compact board drawing, resize,
+  menu and lobby entry, Forest High, key handling, respawns and recovery.
+  Theme selection races also ran with a deferred backend in tests.
+- **Exercised for stability.** Failed lobby retries, a simulated hour,
+  1,000 short room lifetimes, timer cleanup and post-GC heap samples.
+- **Pending on hardware.** Native GPU timings, desktop frame pacing,
+  physical controls, packaging on target systems and live Steam sessions.
+
+The dated notes preserve earlier trials, failures and next actions as
+they occurred. Use the summary and final sections for current results.
+The portable review kit contains the replay drivers and compact evidence.
+Set the kit and checkout paths as shown in its README.
 
 ## 11:22 CET. First two corrections
 
@@ -540,3 +579,135 @@ CPUS=0,1,2,3 bash "$kit/verify-chromium.sh"
 
 Remaining work is paired entry, repeated browser recovery, the isolated
 retry experiment and verification against 3eff1a44. All Git saves verified.
+
+## Final browser measurements and retry boundary
+
+Checkpoint 9662391a. Game changes through f4920055 and development
+server change 3eff1a44. All branch changes since then are documentation.
+
+### Real browser processes, simulated transport
+
+Two independent headless Chromium 156 processes per trial, Vite 7.3.8
+development server on localhost, 1280 × 720, DPR 1, Forest on High,
+SwiftShader, CPUs 0 to 3. Fresh browser profiles, prepared Vite cache.
+Menu entry in sequence, simulated bad wifi link 35122, seed 517564.
+Each session included 16 alternating key probes per client, a guest
+recovery and 30 s of bot play. Same effects and settings throughout.
+Order was release, candidate, candidate, release. Screenshot and
+repeated recovery runs were separate. These checks cover menu, lobby,
+start, respawns and live boards. No live Steam or native graphics.
+
+| Median (ms) | Release | Candidate |
+| --- | ---: | ---: |
+| Startup to menu, 4 clients per arm | 3,280 | 3,536 |
+| Request online mode to lobby list, 4 clients | 5,927 | 5,558 |
+| First pipeline wait, 4 clients | 779 | 763 |
+| Host request to first playing observation, 2 trials | 28,472 | 26,346 |
+| Host prepare to play, 2 trials | 5,418 | 5,303 |
+| Approximate startup to play, 2 host trials | 60,041 | 58,329 |
+
+The list time fell 369.5 ms (6.2%), but ranges overlapped substantially.
+The first pair favored the candidate for both seats. The second release
+host entered 1,280 ms faster. No general lobby speedup established.
+Both arms changed the piece during 64/64 keydown events. Separate polling
+missed two movements on release and none on the candidate. The polls
+measure observation timing only. They do not measure display latency.
+
+- All eight clients kept playing. No uncaught page exceptions or pending
+  transfers. The median sampled draw counters were 142 on hosts and 122
+  on guests in both arms. Both guest repairs finished in each arm.
+- The software adapter stalled heavily. Each timed client yielded only
+  8 to 12 animation intervals. Median of client medians was 258 vs
+  175 ms. Median of client worst intervals was 10,983 vs 11,066 ms.
+  p95 and p99 landed on those same maxima. Median counts of intervals
+  above 50 ms were eight and 7.5. Raw callback rates, long-task counts
+  and key polling are in evidence/browsers/frames.ndjson. No usable
+  1% or 0.1% low, GPU timings, desktop FPS or 400 FPS conclusion.
+- The additional screenshot and repeated recovery probes passed another
+  64/64 keys. Twelve requests completed, 12 immediate duplicates were
+  suppressed. No lingering input barrier. Median freeze 319 ms,
+  maximum 504 ms. Inspected play after those recoveries. Score, visible
+  previews, lights, particles, both fields and the battle log rendered.
+
+### How a late move forces exact recovery
+
+In 14 separate two-player replays, changed only the planned delay on
+the retried move. Preserved the channel's random draws, queue ordering
+and delivery of subsequent commands through the normal simulation.
+The peer's first 18 actions and host's first 16, including their
+pre/post board states, were identical in every replay. All 28 final
+views agreed. The first analyzer selected the last event across both
+clocks instead of peer drop 18. Fixed the selection and rechecked the
+actual masks against the original trace.
+
+At 368 ms the host applied the move and drop at 10,360 ms and matched
+the peer. At 369 ms the pair reached the next 16 ms update at 10,376 ms.
+Both commands were stale. The first board request came at 10,680 ms
+in the late cases and 23,896 ms in the timely ones. This is a boundary
+in this replay only. Never change lock delay or accept stale commands
+based on this number.
+
+```bash
+bash "$kit/sweep-delay.sh" 530 210 275 340 405 470
+bash "$kit/sweep-delay.sh" 352 353 368 369 384 385 400 401
+python3 "$kit/deadline.py"
+```
+
+Use the original input-check.sh evidence as the prefix for these tests.
+The replay tools instrument disposable fixtures outside the checkout.
+
+## 13:34 CET. Final checks and handoff
+
+The last code and test commit is 3eff1a44066d075230115f369800b81951742c60.
+Both the production build and the full suite used the same tree at
+9662391aefed7291fe929f50f7274176af496f5a. The last report commit updates
+only this file. The branch started clean, no prior work was changed
+and no local saves failed. Use Git history or LOCAL_HEAD.txt in the
+review kit for the final report hash.
+
+- **Full regression.** 33,693 passed, three conditional skips, no
+  failures, 1,749 files, 1,272.14 s. 237/237 files in the multiplayer
+  selection, 3,684 passes with no skips. This includes the new Vite
+  check. All 36 focused tests passed too. The earlier failed run and
+  the diagnostic outside Vitest remain documented above.
+- **Production.** 2,483 modules. All 1,217 local production files
+  matched the earlier production tree byte for byte after the Vite edit.
+  The Pages and IP checks passed. Initial closure and large-chunk warnings
+  remain as recorded. This was a build in an isolated output directory.
+- **Lint.** Zero added diagnostics. 34 changed tests, scripts and game
+  files have zero errors and 40 existing warnings. The 35th JS file is
+  the root Vite config with its own 267 existing errors and one warning.
+  Compared each of its diagnostics by line, rule, severity and message.
+  The project's lint:ci covers src. Its 56 existing errors remain.
+- **Repository.** Reviewed the changes against 4153bd41 and checked
+  whitespace. No game files remain in progress. The kit is outside
+  the repository. It includes a local Git bundle, checksums, simulation
+  tools, timings and screenshots. No live credentials or player saves.
+
+```bash
+CPUS=0,2,3 WORKERS=3 bash "$qa/full.sh" postvite
+npm run build
+install -Dm644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
+npm run check:pages-artifact
+npm run check:ip-strings
+git log -1 --oneline
+git diff --check 4153bd41..HEAD
+git status --short --branch
+```
+
+### Next priorities
+
+1. **P1.** Measure real Steam delivery and retries on two licensed
+   machines using docs/TWO_MACHINE_STEAM_VALIDATION.md. The Electron
+   binding accepts a no-delay send type but ignores logical channel
+   selection. Check the first missing input in the link 2704 replay,
+   long recovery holds on 22038, the eight-seat p99, and late gravity
+   locks. Require the existing host authority and duplicate protections.
+2. **P1.** Compare lobby entry, CPU, GPU time and input-to-display
+   latency on the gaming PC. Follow docs/NATIVE_BENCH.md on both
+   revisions and retain raw samples. Use the same drivers and settings.
+3. **P2.** Investigate idle-snapshot waits during simultaneous cascades
+   and the decode tail on slower hardware. Ordinary snapshots dominate
+   traffic. Measure those separately before changing the protocol.
+4. **P2.** Isolate existing lint and chunking debt. Resolve the store
+   privacy contact before distributing a store build.
