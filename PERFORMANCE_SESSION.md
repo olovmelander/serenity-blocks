@@ -426,3 +426,85 @@ CPUS=0,2,3 WORKERS=3 bash "$qa/full.sh" final
 
 Next complete full regression, quiet CPU trials, Chromium entry and
 repeated recovery, visual inspection and delivery of the review kit.
+
+## 12:52 CET. Full regression and quiet comparison
+
+On aab60a71 from start to finish, the complete suite passed in 1,277.89 s.
+**33,692 passed, zero failures, three conditional skips in 1,748 files.**
+Two checks target Three r186 without the r187 hooks. The High-only lit
+composite skips on Minimal. All 3,683 tests in the 236-file multiplayer
+selection ran and passed. No changes to test time limits. TypeScript,
+import boundaries, architecture, lifecycle and the lint gate passed on
+the final changes. Compared all 33 changed JS files again, zero errors,
+40 warnings on both sides. Repository-wide lint remains at its existing
+56 errors and 2,773 warnings. Release checks also flagged the missing
+privacy policy contact for a store build.
+
+### What the player waits for
+
+Divide blocked active time by total time in each remote seat, including
+respawn. Units below are milliseconds per remote player-minute. Use
+within-row comparisons. Levels, update rates and player counts differ.
+The last columns count links where total active wait changed.
+
+| Room | Release | Candidate | Less | More |
+| --- | ---: | ---: | ---: | ---: |
+| 4 clean | 0 | 0 | 0 | 0 |
+| 4 lossy | 451 | 355 | 13 | 7 |
+| 4 wifi | 1,862 | 1,576 | 19 | 1 |
+| 2 wifi | 2,263 | 2,167 | 12 | 8 |
+| 8 lossy | 91 | 76 | 2 | 2 |
+| 8 wifi | 411 | 372 | 3 | 1 |
+
+**P1 follow-up.** In two-player wifi, 278 of 645 board requests on the
+candidate had the same live placement count and ACK on both boards
+while both were alive and outside physics. Of those, 276 had different
+occupied cells. Release showed 277 of 280. Exact recovery remains necessary.
+Requests and blocked periods are counted separately.
+
+Traced all commands on link 2704, case 10, both builds. Wire, request
+and timing records matched their respective original runs byte
+for byte. The first incident was identical. Through command 16 settled
+boards agreed. One retry delayed move 17 by 530 ms. Hard drop 18 waited
+498 ms behind it. The peer moved the T from x=2 to x=1 and locked it.
+The host had advanced before both arrived at 10,536 ms and rejected
+them as stale. At 10,680 both had ACK 18, seven pieces and 300 points
+but different cells. Active hold 336 ms. Preserve the stale input
+guard. Investigate getting a missing input prefix to the host before
+lock, under the same validation, round and ordering rules.
+
+### Quiet CPU trials
+
+Same workloads as earlier, one core (CPU 2), no competing tests.
+100,000 landings, 5,000 trigger scores, 250 bot moves including ten
+warm-ups, and 10,336 garbage replays matched. No change in bot moves,
+lines or score. Full bot search timing ranges overlapped.
+
+| Median per operation | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Move and ghost, 24 rows | 411.1 ns | 120.3 ns | −70.7% |
+| Move and ghost, 1,000-row open shaft | 20,963.5 ns | 1,707.8 ns | −91.9% |
+| Garbage, recorded room stacks | 129.85 µs | 70.26 µs | −45.9% |
+| Garbage, synthetic 1,000-row stacks | 948.80 µs | 282.66 µs | −70.2% |
+
+Room garbage ranges overlapped at the edges. Three quiet Chromium
+156 trials, 64 active captured recoveries per pass, 3 warm-ups and 12
+measured passes alternating order. All decoded exactly. 218 to 64 chunks
+per pass, mean JSON bytes 64,184 to 8,991. Medians of trial means for
+send 1.158 to 0.952 ms and receive 0.547 to 0.606 ms. Receive p99 rose
+from 2.8 to 4.4 ms. One hundred lobby cycles, 24,000 row comparisons
+and queue redraw probes passed in the portable kit.
+
+```bash
+bash "$qa/verify-source.sh" stable
+node "$kit/lint-diff.cjs" "$control"
+python3 "$kit/peer-time.py"
+python3 "$kit/request-fields.py"
+bash "$kit/input-check.sh"
+python3 "$kit/trace-stale.py"
+QA_CPU=2 bash "$kit/verify-cpu.sh"
+```
+
+The room driver runs the input trace too. Use fresh tags or a fresh
+kit for repeats. Next check lobby entry, visible play and repeated
+recoveries on separate Chromium processes with the effects enabled.
