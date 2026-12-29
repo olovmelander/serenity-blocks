@@ -111,3 +111,64 @@ both fixes. The later unit test additions are in the real checkout.
 
 Next measure these queue effects across all three panels. Finish Wi-Fi,
 cross-version, migration, board, endurance, build and complete tests.
+
+## 22:03 CET | Main comparison and round boundary
+
+Verified eceffdc7 and d657aabf. The latter adds a rematch regression.
+Last runtime commit cad0f2dd. Repeated the 437 check in a clean kit
+against the actual checkout. The command history, timings, recipient
+lists and earlier packets matched the recorded 496 ms result.
+
+Linux x64 on AMD EPYC 9V45 virtual CPUs with four CPUs of quota,
+Node 24.22.3 and Vitest 4.1.12. Local sessions send serialized messages
+through an impaired mock transport. No renderer or live Steam. Compared
+86efc5d5 with both fixes using the 40 saved connection seeds, three
+successive two-minute games per seed and scenario. Four seats start
+at level 1 with seed 517564. Duels start at level 9 with seed 7938.
+Same seeded controls and game clocks from the first move. Wi-Fi has
+80–240 ms delay, 8% loss, 5% bursts of three, 2% duplication and 15%
+reordering. Capped scenarios add a 2 Mbps queue per sender. Active holds
+exclude the owner's elimination and physics. The fixture samples
+every 16 ms. Later commands, boards and loss draws may differ.
+
+| Scenario | Active ms | Over 1 s | Median ms | p95 ms | p99 ms | Worst ms | Late commands |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four capped | 820448 → 788624 | 39 → 25 | 416 → 400 | 800 → 768 | 1088 → 1056 | 1520 → 1344 | 58 → 59 |
+| Four Wi-Fi | 723936 → 735424 | 19 → 18 | 384 → 384 | 768 → 752 | 1024 → 1008 | 1376 → 1344 | 37 → 50 |
+| Duel capped | 345760 → 319632 | 4 → 6 | 384 → 368 | 752 → 736 | 928 → 944 | 1152 → 1520 | 5744 → 5356 |
+
+- All 1200 result views per build agreed. Total active time fell
+  46464 ms (2.46%) and holds over one second fell 62 to 49. Stale
+  rejections fell 5839 to 5465 across 816562 vs 816841 commands.
+  These differences vary with the link sample. The middle 95% of
+  10000 paired resamples of entire connections included zero for all
+  three. Total time waiting between accepted READY and the first chunk
+  fell 103437 to 62799 ms (39.29%). This improved on 36/40 connections
+  and the resampled change was −52866 to −26473 ms.
+- The first reliable READY queued behind input on 692 capped four-seat
+  repairs, but only 15 of those handshakes took 500 ms or more. Fast
+  copies can arrive first. Of 1806 transfers, 207 first chunks waited
+  behind keyframes and 72 behind clears, including other players' cues.
+  Queue counts include short waits. Delivery fell 0.72% overall.
+- Strict board completion failed on uncapped Wi-Fi, 567/569. Capped
+  passed 546/546 and duels 89/89. On 1061 and 861474 repairs began
+  16 and 0 ms before round end. Their earliest deliveries were 208
+  and 501 ms after end. Two full transfers on 867512 also ended in
+  transit. Independent receipts and boundary checks found all 4351
+  starts accounted for. Clients applied 4347 and canceled those four.
+  Hosts confirmed 4328 and stopped 23 at round end. No affected player
+  remained frozen or received a pending transfer in the next match.
+  The strict diagnostic remains unchanged and returns failure.
+- Added a test in online-session-drop-hint.test.js that holds a
+  real serialized board, ends the match and replays the board and
+  drop into a new repair. Initial setup checked before physics finished.
+  Advancing the simulated clock 32 ms let the first transfer start.
+  All 151 tests in online-session-{drop-hint,board-recovery,round-recovery,
+  match-lifecycle,round-delivery} and scoped ESLint passed.
+- Both partition directions passed all 20 cases, with 84 election,
+  17 race and 17 additional checks passing. Mixed builds exchanged host
+  and peer roles across 48 games including 32 rematches. All 192
+  results agreed.
+
+Next finish the independent 40-link sample, final-board presentation,
+long session and source checks. Run the production and full suite gates.
