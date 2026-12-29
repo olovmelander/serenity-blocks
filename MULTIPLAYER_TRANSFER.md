@@ -113,3 +113,22 @@ length warnings). This run includes the pending skipped-queue repair.
 
 Do not use d814dd42 alone. Next checkpoint the independently tested
 garbage change, then rerun the paired simulations on the corrected build.
+
+## 16:58 CET. P1 recovery when two locks cross a burst
+
+Verified 0abd9aac. The original host advanced the attack counter
+between broadcasts without ever showing a nonempty queue. Preserve
+evidence of that lift only on a same-life reliable announcement, one
+placement behind, with an unacknowledged hard drop, the same preview
+and all holes and colors exposed. A newer frame must acknowledge that
+drop. The normal detached replay still verifies the complete board,
+piece connectivity, counters, generator cursor and falling path before
+making any change. Never enqueue the notice or change the ack.
+
+The new matching-wire case failed on the old code. All seven cases
+now pass including a wrong hole, color, soft drop, piece, ack and
+preview. Included in the 571-test run. No extra waiting or packets.
+The generalized wait and extra READY copy pilots are discarded.
+Original 770383 lost both optional READY copies. Its first reliable
+READY took 1,095 ms in transport. Do not infer a live network delay
+from encoding size. Next repeat all pairs on this checkpoint.
