@@ -136,3 +136,71 @@ All 20 partitions, 84 election trials and both sets of 17 targeted tests
 passed. Controls, mixed-version and eight-seat simulations are running.
 Next verify the production artifact, complete the suite and longer runs,
 and improve the benchmark workflow.
+
+## 11:47 CET. Garbage settling, performance tools and endurance
+
+- ac539644. Added scripts/native-bench-compare.mjs, usage in
+  docs/NATIVE_BENCH.md. Compare raw samples from repeated runs on the
+  same machine. Flag overlapping ranges and refuse mismatched scenes,
+  hardware or settings. Fixed two mixed-operator lint errors in the new
+  script. All 50 tests passed and the Forest and Black Hole High plan
+  generated successfully. Real-device captures remain outstanding.
+- 49f99456, P2, src/core/garbage.js. Kept the shared occupancy for each
+  simultaneous step. Reused the private height-check grid for settling,
+  fragments and final scan. Record only moving pieces. No per-step sort.
+  The two-wave 1,000-row fixture used 15 distinct grids on release and
+  one now, in both piece orders. 357 tests passed. Updated the versus
+  source pin after verifying rule parity. Same fixtures and match compatibility 19.
+  The first scratch test tree lacked Git metadata and the old pin failed
+  until updated. Fixed a lint closure warning, rechecked the source pin
+  and reran all checks in the checkout. Two existing long-line warnings.
+  Seed 0x5ba771, 10,336 exact old/new board and return comparisons,
+  7,017 cascade waves, 612,183 steps, 11,498 lines and 330 failed rises.
+  Medians under concurrent load for 12 alternating pairs after three
+  warm-ups, measured by process.cpuUsage. 256 room stacks from link 2704
+  × 5 per trial, 147.6 to 72.1 µs per insertion. 80 synthetic 1,000-row
+  stacks × 2, 1,195.9 to 326.1 µs. Results varied under contention.
+
+### Eight players on mock transports
+
+Protocol v2, level 5, frame intervals 33/7/16/32/17/4/10/20 ms, 120 s
+per round, seeds 11953, 183337, 431730. Loss and wifi profiles on links
+6637, 100452, 731921 and 282901. **Both builds agreed on 192/192 views**
+across 24 matches and 16 rematches each, with 31,583 and 31,624 hard
+drops. Measured active waits in 16 ms steps while a live player had a
+piece and was outside physics. Percentiles use nearest rank.
+
+| Metric | Release | Candidate |
+| --- | ---: | ---: |
+| Recovery chunk JSON bytes | 16,282,844 | 4,464,976 |
+| Ordinary snapshot bytes | 229,487,349 | 228,060,740 |
+| Active waits | 168 | 150 |
+| Total active wait across players (ms) | 84,240 | 67,696 |
+| p50 / p95 / p99 / max (ms) | 432 / 944 / 1152 / 1680 | 400 / 944 / 1232 / 1312 |
+| Over one second | 5 | 6 |
+
+Recovery traffic fell by 72.6% and active wait fell by 19.6% across
+these four links, with less total wait on each. **Rare delays persist.**
+The slowest P5 wait on 282901 took 112 ms for READY, 384 ms at the host
+and 816 ms delivering one packet. Of 155 frozen inputs, 153 completed
+and two retired on sync shutdown at round boundaries. On a separate
+simulated hour of play, link 1217, three 20-minute rounds, all 24 views
+agreed. 166,442 inputs applied, 3,017 stale, legacy or expired inputs
+rejected. All 424 input barriers and 465 transfers completed. No pending
+timers. The mixed release/candidate run on 5c503c48 had 192/192 agreed
+views across 48 matches with 32 rematches. The production build and
+local Pages artifact check passed on that checkpoint.
+
+```bash
+taskset -c 2 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{native-bench*,theme-fleet-bench*}.test.js
+node scripts/native-bench.mjs --themes=forest,black-hole --quality=High --repeat=3 --seconds=18 --backend=webgpu --plan
+taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{*garbage*,versus-rules,online-session-attack-parity,*cascade*,*blind*,match-compatibility,online-session-round-recovery,ffa-demo-replay-determinism,infinity-fixed-tick-determinism,local-multiplayer-fixed-tick-determinism}.test.js
+taskset -c 4 node "$kit/garbage/replay.mjs" src/core/garbage.js "$payload" 10000
+QA_CPU=4 bash "$kit/eight-seats.sh" fixed
+python3 "$kit/matched-metrics.py" paired
+QA_CPU=1 bash "$kit/hour.sh" hourAfter candidate 281229 1217
+```
+
+All game changes committed through 49f99456. Next finish the paired
+20-link runs, replay the mixed-version and mode matrices after settling
+changes, exercise Chromium and run the complete verification again.
