@@ -62,3 +62,37 @@ at drop 18, so the drop can carry a short copy on the same logical lane.
 
 Next action is implementation with serialized-wire regressions. New
 baseline runs are under way. No changes to the runtime yet.
+
+## 14:14 CET. P1 delayed movement before hard drop
+
+95563b2c recorded the prototypes. Runtime change and tests in this commit.
+On the default clock the producer now checks for an outstanding command
+at least 80 ms old on a hard drop. It sends one optional copy of up to
+six unacknowledged commands for that placement. They have explicit
+sequence numbers and the original timestamps. No changes to gravity,
+lock timers, visuals or fixed scheduling. The reliable group is unchanged.
+
+- The host binds a hint to the current producer, round, migration epoch,
+  life and active placement. It never uses a hint to fill a gap by
+  skipping commands. Regular validation, rate accounting and ACKs still
+  apply. The original arriving second advances no state. Its diagnostic
+  is input_drop_original. Recovery retransmits use only the reliable path.
+- Old hosts find no inputs field on the extra packet. New hosts accept
+  ordinary old batches. No rule, snapshot or compatibility revision.
+  A promoted host without the join nonce safely ignores the hint.
+- The grounded piece test failed on 69f9199e with zero commands received
+  after the no-delay delivery window. The new build received both.
+  The original link 2704 replay with one copy at 160 ms matches the pilot.
+  Suppressing all copies still reproduced the old command trace exactly.
+- All 320 checks in 15 files passed. Typecheck, TypeScript coverage gate
+  and targeted ESLint passed. No rules disabled.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{online-session-drop-hint,online-session-placement,online-session-input-handoff,online-session-round-*,ffa-input-*,ffa-fixed-*,ffa-join-handshake,ffa-resync-input-barrier*,match-compatibility,*host-migration*,*rematch*}.test.js
+npm run typecheck
+node scripts/ts-ratchet-check.mjs
+node_modules/.bin/eslint src/core/multiplayer/ffa-input-batching.js src/core/multiplayer/ffa/drop-hint.js tests/unit/online-session-drop-hint.test.js
+```
+
+Next compare the same 264 matches, partition, host migration, mixed builds
+and longer rounds, then verify the full suite and build.

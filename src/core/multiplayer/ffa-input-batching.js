@@ -1,5 +1,6 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
+import { readDropHint, sendDropHint } from './ffa/drop-hint.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
 import { cancelResyncInputBarriers, RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
@@ -524,14 +525,31 @@ function validateFfaLegacyInputProgress(game, steamId, inputs) {
     };
 }
 
-function commitFfaLegacyInputProgress(game, steamId, progress) {
+function commitFfaLegacyInputProgress(game, steamId, progress, earlyFrom) {
     if (!progress.valid || !progress.metrics) return;
     let byPeer = hostLegacyProgressByGame.get(game);
     if (!byPeer) {
         byPeer = new Map();
         hostLegacyProgressByGame.set(game, byPeer);
     }
+    if (earlyFrom !== undefined) {
+        const previous = byPeer.get(steamId);
+        progress.metrics.earlyFrom = previous?.roundGeneration === progress.metrics.roundGeneration
+            ? previous.earlyFrom ?? earlyFrom : earlyFrom;
+    }
     byPeer.set(steamId, progress.metrics);
+}
+
+// Reliable originals of early commands arrive in sequence. Account for
+// each once, separately from unsolicited replays. Neither can apply twice.
+function receivedDropOriginal(game, steamId, inputs) {
+    const progress = hostLegacyProgressByGame.get(game)?.get(steamId);
+    if (progress?.earlyFrom === undefined || progress.roundGeneration !== game.roundGeneration
+        || !inputs.length || !inputs.every((item, i) => item?.seq === progress.earlyFrom + i)) return false;
+    progress.earlyFrom += inputs.length;
+    if (progress.earlyFrom > progress.lastSequence) delete progress.earlyFrom;
+    game._recordNetEvent?.('input_drop_original', { steamId, count: inputs.length });
+    return true;
 }
 
 function trimReceivedInputPrefix(game, steamId, inputs, fixedTickEnabled) {
@@ -676,7 +694,7 @@ export function flushFfaInputBatches(game) {
         const count = Math.min(FFA_INPUT_BATCH_LIMIT, group.remaining);
         const inputs = game.pendingInputs.slice(0, count);
         const groupFinal = group.nextChunkIndex === group.chunkCount - 1;
-        game.network.sendP2PMessage(game.network.hostSteamId, MessageTypes.GAME_INPUT_BATCH, {
+        const delivered = game.network.sendP2PMessage(game.network.hostSteamId, MessageTypes.GAME_INPUT_BATCH, {
             inputs,
             lastAck: game.lastAckedTick,
             tick: game.hostTick,
@@ -688,6 +706,7 @@ export function flushFfaInputBatches(game) {
             fixedTickGroupChunkCount: group.chunkCount,
             fixedTickGroupFinal: groupFinal,
         });
+        if (delivered !== false && group.chunkCount === 1) sendDropHint(game, inputs.at(-1));
         game.pendingInputs.splice(0, inputs.length);
         group.remaining -= inputs.length;
         group.nextChunkIndex += 1;
@@ -903,13 +922,17 @@ export function drainFfaInputBatches(game, onlySteamId = null) {
 }
 
 /** Validate, reassemble, schedule, and rate-brand one peer input packet. */
-export function processFfaInputBatch(game, steamId, batchData, timestamp) {
+export function processFfaInputBatch(game, steamId, packet, timestamp) {
     if (!game?.isHost) return;
     const player = game.players?.get?.(steamId);
     if (!player || steamId === game.localPlayerId) {
         recordFixedInputRejection(game, steamId, 'unknown_peer');
         return;
     }
+    const hint = packet?.dropHint !== undefined;
+    if (hint && (packet.inputs !== undefined || packet.fixedTickGroupId !== undefined
+        || hostGroupsByGame.get(game)?.has(steamId) || futureInputsByGame.get(game)?.has(steamId))) return;
+    const batchData = hint ? { inputs: readDropHint(game, steamId, player, packet) } : packet;
     const packetInputs = batchData?.inputs;
     if (!Array.isArray(packetInputs)) return;
     if (packetInputs.length > FFA_INPUT_BATCH_LIMIT) {
@@ -931,6 +954,7 @@ export function processFfaInputBatch(game, steamId, batchData, timestamp) {
     const untrimmedInputs = inputs;
     inputs = trimReceivedInputPrefix(game, steamId, inputs, game._fixedTickEnabled === true);
     if (inputs.length === 0) {
+        if (hint || (!game._fixedTickEnabled && receivedDropOriginal(game, steamId, untrimmedInputs))) return;
         recordFixedInputRejection(
             game,
             steamId,
@@ -979,11 +1003,14 @@ export function processFfaInputBatch(game, steamId, batchData, timestamp) {
 
     const legacyProgress = validateFfaLegacyInputProgress(game, steamId, inputs);
     if (!legacyProgress.valid) {
+        // An unordered suffix may beat an earlier reliable batch. Only
+        // a gap in the ordered stream is evidence of missing input.
+        if (hint) return;
         recordFixedInputRejection(game, steamId, legacyProgress.reason);
         if (legacyProgress.gap) routeFfaResync(game, steamId, 'legacy_input_gap');
         return;
     }
-    commitFfaLegacyInputProgress(game, steamId, legacyProgress);
+    commitFfaLegacyInputProgress(game, steamId, legacyProgress, hint ? inputs[0].seq : undefined);
 
     dispatchFfaInputGroup(game, steamId, inputs, batchData, timestamp, fixedGroup);
 }

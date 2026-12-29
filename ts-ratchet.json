@@ -33,6 +33,7 @@
     "src/core/multiplayer/ffa/attack-request.js",
     "src/core/multiplayer/ffa/board-helpers.js",
     "src/core/multiplayer/ffa/chat-relay.js",
+    "src/core/multiplayer/ffa/drop-hint.js",
     "src/core/multiplayer/ffa/garbage-helpers.js",
     "src/core/multiplayer/ffa/host-match-config.js",
     "src/core/multiplayer/ffa/input-defer.js",
