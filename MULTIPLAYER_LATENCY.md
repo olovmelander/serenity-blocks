@@ -24,7 +24,7 @@ The 08:00 CET upper bound from the preceding session is 29 December 2026,
   to confirm the newest checkpoint. Before committing, inspect the staged
   patch. Check the log and status again afterwards.
 
-## Work in progress
+## Initial checklist
 
 - [x] Reproduce high latency during exact recovery. At 70563da, ten simulated
   link seeds, 120 matches, 420 agreeing views. 60 active input holds over
@@ -32,16 +32,16 @@ The 08:00 CET upper bound from the preceding session is 29 December 2026,
 - [x] Trace online entry on High with two independent Chromium processes.
   Both prewarmed guests spent the full nine-second pipeline wait on a
   session with no pipeline creation, deferral or pending work.
-- [ ] Validate an optional early READY copy, reordered input, lost copies,
+- [x] Validate an optional early READY copy, reordered input, lost copies,
   rematches, mixed builds, partitions and long sessions. Preserve host
   authority, all reliable messages and all input and physics checks.
-- [ ] Verify a shorter wait only for a settled online lobby. Keep streamed
+- [x] Verify a shorter wait only for a settled online lobby. Keep streamed
   content, complete pipelines, real frames and the existing post-reveal
   protection. Repeat comparisons and check input through active play.
-- [ ] Verify the main workflows, public site, production build, source
+- [x] Verify the main workflows, public site, production build, source
   checks and full local suite. Live Steam and gaming GPU testing remain open.
 
-Next action is to integrate the network fix after controlled comparisons.
+The entries below are chronological. Use the final entry for current status.
 The initial pre-merge experiments used disposable trees and test profiles
 outside Git. No source was changed on the publishing branch.
 
@@ -97,13 +97,15 @@ optional send exception, covered with an injected failure.
 | All holds over 1 s | 154 | 102 | −33.8% |
 | All holds maximum, ms | 1856 | 2208 | +19.0% |
 | Recovery requests | 2217 | 2240 | +1.0% |
-| Transport bytes | 1462030773 | 1458073019 | −0.3% |
+| Host snapshot bytes | 1462030773 | 1458073019 | −0.3% |
 
 Active time counts the interval with a live piece outside physics. There
 were 2,105 and 2,107 such holds. Seeds 1061, 100452 and 2557 regressed
 on the count over a second. 1217 tied. Same starting seeds and input
-driver, but new packets change impairment draws and later play. Treat the
-small traffic difference as variation. The extra message costs bandwidth.
+driver, but new packets change impairment draws and later play. The host
+also drew different seeds for some rematches. See the controlled replay
+below. Treat the small snapshot difference as variation. This counter
+excludes the extra READY packet, which costs bandwidth.
 No claim of a live Steam improvement or elimination of long waits.
 The eight-player simulated hour with unequal update rates, seed 281229,
 link 1217 and protocol v2 completed all three 20-minute matches.
@@ -350,3 +352,81 @@ ESLint on all changed JS files reported 0 errors and 35 existing warnings.
 
 Latest verified code a57a09fc. Next action is the isolated browser
 comparison and a full pass with the new file included.
+
+## Full suite and browser results · 01:24 CET
+
+At bd4881b70a293499b76ba81a503e83f8550b1ca6, clean before and after the
+run. Last code a57a09fcf305d825b926d3844a12f25cc5a40807. All 1,744 files
+passed in 875.95 s. 33,653 tests passed, zero failed. Skipped two
+three-precompile-live-restore checks for the older Three.js API and one
+Minimal crystal-cave-shaders case. Verified 3,659 passes and no skips in
+the 233 multiplayer files. The earlier protocol source failure passed.
+[Desktop packaging](https://github.com/olovmelander/serenity-blocks/actions/runs/52403168525)
+also passed on published main for Linux and Windows.
+
+```bash
+npm test -- --maxWorkers=3 --no-cache --reporter=verbose
+npm run build
+CPUS=0,2,3 WORKERS=3 bash "$qa/full.sh" completeWarm
+```
+
+### Time to the online lobby
+
+Debian 13, Linux 6.18.64 x86_64, AMD EPYC 9V45, four CPU quota, 16 GiB,
+Node 24.22.3. Two independent Chromium 156.0.8078.79 processes on
+ANGLE/SwiftShader with WebGPU, 1280×720 DPR 1, High Forest. Vite dev
+server preheated, fresh profiles, peer relay with mock Steam, badwifi
+35122, game seed 517564. Four lobbies per experiment in ABBA order,
+two clients per lobby, 16 key probes per client and 30 s of bot play.
+The controlled warm trials ran separately from the full suite.
+
+- Immediate entry before the menu warm-up fix mixed cold and warm starts.
+  Median list time 15,918 → 15,845.5 ms, a negligible change. First
+  host menu request to GO 46,148 → 41,965 ms. Both control guests
+  timed out waiting for quiet pipelines. One new guest settled in
+  738 ms and one cold guest still used the full 9 s. 128/128 key checks
+  succeeded. These timings do not establish a cold-start improvement.
+- In the separate warm comparison both menus completed their real
+  background warm-up first. Four client entries per build and two hosts
+  per build. 128/128 key presses moved the piece during keydown and
+  all four requested peer recoveries completed. No uncaught page errors.
+
+| Warm lobby metric, median | Published | Local | Change |
+| --- | ---: | ---: | ---: |
+| Request to list, ms | 12,203.5 | 4,967 | −59.3% |
+| Pipeline wait, ms | 8,319.5 | 657 | −92.1% |
+| Host menu request to GO, ms | 37,809.5 | 23,945 | −36.7% |
+| Longest frame gap per client, ms | 7,599.8 | 7,966.4 | +4.8% |
+| Peak queue wait per client, ms | 10,862 | 9,835 | −9.5% |
+
+Both control guests reached the nine-second timeout. All four new clients
+settled at three real quiet frames. Small sample and heavily throttled
+software graphics. No claim for GPU FPS, physical input-to-display time
+or Steam. Quality, shaders, effects and post-reveal protection remain intact.
+
+A separate image run showed the online list, guest waiting room with
+both seats and the live match with Forest, local and opponent boards and
+the HUD visible. A long mock lobby ID wrapped its final digit. The test
+changes the target from 5 to 99 after the waiting room capture to keep
+the session alive. The subsequent attempt to force a resync returned
+false. Excluded that diagnostic from timings. The browser probe needs
+to capture the state at refusal to distinguish an existing repair from
+a new problem.
+
+### Rematch comparison correction
+
+The extra eight-seat run exposed different host-selected rematch seeds
+across builds, even with the same initial link and piece seeds. All 384
+views agreed in 48 games including 32 rematches. Only 10 of 24 seeds
+matched across arms. The launcher failed on an unbound variable after
+its last output because the script changed on disk during execution.
+An independent check of all 16 output files verified each result, loop
+shutdown and timer drain. Exclude these games from paired timing.
+
+Rechecked the earlier 240-match comparison. All 80 opening seeds match
+and 20 of 80 seeds match in each subsequent game. Among opening games
+alone, 280/280 agreeing views each, active holds over 1 s fell 33 → 26,
+median 464 → 432 ms and p95 1,008 → 928 ms. The active p99 rose from
+1,152 to 1,264 ms. The full-series table describes natural play under
+common starting conditions. Next action is to finish a fixed-seed
+comparison for every round and repeat the instrumented image run.
