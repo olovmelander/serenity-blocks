@@ -47,3 +47,31 @@ notice while one lock ahead. At placement 92 the score, lines, input
 sequence and active piece agreed, but the well lacked a single row.
 Three differences at 62,824–62,872 ms led to a 1,792 ms hold. Check if
 the earlier frame can prove the missing lift without assuming any holes.
+
+## 15:32 CET. Separate host timing from the need for a snapshot
+
+Verified ddd8e0aa. The control is still clean. Two further isolated
+experiments used the same frame schedules, snapshot protocol and link
+settings as the previous session. No change to lock or cascade speed.
+
+- The four-player host showed the missing burst while one lock behind
+  its owner. Removing that last lock on a copy and proving the complete
+  lift on both snapshots avoided the first 1,792 ms hold on 251227.
+  Across 117 four-player games (20 poor Wi-Fi, 19 lossy links, three
+  matches each), holds went from 530,608 to 538,752 ms. Holds over
+  a second went from 27 to 34. Discarded this pilot too.
+- P5 on 731921 had a stronger signal. At 178,016 ms the last two
+  unacknowledged commands were a move and hard drop for piece 63.
+  On a detached board, landing that same S at the earlier column
+  reproduced the complete host well. No clear, garbage or RNG change.
+  Both simulations were already playing piece 64. The prototype
+  corrected the single lock before the backstop. Held time went
+  from 11,424 to 9,024 ms and the longest hold from 1,872 to 1,008 ms.
+  On 60 two-player games it went from 187,392 to 184,064 ms, with
+  two versus three holds over a second. Individual links vary.
+
+Next test a contiguous run of horizontal taps before the drop. Keep all
+unproven cases on the original full recovery path. Add regression tests
+for real serialized sessions, including malformed and stale evidence,
+before committing any runtime change. Temporary experiments are outside
+the repository. No unfinished game edits.
