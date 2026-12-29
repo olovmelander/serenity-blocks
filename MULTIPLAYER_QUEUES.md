@@ -68,3 +68,46 @@ the echo fix alone changed holds over one second from 39 to 34,
 total active time by −1.11% within variation, and stale rejections
 from 58 to 68. Next measure both fixes together and trace each late
 command against the owner's and host's actual gravity phases.
+
+## 21:54 CET | P1 late input investigation
+
+Verified cde64ebb. No production edits since cad0f2dd. Compared all
+three changed source files byte for byte with the copy used to test
+both fixes. The later unit test additions are in the real checkout.
+
+- Replayed all 18 baseline capped four-player links with stale input.
+  Timing matched the saved controls byte for byte. The 58 rejected
+  commands covered 21 pieces. Peers sent 53 before the observed host
+  lock and five after. The last host observation for each piece showed
+  it resting on the stack. For the first missing command on each piece,
+  13 fast drop copies would arrive at or near lock or later, four were
+  lost and four did not include that command. Six sampled level 9
+  links had 807 late commands across 250 pieces, 229 sent after lock.
+- On 22038 P2 moved at 251568 ms. Host lock was visible at 251792.
+  Two retries delayed the reliable move for 767 ms and the fast drop
+  was lost. On 849398 P1 moved at 332104 with 64 ms until local
+  gravity. Its 228 ms delay and lost drop copy missed host lock at
+  332312. Movement 332 and commands 333–335 reached a new piece.
+  Rejecting them protects that piece. The command numbers alone
+  cannot establish that an earlier code change caused more rejects.
+- A disposable early sideways copy for moving off a ledge reached
+  the host at 332216 on 849398. All four commands applied once.
+  The same 500 frames, 206 sends, 269 packet decisions and 427 events
+  matched before intervention. With normal play on 40 links this
+  trial raised capped stale rejections from 59 to 66 and pauses over
+  one second from 25 to 27. Duels rose from 5356 to 5442 rejections
+  and total active time by 6.83%. Discarded it. A narrower scratch
+  version also had an inconsistent packet observation in one new test
+  (136/137 passed, isolated rerun passed). Neither version is shipped.
+- The two committed fixes together yielded 25 long capped holds
+  compared with 39, and 59 late commands compared with 58. Duel
+  rejections fell 5744 to 5356, but six long holds replaced four.
+  Link 855436 had a separate 1520 ms active pause. Both fast READY
+  copies were lost. A reliable replay of 379–380 delayed READY 861 ms
+  even though both originals reached the host first. An essential
+  keyframe then delayed the repair by 740 ms. The raw phases include
+  96 ms eliminated. The largest capped four-player pause on 843360
+  waited behind an attack request, then the repair itself retried.
+
+Next measure these queue effects across all three panels. Finish Wi-Fi,
+cross-version, migration, board, endurance, build and complete tests.
