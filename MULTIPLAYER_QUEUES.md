@@ -224,3 +224,35 @@ Next run the full suite alone with two workers. See README.md in
 the replay kit for the commands including pins, matrix, late, fresh,
 earlier, cross-verify, coverage-matrix and hour. The archived temporary
 simulation logs were compared against the originals before cleanup.
+
+## 22:31 CET | Verification and handoff
+
+The full run began and ended at 55315eddf723e68530566b333bb1aac9ee7b2c74.
+The application is at cad0f2dd with the last added test in d657aabf.
+Reviewed all eight changed files against 86efc5d5. Git whitespace
+checks passed. This final journal update changes no code.
+
+- Ran `taskset -c 0,2,3 npm test -- --maxWorkers=2 --no-cache --reporter=verbose`.
+  1753 files passed in 1073.80 seconds. 33813 tests passed and none
+  failed. The three prior skips cover two Three.js hook cases and
+  one Crystal Cave shader. All 3804 checks in the 241 selected
+  multiplayer files passed, including eight new cases.
+- Replay the code checks with
+  `npx vitest run tests/unit/{steam-networking-outbound-role-policy,ffa-opponent-clean-canvas,online-session-drop-hint,online-session-board-recovery}.test.js`.
+  The kit includes the local Git bundle since 4153bd41, source and
+  build commands, a Steam checklist, preserved link lists and evidence.
+  After configuration run `bash "$kit/replay.sh" pins` for the
+  1520 → 496 ms case. Use `matrix` for unrestricted runs. The separate
+  strict diagnostic flags the two cancellations described above.
+  The independent boundary check passed. Run `late` after matrix.
+- First follow-up for P1 is the repeated input batch ahead of READY
+  on duel 855436. Test a way to avoid redundant uploads while still
+  replaying missing commands on loss or handoff. Preserve the receipt
+  and rematch checks. Then investigate fast gravity and late sends
+  across more level 9 games. Keep essential keyframes until later
+  deltas can be decoded independently. Validate actual Steam queues,
+  controller latency and GPU frame times when hardware is available.
+- Local task branch only. Main and the local origin/main ref remain at
+  4153bd41. No push, merge, publishing or deployment. No WIP, failed
+  Git checkpoints or unrelated changes. For the last journal hash
+  see `git log -1 --oneline` or LOCAL_HEAD.txt in the verified kit.
