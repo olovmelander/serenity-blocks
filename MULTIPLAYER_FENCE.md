@@ -55,3 +55,38 @@ actual game instances on a simulated network. No Steam or GPU measurements.
 
 Checks use node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/online-session-{drop-hint,board-recovery}.test.js
 and node scripts/architecture-fitness-check.mjs. Last verified code 45192e18.
+
+## 22:55 CET | Confirmation and independent runs
+
+After 8ae6fff9, code checkpoint 82ea47d8 changed
+ffa/resync-input-barrier-adapter.js, ffa-p2p-game-state.js and ADR 0014.
+A fast reply containing commands for one piece can miss earlier
+commands from another. If a later snapshot first confirms the exact
+fence while the peer is still waiting, repeat the bare fence once
+halfway to the usual retry. No command payload, new timer, protocol
+version or removed reliable replay. A stale round, new host, inbound
+repair, retry or prompt receipt suppresses it. The two-piece case saw
+zero replies before the fix. 49/49 online-session-drop-hint tests
+and 545/545 related checks passed with the change, including the
+fallback after a send exception. Architecture passed. Scoped lint
+reported 12 existing line-length warnings in ffa-p2p-game-state.js.
+
+* Repeated both incidents on the checkout. The pins harness preserves
+  old behavior up to the episode, then enables all changes. The first
+  3,819 duel trace entries and 11,699 drop trace entries matched their
+  controls along with earlier packet and timing records. On 855436 a
+  366-byte reply at 87176 ms moved host acceptance from 87720 to
+  87464. Handshake 864 → 608 ms, board delivery 752 → 192 ms.
+  Active freeze 1,520 → 800 ms (−47.4%). Input 380 had already been
+  acknowledged. On 858455 confirmed 90–95 once each, 384 ms sooner.
+  Subsequent packet loss draws change. No assumed global speedup.
+* Ungated 120 capped duels at 82ea47d8 vs 1a1f410c gave 6 → 5 pauses
+  over 1 s and worst 1,520 → 1,296 ms but **more** frozen time
+  (319,632 → 338,816 ms, +6.0%, paired interval +0.44 to +12.24%)
+  and 5,356 → 5,544 stale commands. Four-player capped holds over
+  1 s fell 25 → 19, late inputs 59 → 41 and the worst rose from
+  1,344 to 1,472 ms. Investigate this tradeoff before finalizing.
+* Next compare another 40 independent duel links and isolate keeping
+  the post-repair refresh where there is only one recipient. Then
+  complete the matrix, mixed-version and endurance checks, build
+  and suite. No in-progress edits to game files.
