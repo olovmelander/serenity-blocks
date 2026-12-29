@@ -47,6 +47,44 @@ function field(style = { renderMode: 'solid' }, container = null) {
     };
 }
 
+describe('opponent preview layers', () => {
+    it('only paints visible previews and reveals the latest queue on resize without another packet', () => {
+        const { player, paint } = field({ color: '#22d3ee', renderMode: 'glow' });
+        player.grid = null;
+        const styles = vi.spyOn(watcher, '_getStyleConfig');
+        const board = watcher.playerBoards.get(player.id);
+        board.nextCtxs = [context(), context(), context()];
+        for (const ctx of board.nextCtxs) {
+            vi.spyOn(ctx.canvas, 'getBoundingClientRect');
+            for (const op of ['save', 'restore', 'beginPath', 'rect', 'fill']) ctx[op] = vi.fn();
+            ctx.createLinearGradient = () => ({ addColorStop: vi.fn() });
+        }
+        const [first, second, third] = board.nextCtxs;
+        const update = (pieces) => {
+            player.nextPieces = pieces;
+            board.pendingPreview = pieces;
+            paint();
+        };
+        watcher.setFieldLayout({ block: 21, rows: 1, columns: 1 });
+        update(['T', 'L', 'O']);
+        update(['T', 'I', 'J']);
+        expect(first.fill).toHaveBeenCalledOnce();
+        expect(second.canvas.getBoundingClientRect).not.toHaveBeenCalled();
+        expect(third.clearRect).not.toHaveBeenCalled();
+
+        watcher.setFieldLayout({ block: 22, rows: 1, columns: 1 });
+        paint();
+        expect(styles.mock.calls.map(([piece]) => piece)).toEqual(['T', 'T', 'I', 'J']);
+        watcher.setFieldLayout({ block: 12, rows: 1, columns: 1 });
+        update([]);
+        expect(second.clearRect).toHaveBeenCalledOnce();
+        watcher.setFieldLayout({ block: 22, rows: 1, columns: 1 });
+        paint();
+        expect(second.clearRect).toHaveBeenCalledTimes(2);
+        expect(third.clearRect).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('opponent settled grid layers', () => {
     it('keeps bounds, shapes and attacker colors separate across successive stack paints', () => {
         const { ctx } = field();
