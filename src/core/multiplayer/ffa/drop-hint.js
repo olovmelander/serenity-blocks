@@ -11,12 +11,7 @@ const MAX_COMMANDS = 6;
 
 // The wire timestamp belongs to the wall clock. Keep elapsed time local,
 // with the same lifetime as the command and no extra network fields.
-const dropTimes = new WeakMap();
-
-/** @param {object} input */
-export function rememberDropTime(input) {
-    dropTimes.set(input, sessionTimeMs());
-}
+const sentTimes = new WeakMap();
 
 /** @param {any} game */
 function playing(game) {
@@ -30,13 +25,21 @@ function playing(game) {
  * commands only after the reliable batch was sent. Older hosts ignore
  * batches without an inputs array. No new timers or replay history.
  * @param {any} game
- * @param {any} drop
+ * @param {any[]} inputs
+ * @param {boolean} queued
  */
-export function sendDropHint(game, drop) {
-    if (drop?.type !== 'drop' || drop.data?.type !== 'hard' || !playing(game)
-        || game.isHost || game.isSpectator || game._ffaInputRecoveryStaged
+export function onReliableInputBatch(game, inputs, queued) {
+    if (!playing(game) || game.isHost || game.isSpectator || game._ffaInputRecoveryStaged
         || game.resyncInputFrozen || game.pendingInboundResyncApply
         || !game._joinHandshakeNonce || !game.network.sendUnreliableNoDelay) return;
+    // PREPARE also flushes pending commands. Only a batch already queued
+    // before the freeze can be waiting behind a reliable retransmission.
+    if (queued) {
+        const time = Math.floor(sessionTimeMs());
+        for (const input of inputs) sentTimes.set(input, time);
+    }
+    const drop = inputs.at(-1);
+    if (drop?.type !== 'drop' || drop.data?.type !== 'hard') return;
     const history = game.inputHistory;
     const { placement } = drop.data;
     if (!Number.isSafeInteger(placement) || history?.at(-1) !== drop
@@ -44,25 +47,26 @@ export function sendDropHint(game, drop) {
 
     const { network } = game;
     try {
-        const hint = buildDropHint(game, drop);
+        const hint = buildHint(game, drop);
         network.sendUnreliableNoDelay(network.hostSteamId, MessageTypes.GAME_INPUT_BATCH, hint);
     } catch {
         game._recordNetEvent?.('input_drop_hint_failed');
     }
 }
 
-/** @param {any} game @param {any} drop */
-function buildDropHint(game, drop) {
+/** @param {any} game @param {any} last @param {boolean} [recovery] */
+function buildHint(game, last, recovery = false) {
     const { inputHistory: history } = game;
-    const { placement } = drop.data;
+    const { placement } = last.data;
     // Keep the envelope below Steam's 1200-byte unreliable limit. Only
     // these scalar fields belong on the wire, never arbitrary options.
     const dropHint = [];
     for (let i = history.length - 1; i >= 0 && dropHint.length < MAX_COMMANDS; i--) {
+        if (recovery && !sentTimes.has(history[i])) break;
         const {
             seq, type, data, timestamp, tick, simTick,
         } = history[i];
-        if (seq !== drop.seq - dropHint.length || data?.placement !== placement
+        if (seq !== last.seq - dropHint.length || data?.placement !== placement
             || (type === 'drop' && data.type === 'hard' && dropHint.length)) break;
         dropHint.push([seq, type, type === 'drop' ? data.type : data.direction, timestamp, tick, simTick]);
     }
@@ -76,17 +80,23 @@ function buildDropHint(game, drop) {
     };
 }
 
-/** A just-sent hard drop and its reliable replay can both be stuck behind
- * the same loss. Reuse the short, single-placement suffix on fast READY.
+/** A command and its reliable replay can be stuck behind the same loss.
+ * Measure its age at the freeze. A local clear may delay READY itself.
  * @param {any} game @param {number} fence
  */
-export function recoveryDropHint(game, fence) {
-    const drop = game.inputHistory?.at(-1);
-    if (!game._joinHandshakeNonce || drop?.seq !== fence || drop.type !== 'drop'
-        || drop.data?.type !== 'hard' || !Number.isSafeInteger(drop.data.placement)) return undefined;
-    const sentAt = dropTimes.get(drop);
-    if (sentAt === undefined || sessionTimeMs() - sentAt > PENDING_MS) return undefined;
-    return buildDropHint(game, drop);
+export function recoveryInputHint(game, fence) {
+    const last = game.inputHistory?.at(-1);
+    const sentAt = sentTimes.get(last);
+    const frozenAt = game.peerResyncInputBarrier?.preparedAt;
+    if (sentAt === undefined || !Number.isFinite(frozenAt) || sentAt > frozenAt || frozenAt - sentAt > PENDING_MS
+        || !game._joinHandshakeNonce || last.seq !== fence || !Number.isSafeInteger(last.data?.placement)
+        || !eligibleEnd(last.type, last.data.type, true)) return undefined;
+    return buildHint(game, last, true);
+}
+
+/** @param {string} type @param {unknown} value @param {boolean} recovery */
+function eligibleEnd(type, value, recovery) {
+    return (type === 'drop' && value === 'hard') || (recovery && (type === 'move' || type === 'rotate'));
 }
 
 /**
@@ -117,8 +127,11 @@ export function readDropHint(game, steamId, player, packet, ready) {
         if (!Array.isArray(command) || command.length !== 6) return null;
         const [seq, type, value, timestamp, tick, simTick] = command;
         if (!Number.isSafeInteger(seq) || seq < 1 || (inputs.length && seq !== inputs.at(-1).seq + 1)
-            || !Number.isSafeInteger(timestamp) || !Number.isSafeInteger(tick) || !Number.isSafeInteger(simTick)
-            || (type === 'drop' && value === 'hard') !== (inputs.length === dropHint.length - 1)) return null;
+            || !Number.isSafeInteger(timestamp) || !Number.isSafeInteger(tick)
+            || !Number.isSafeInteger(simTick)) return null;
+        if (inputs.length === dropHint.length - 1) {
+            if (!eligibleEnd(type, value, Boolean(ready))) return null;
+        } else if (type === 'drop' && value === 'hard') return null;
         const data = type === 'drop' ? { type: value, placement } : { direction: value, placement };
         inputs.push({
             seq, type, data, timestamp, tick, simTick,

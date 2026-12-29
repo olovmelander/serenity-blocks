@@ -1,6 +1,6 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
-import { readDropHint, rememberDropTime, sendDropHint } from './ffa/drop-hint.js';
+import { onReliableInputBatch, readDropHint } from './ffa/drop-hint.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
 import { cancelResyncInputBarriers, RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD } from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
@@ -36,7 +36,6 @@ const fixedProducer = new WeakMap();
 // An ACK is final for one host only. Keep the same bounded window as the
 // input fence, independent of the short history used for local prediction.
 export function rememberFfaInput(game, input) {
-    if (input.type === 'drop' && input.data?.type === 'hard') rememberDropTime(input);
     let ring = producerHistory.get(game);
     if (!ring) {
         ring = [];
@@ -707,7 +706,7 @@ export function flushFfaInputBatches(game) {
             fixedTickGroupChunkCount: group.chunkCount,
             fixedTickGroupFinal: groupFinal,
         });
-        if (delivered !== false && group.chunkCount === 1) sendDropHint(game, inputs.at(-1));
+        if (delivered !== false && group.chunkCount === 1) onReliableInputBatch(game, inputs, delivered === true);
         game.pendingInputs.splice(0, inputs.length);
         group.remaining -= inputs.length;
         group.nextChunkIndex += 1;

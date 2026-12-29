@@ -56,12 +56,18 @@ rejecting the transfer.
   echoes the exact request/fence/ack tuple, which the peer preflights against the sidecar before applying,
   pruning acknowledged history, and unfreezing.
 - Each reliable `READY` may also send the same fence on the no-delay lane. When a predicting FFA
-  player just hard-dropped (within 80 ms), the fast reply can include the existing bounded
-  drop hint for that placement. Only the first accepted reply for a board mismatch can offer it.
+  player sent a hard drop, move or rotation within 80 ms before freezing, the fast reply can
+  include up to six same-placement commands using the existing `dropHint` fields. Only commands
+  already accepted for reliable delivery before the freeze are eligible. A clear delaying READY
+  does not age them out. A stand-alone input hint still has to end in a hard drop.
+  Only the first accepted reply for a board mismatch can offer this shortcut.
   The host checks the session, round, migration, life, placement and final command number.
   Unseen commands must form a contiguous suffix and pass the normal input and rate checks.
   Missing, invalid and stale hints leave the reliable path intact. Duplicates cannot extend
   the deadline or advance the fence. Input history, chunks and ACKs still travel reliably.
+- After a slow handshake a single compressed chunk has a longer first wait for its ACK.
+  Moving one retry interval from the fourth wait to the first keeps the five attempts
+  and the default 3600 ms limit on unanswered sends.
 - A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
   for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
   if it is at least 4 KiB and shrinks. Even one chunk can span multiple transport packets after
