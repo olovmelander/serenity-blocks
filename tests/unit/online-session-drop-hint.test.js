@@ -493,3 +493,52 @@ it('keeps a late drop and the canceled board out of a new repair after rematch',
     expect(current.lastInputSeq).toBe(1);
     expect(current.gameState.currentPiece.x).toBe(peer.getLocalPlayer().gameState.currentPiece.x);
 });
+
+async function afterBoardArrives() {
+    const { wire } = session;
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    // Keep both the chunk receipt and final ACK on the slow, ordered lane.
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_ACK);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+    expect(host.resyncTransfers.size).toBe(1);
+    const barrier = host.hostResyncInputBarriers.get('P1');
+    expect(barrier).toMatchObject({ status: 'requirement', inputFence: 0 });
+    const [transfer] = host.resyncTransfers.values();
+    expect(transfer.inputBarrier.requestId).toBe(barrier.requestId);
+    const { hint } = await inFlight();
+    return { barrier, transfer, hint };
+}
+
+it('accepts new commands while the final board ACK is still in flight', async () => {
+    const { barrier, hint } = await afterBoardArrives();
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(host.hostResyncInputBarriers.get('P1')).toBe(barrier);
+    expect(barrier.inputFence).toBe(0);
+    expect(host.resyncTransfers.size).toBe(1);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    await advance(320);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each(['partial', 'unrelated', 'overlap', 'gap', 'move'])(
+    'keeps a %s copy out of the post-repair input stream',
+    async (kind) => {
+        const { hint, transfer } = await afterBoardArrives();
+        if (kind === 'partial') transfer.cursor = 0;
+        if (kind === 'unrelated') transfer.inputBarrier = { ...transfer.inputBarrier, requestId: 'earlier' };
+        if (kind === 'overlap') transfer.inputBarrier = { ...transfer.inputBarrier, inputAck: 1 };
+        if (kind === 'gap') hint.payload.dropHint.shift();
+        if (kind === 'move') hint.payload.dropHint.pop();
+        host.network.handleMockP2PMessage(hint);
+        expect(seat.lastInputSeq).toBe(0);
+        expect(seat.gameState.lockedPieces).toHaveLength(0);
+        expect(host.resyncTransfers.size).toBe(1);
+    },
+);

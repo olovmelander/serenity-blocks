@@ -3,6 +3,7 @@
 import { MessageTypes } from '../../network/message-types.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { inputPlacement } from './input-defer.js';
+import { outgoingResyncFor } from './join-syncpoint.js';
 
 // Two ordinary snapshot intervals plus a little slack. A prompt ACK or a
 // synchronous move and drop needs no extra packet. Never delay the input.
@@ -100,6 +101,24 @@ function eligibleEnd(type, value, recovery) {
 }
 
 /**
+ * The peer can play again as soon as it applies the capture. A new
+ * drop may overtake the final ACK on the reliable lane. Never reopen
+ * the captured prefix or let the drop acknowledge the transfer.
+ * @param {any} game @param {string} steamId @param {any} barrier @param {number} first
+ */
+function followsCapture(game, steamId, barrier, first) {
+    if (barrier?.status !== 'requirement' || !barrier.acceptsBoard
+        || barrier.reason !== 'desync_detected' || barrier.roundGeneration !== game.roundGeneration
+        || !Number.isSafeInteger(first) || first <= barrier.inputFence) return false;
+    const transfer = outgoingResyncFor(game, steamId);
+    const capture = transfer?.inputBarrier;
+    return !!capture && capture.requestId === barrier.requestId
+        && capture.roundGeneration === barrier.roundGeneration
+        && capture.inputFencePlayerId === steamId && capture.inputFence === barrier.inputFence
+        && capture.inputAck === barrier.inputFence && transfer.cursor > 0 && transfer.cursor === transfer.chunks.length;
+}
+
+/**
  * Only the live piece can use the shortcut. A late, partial or out-of-life
  * copy must never reserve a future placement or start a recovery.
  * @param {any} game
@@ -113,15 +132,14 @@ export function readDropHint(game, steamId, player, packet, ready) {
     const state = player.gameState;
     // A hard drop already on the wire may arrive after PREPARE but before
     // READY. At that point the input stream is still open, just like it
-    // is for the reliable original. Once READY sets the fence, only that
-    // accepted reply can carry a shortcut.
+    // is for the reliable original. Only the accepted READY may offer
+    // inputs through its fence once set.
     const barrier = game.hostResyncInputBarriers?.get(steamId);
     const preparing = !ready && barrier?.status === 'prepare' && barrier.reason === 'desync_detected'
         && barrier.roundGeneration === game.roundGeneration && barrier.inputFence === null;
 
     if (!playing(game) || !player.isAlive || player.isDisconnected
         || !state?.currentPiece || state.isProcessingPhysics
-        || (barrier !== ready && !preparing)
         || !handshakeNonce || game._joinNonceByPeer?.get(steamId) !== handshakeNonce
         || packet.roundGeneration !== game.roundGeneration
         || packet.migrationEpoch !== game.migrationEpoch
@@ -129,6 +147,9 @@ export function readDropHint(game, steamId, player, packet, ready) {
         || !Number.isSafeInteger(placement) || placement !== inputPlacement(state)
         || !Array.isArray(dropHint) || !dropHint.length || dropHint.length > MAX_COMMANDS) return null;
 
+    if (barrier !== ready && !preparing && (ready || !followsCapture(game, steamId, barrier, dropHint[0]?.[0]))) {
+        return null;
+    }
     if (ready && (dropHint.at(-1)?.[0] !== ready.inputFence || player.lastInputSeq >= ready.inputFence)) return null;
     const inputs = [];
     for (const command of dropHint) {

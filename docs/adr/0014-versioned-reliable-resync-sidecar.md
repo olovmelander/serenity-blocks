@@ -62,7 +62,10 @@ rejecting the transfer.
   does not age them out. A stand-alone input hint still has to end in a hard drop.
   During PREPARE for a board mismatch a stand-alone hard drop can still arrive,
   just like its reliable original. It cannot authorize a capture or set the fence.
-  Once the host accepts READY only that first reply can supply a shortcut.
+  Once the host accepts READY only that first reply can supply commands through its fence.
+  After the host sends the entire matching capture, a new hard drop can overtake
+  the final ACK. Its whole suffix must follow the captured input sequence. This
+  neither changes the fence nor retires the transfer. The final ACK is still required.
   The host checks the session, round, migration, life, placement and final command number.
   Unseen commands must form a contiguous suffix and pass the normal input and rate checks.
   Missing, invalid and stale hints leave the reliable path intact. Duplicates cannot extend
