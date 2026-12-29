@@ -118,3 +118,102 @@ host event query. Live Steam remains unverified.
 
 Next investigate the tail on links 731921 and 251227 and finish
 the larger regression matrix. The working game stays on 28e879e7.
+
+## 14:28 CET. Paired results and the long freezes
+
+Verified 5562001d and a clean checkout. Last game change 28e879e7.
+Control 69f9199e and candidate use the same test kit, Node 24.22.3
+on Linux x64, AMD EPYC 9V45, four CPU quota. These are isolated game
+states with production multiplayer loops and serialized mock transports
+under a fake clock. No rendering, GPU, physical controller or live Steam.
+
+Each build played 264 seeded, two-minute matches, including 176 rematches.
+All 1,032 views per build agreed on the result. No stuck holds at exit,
+send or decode errors, or remaining simulation timers after cleanup.
+The control reproduced every per-link count from the previous review.
+Two- and four-player runs use a 16 ms driver and 20 link seeds. Eight
+players use v2, four link seeds and intervals of 33, 7, 16, 32, 17, 4,
+10 and 20 ms. The piece streams and driver seeds are paired. The same
+player policy can choose different moves after a delay or a changed board.
+
+A hold counts only sampled time when recovery blocked a living player
+with a piece and no active cascade on their board. Rates divide this
+time by total remote seat time, including respawns. A sample is 16 ms.
+Timings below are aggregated per build. A small percentile change of
+one sample is inconclusive.
+
+| Metric | Start | 28e879e7 | Change |
+| --- | ---: | ---: | ---: |
+| Active hold time across remote seats | 1,030.736 s | 765.664 s | −25.7% |
+| Active hold time per remote minute | 671 ms | 498 ms | −173 ms |
+| Holds affecting active play | 2,293 | 1,762 | −23.2% |
+| Holds above one second | 61 | 31 | −49.2% |
+| Median / p95 / p99 | 400 / 896 / 1,152 ms | 384 / 848 / 1,136 ms | −16 / −48 / −16 ms |
+| Longest hold | 1,536 ms | 1,872 ms | +336 ms |
+| Stale placement rejections | 5,126 | 3,606 | −29.7% |
+| Input rejections, all causes | 6,803 | 4,834 | −28.9% |
+| Hard drops | 168,109 | 168,402 | +0.17% |
+| Input envelopes | 288.00 MB | 325.30 MB | +13.0% |
+| Reliable recovery payloads | 37.72 MB | 27.51 MB | −27.1% |
+| Snapshot bytes | 1,683.51 MB | 1,678.67 MB | −0.3% |
+| Sum of those three measurements | 2,009.24 MB | 2,031.49 MB | +1.11% |
+
+Decimal MB. The sum is a traffic proxy. It excludes other messages,
+transport headers and real retransmissions. 70,641 copies added 37.07 MB
+(402 bytes per remote second). Maximum 598 bytes in the mock envelope.
+36,741 copies supplied 84,876 previously unseen commands. No extra
+packets in any of the 60 clean games. No visual or simulation tuning.
+
+| Players, level, impairment | Games | Active ms per remote minute before → after | Better / worse links | p99 ms before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 2, 9, poor Wi-Fi | 60 | 2,167 → 1,562 | 19 / 1 | 1,024 → 944 |
+| 4, 1, poor Wi-Fi | 60 | 1,576 → 1,192 | 18 / 2 | 1,216 → 1,264 |
+| 4, 1, lossy | 60 | 355 → 301 | 13 / 7 | 800 → 800 |
+| 4, 1, clean | 60 | 0 → 0 | 0 / 0 | no holds |
+| 8, 5, poor Wi-Fi | 12 | 372 → 159 | 4 / 0 | 1,232 → 1,872 |
+| 8, 5, lossy | 12 | 76 → 83 | 3 / 1 | 912 → 816 |
+
+Lossy uses 50–150 ms delay, 5% loss, 5% duplicates and 10% reordering.
+Poor Wi-Fi uses 80–240 ms, 8% loss, 2% duplicates, 15% reordering and
+bursts of three. Combining the four smaller-room profiles, total active
+time fell on all 20 seeds. The eight-seat sample has only four seeds.
+Its p99 is sensitive to individual outliers. More links are running.
+
+### Causal checks
+
+1. On link 2704, case 10, replayed the same reliable packets, including
+   the 530 and 498 ms delays. One copy at 160 ms delivered the missing
+   pair at 10,184 ms. At 336 ms it still worked at 10,360 ms. At 337 ms
+   the host had locked. Only the original stream recorded two stale
+   inputs, as intended. No copy changed the next piece. Dropping every
+   copy reproduced the entire original trace. With ordinary impairment
+   on all sends, three matches on this link improved from 11,792 to
+   5,664 ms. Changing one packet alone did not predict the overall gain.
+2. Each extra packet normally consumes a draw from the impairment
+   generator. Repeated 54 matches on six links using a separate generator
+   for copies with the same profile. Active holds fell from 297,744 to
+   231,328 ms (−22.3%), stale rejections from 1,296 to 743. p99 rose
+   from 1,184 to 1,248 ms. Four of six lossy comparisons worsened.
+3. Repeated the slowest eight-seat case, link 731921. Timing, transfer
+   and mismatch logs were byte-identical. In round two at 178,464 ms
+   P5 waited 176 ms for READY, 1,444 ms for host capture and 252 ms for
+   delivery. The host already had every input in all 91 samples before
+   capture. At least one other board was resolving physics in every
+   sample. The 1,392 ms hold for P7 in round three showed the same
+   pattern in 63 samples. Preserve the whole-world consistency check.
+4. Four-player link 251227, round one, P1 at 63,096 ms spent 528 ms on
+   READY, 416 ms on host physics and 848 ms on delivery with two retries.
+   Of 29 long holds in the smaller rooms, delivery dominated 13, host
+   wait 13 and READY three. Different fixes are needed for these tails.
+
+All 20 winner partitions passed with no conflicting results. The 84
+election checks and both sets of 17 timing and lifecycle tests passed.
+Alternating old and new builds as host gave 192/192 agreed results in
+48 mixed matches with 32 rematches on both snapshot protocols.
+The source checks passed, including typecheck, boundaries, architecture,
+theme lifecycle, release gate and the existing lint threshold of 56
+errors, 2,773 warnings and no fatal errors. The affected JS files were
+clean under direct ESLint.
+
+Next verify the added eight-seat seeds, packet rejections, one-hour
+session, coverage matrix, production artifact and complete Vitest run.
