@@ -268,3 +268,83 @@ ad="$qa/review-admission"
 taskset -c 4 node --expose-gc --import="$ad/load-env.mjs" "$ad/endurance.mjs" 1000
 bash "$qa/coverage-matrix.sh" candidate Finish 4
 ```
+
+## 12:17 CET. Verification checkpoint
+
+Latest checkpoint a4f198c4 after ad0de473. No runtime edits after f4920055.
+The source pin covers frag-tracker.js as well as gameplay rules. The
+first suite saw the new second delivery and correctly failed against
+the earlier pin. Kept compatibility 19 and refreshed the source digest
+after checking the exact results, unchanged format and both send orders.
+The five related files passed 169 tests. The concurrent suite has also
+hit limits in the protocol scan, an Odyssey replay and session geometry.
+A separate, clean run with the original limits is pending.
+
+Production on ad0de473 passed, with 3 entry chunks at 12 KB and 4 main
+chunks at 1,402 KB. The local Pages artifact check, IP string scan
+(including the build and available tracked files in the sparse clone),
+release gate and TypeScript coverage gate passed. Vite still warns about
+large chunks and mixed static and dynamic imports. No deployment.
+Source lint CI passed with existing debt, 56 errors, 2,773 warnings,
+zero fatal. The 32 changed JS files have zero errors and the same 40
+warnings before and after. The initial comparison looked up the old
+byte helper in the candidate checkout. Reran resolving imports in each
+file's own tree. The later edit updated only a test fingerprint.
+
+### Result delivery on 120 new links
+
+8 players and 1 watcher, start level 5, seed 1630, wifi, 16 ms steps.
+Force the finish at the start of play. Match the complete result and
+host decision time, then allow another 2.4 s for late copies. The first
+pilot compared unrelated session IDs. Repeated with a fixed mock session
+ID per pair, links 610019 + 997 × i for i from 0 to 119.
+
+- All 1,080 views per arm agreed, including after late copies. The
+  slowest view improved on 78 links and tied on 42. The median time
+  to finish everywhere fell from 1,168 to 984 ms (−15.8%), p95 from
+  1,504 to 1,440 ms, p99 from 1,728 to 1,520 ms and maximum from 1,840
+  to 1,568 ms. Rooms taking over 1 s fell from 95 to 55.
+- Cost per room rose from 2,856 to 5,111 mean delivered JSON bytes
+  for commit notices. That extra 2.3 KB occurs once per confirmed
+  finish. Counts exclude datagrams dropped by the simulated network.
+- In the separate 42-match presentation replay, 186 views and 28
+  rematches, all 996 final board presentations matched the deciding
+  frame. In 525 cases the internal simulation grid differed from the
+  presentation. This test checks the result a player sees. Simulation
+  can continue while the host confirms the outcome. On wifi, live
+  opponent sample age had p50/p95/p99 of 240/528/752 ms, with 1,513
+  of 1,280,676 samples over one second. No samples exceeded two seconds.
+
+### Eight players after the result change
+
+Replayed the four links above. All 192 views agreed in each build.
+The final candidate supersedes the earlier candidate for comparison.
+
+| Metric | Release | Final gameplay |
+| --- | ---: | ---: |
+| Hard drops | 31,583 | 31,619 |
+| Recovery chunk JSON bytes | 16,282,844 | 4,233,877 |
+| Ordinary snapshot bytes | 229,487,349 | 229,047,940 |
+| Active waits / over 1 s | 168 / 5 | 166 / 4 |
+| Total active wait (ms) | 84,240 | 75,328 |
+| p50 / p95 / p99 / max (ms) | 432 / 944 / 1152 / 1680 | 400 / 912 / 1232 / 1312 |
+| Rejected inputs | 981 | 1,062 |
+
+Recovery bytes fell 74.0%. Total active wait fell 10.6%. Three links
+improved and 282901 took one more 16 ms step. Keep investigating the
+p99, the 81 additional rejected inputs and the longest waits. 925 were
+stale placements, 124 legacy input progression and 13 expired. Three
+of the four longest waits spent most time after dispatch by the host.
+The changed traffic shifts later loss draws even with fixed seeds.
+
+```bash
+taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{match-compatibility,golden-rule-fixtures,online-session-round-delivery,online-session-lost-majority,online-session-timeout-results}.test.js
+bash "$kit/finish-latency.sh"
+node "$kit/lint-diff.cjs" "$control"
+python3 "$kit/long-holds.py" pairedcontrol pairedcandidate
+```
+
+A fresh extraction can regenerate the 67 mock payloads for the CPU
+comparisons. The second capture matched the first byte for byte. Next
+finish the 20-link rerun, modes and mixed versions. Then run the suite
+on a quiet machine, sample CPU and check Chromium visually.
