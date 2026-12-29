@@ -88,3 +88,39 @@ connections and multi-chunk transfers retain their previous timing.
   drop becoming ineligible when the wall clock moved a minute either
   way. Both passed using the local session clock. Next integrate the
   clock fix, repeat the gates and run the complete verification.
+
+## 20:49 CET | P1 in-flight moves and rotations
+
+Verified fbfae787, 0c202290 and fd6c2d01. The 750 ms PREPARE trial
+raised the capped total to 869072 ms over 40 links with the same 36
+pauses over one second. Discarded it. The original 500 ms stays.
+
+Three new session tests reproduced delayed movement, rotation and a
+clear delaying the fast reply. A first experiment also advanced an
+unsent command in the existing board recovery test. Two other
+failures in that scratch copy belonged to the discarded PREPARE
+experiment. Repeated the checks independently on the actual source.
+
+- In ffa-input-batching.js and ffa/drop-hint.js a weak map now tracks
+  successful reliable sends. Compare the last command's local send
+  time to the start of the freeze on the same monotonic clock. Carry
+  only a contiguous suffix already sent before the freeze. This keeps
+  a local clear from expiring the 80 ms opportunity. A regular input
+  hint still has to end in a hard drop. The reliable path is unchanged.
+- See resync-input-barrier-adapter.js, ADR 0014 and the five new tests
+  in online-session-drop-hint.test.js. All 523 tests in 25 related
+  files passed, including online-session-board-recovery.test.js.
+  Scoped lint and architecture passed. No rules or assertions changed.
+- Replayed command 209 against the original again with both changes.
+  The result stayed at 384 ms with a single chunk. Two more controlled
+  comparisons started from the hard-drop and retry fixes at 312eea78.
+  Enabled the added behavior at the selected freeze. On capped duel
+  846379 at 150464 ms, 1520 → 320 ms with 816 → 0 ms of host wait.
+  On uncapped 22038 at 152448 ms, 1552 → 640 ms with 928 → 240 ms
+  of host wait. The late board delivery in each case also changed as
+  subsequent packets took different paths. These selected incidents
+  explain the mechanism. Use the independent runs below for prevalence.
+
+Next run all three 40-link sets on fd6c2d01 with the optimization
+enabled from the start. Check older hosts and peers, partitions, final
+boards, rematches, the long session, build and complete suite.
