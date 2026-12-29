@@ -235,15 +235,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             // SB-02: re-arm the P2P poll on re-entry (instance is cached; deactivate stops it).
             this.steamNetworking.startP2PPolling();
 
-            // Always create fresh lobby UI components
-            if (this.lobbyBrowser) {
-                this.lobbyBrowser.destroy();
-            }
-            if (this.matchConfigModal) {
-                this.matchConfigModal.destroy();
-            }
-
-            // Initialize lobby UI components
+            this._destroyLobbyUI();
             this.initializeLobbyUI();
             this._ensureMatchResultsModal();
 
@@ -260,7 +252,9 @@ export class OnlineMultiplayerMode extends BaseGameMode {
             await this.showLobbyBrowser();
         } catch (error) {
             if (this._onlineActivation !== activation || !this.isActive) return;
-            releaseOnlineRenderer(this);
+            // The mode manager drops failed activations without another exit hook.
+            await this.onDeactivate();
+            if (this._onlineActivation) return;
             console.error('[OnlineMultiplayer] Failed to activate:', error);
             window.dispatchEvent(new CustomEvent('serenity:toast', {
                 detail: { message: `Online play could not start. ${error.message}`, type: 'error' },
@@ -290,9 +284,13 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         await this._steamNetworkingInit;
     }
 
-    /**
-     * Initialize lobby UI components
-     */
+    _destroyLobbyUI() {
+        this.lobbyBrowser?.destroy?.();
+        this.lobbyBrowser = null;
+        this.matchConfigModal?.destroy();
+        this.matchConfigModal = null;
+    }
+
     initializeLobbyUI() {
         if (!this.steamNetworking) {
             throw new Error('Steam networking must be initialized first');
@@ -2650,10 +2648,7 @@ export class OnlineMultiplayerMode extends BaseGameMode {
         // SB-02: no 60Hz IPC poll outside Online MP (lobby already left above; re-armed in onActivate).
         this.steamNetworking?.stopP2PPolling();
 
-        // Hide and cleanup lobby UI
-        if (this.lobbyBrowser) {
-            this.lobbyBrowser.hide();
-        }
+        this._destroyLobbyUI();
 
         // Clean up event listeners
         this._cleanupEventListeners(this.cleanupHandlers);
