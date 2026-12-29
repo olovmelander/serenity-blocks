@@ -1,5 +1,21 @@
 # Late multiplayer inputs
 
+## Result
+
+The host can now receive a delayed move with its hard drop in time
+to lock the intended column. The original packets still travel reliably.
+Across 264 matched simulations per build, active recovery time fell
+25.7% and freezes over a second fell from 61 to 31. The extra upload
+averaged 402 bytes per remote player per second. The longest hold grew
+from 1.536 to 1.872 seconds. The eight-seat case still needs attention.
+
+All 33,702 executed tests passed, including 3,693 multiplayer tests.
+Three rendering tests were conditionally skipped. No change to visual
+quality, lock delay or game speed. Local commits only. The final section
+lists the evidence, remaining risks and steps for resuming.
+
+## Starting point
+
 Started 29 December 2026 at 14:00:03, Europe/Stockholm (UTC+01:00).
 Continuation of PERFORMANCE_SESSION.md on the same local branch.
 The earlier overnight windows have ended. No deadline was extended.
@@ -267,3 +283,73 @@ Verified 2809870e. Game code unchanged since 28e879e7.
 Next complete the mixed mode matrix and run the full suite without
 other CPU-heavy jobs. A fresh copy of the kit is rechecking the
 one-packet proof and the instructions for real Steam.
+
+## 14:56 CET. Final checks and handoff
+
+The full suite started and ended on clean ad64e15b82ad0c8293b1e2b810d264f427cbbd34.
+No changes to the runtime or tests after 28e879e7.
+
+- **Full Vitest.** 1,750 files, 33,702 passed, three conditional skips,
+  no failures, 1,147.58 seconds. All 238 files in the multiplayer
+  selection passed, 3,693 checks, no skips. Two Three.js r187 checks
+  and the Crystal Cave Minimal shader check also skipped on the control.
+- **Mode matrix.** 86 matches, 50 rematches, 410/410 agreed results
+  including 28 spectator views. Standard, Blind, Full Blind, Hot Potato,
+  cancellation and Survivor cases. Zero physical board differences
+  after the harness accounts for gravity and inactive grids.
+  Four death counters differed from snapshot 1818 at 70,816 ms on the
+  fixed 65 ms link. All four showed the live host count of two. The
+  85 ms old snapshot still showed one. The same four differences were
+  present before the fix. No assertion was relaxed.
+- **Repeatability.** The clean review kit reproduced the single-packet
+  proof byte for byte and verified all three Steam examples in the mock
+  fixture. Real Steam, GPU frame time, physical input and display
+  latency remain unmeasured.
+
+### Reproduce
+
+Use the kit README for worktrees, configuration, core selection, build
+and additional seeds. Run from a checkout with installed dependencies.
+The kit lives outside both checkouts. Use a fresh extraction per run.
+
+```bash
+qa="$kit/qa-tools"
+export QA_CPU=1
+bash "$kit/replay-drop.sh"
+bash "$kit/steam-examples.sh"
+bash "$qa/cross-verify.sh" candidate Release "$QA_CPU"
+bash "$qa/coverage-matrix.sh" candidate Verified "$QA_CPU"
+bash "$kit/room-pairs.sh"
+bash "$kit/eight-seats.sh" fixed
+python3 "$kit/report-input.py"
+bash "$kit/track-host.sh"
+python3 "$kit/inspect-waits.py"
+CPUS=0,2,3 WORKERS=3 bash "$qa/full.sh" final
+npm run build
+```
+
+### Resume and review
+
+Use git log -1 --oneline for the latest checkpoint. The bundle and
+LOCAL_HEAD.txt identify the exact tip following this report. Compare
+against 69f9199e for this session. The bundle includes the earlier
+performance work back to the published merge 4153bd41. No pending WIP
+or failed checkpoints. No push, merge or deployment.
+
+- **28e879e7** changes ffa-input-batching.js and ffa/drop-hint.js,
+  adds nine regressions in online-session-drop-hint.test.js and includes
+  the new type-checked module in ts-ratchet.json.
+- **5562001d** fixes docs/TWO_MACHINE_STEAM_VALIDATION.md.
+- **5c28630d, 95563b2c, 2809870e, ad64e15b** preserve the reproduction,
+  discarded prototype, paired evidence and endurance results.
+
+1. **P1.** Confirm the timing and traffic with two licensed Steam
+   clients. The binding selects a send type but shares a physical
+   channel. Test the hard drop, rematch and return after a host change.
+2. **P1.** Investigate getting a safe recovery point sooner during
+   overlapping cascades on link 731921. Keep the input fence, ordered
+   events and complete board state. Measure p99 and the longest holds
+   separately from total time. Repeat 251227 for transfer retries.
+3. **P2.** On the gaming PC repeat the native benchmark with identical
+   settings on both commits. Measure CPU and GPU separately. Monitor the
+   added input traffic on real links before tuning the 80 ms threshold.
