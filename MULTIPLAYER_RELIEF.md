@@ -164,3 +164,35 @@ duel sample caught a case those gates missed.
 - The first full suite crossed this fix. Treat it as diagnostic only.
   Next rerun duel comparison, compatibility, targeted replays, release
   checks, build and the complete suite at the new code revision.
+
+## 19:42 CET | Verification after the knockout fix
+
+The last code commit is f4ac5cfa. Verified 2ccf201b (journal) and
+checked the worktree. No open code edits. No failed Git checkpoints.
+
+- Rebuilt 2ccf201b in a disposable directory. Build, Pages artifact,
+  boot closure, IP and source checks passed again. Same bundle sizes,
+  existing warnings and lint baseline. No push or deployment.
+- 23/23 recovery tests passed in each of three fresh processes.
+  Partitions, elections, lifecycle and the 48 mixed-version matches
+  passed again. The two incident replays produced identical records.
+  The second simulated eight-player hour matched the first apart from
+  match record IDs. 39559 drop commands, 250 respawns, 311/311
+  recoveries, 24 agreed results, zero residual timers and no transport
+  failures. Stale placements still caused 2018 rejected commands.
+- The additional 32 capped links passed all 96 duels with 192 agreed
+  results. The 62 scoped completions include the superseded repair at
+  843360. One host stopped on the final tick of a different match,
+  link 888645. Its abort and cancellation had the same timestamp,
+  13 ms before the harness observed the end in its next 16 ms sample.
+  The verifier checks the exact transfer ID, reason, timestamp and
+  round boundary.
+- The first full run loaded the new regression while code was changing.
+  It failed at the original frozen-input assertion. It also lost one
+  worker during high-coast-prepared-session.test.js, with one additional
+  OOM kill recorded by the container. That test passed alone in 50 s.
+  Do not count this mixed run as a passing suite.
+
+Next finish the repeat matrix and uncontrolled traffic comparison,
+remove temporary build data and run the complete suite in isolation
+without changing source or tests while it runs.
