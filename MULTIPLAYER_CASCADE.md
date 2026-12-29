@@ -104,3 +104,39 @@ node scripts/ts-ratchet-check.mjs
 
 Next verify this checkpoint across room sizes, the original trace,
 mixed peers, partitions, rematches, longer rounds, suite and build.
+
+## 15:45 CET. Isolated reproduction on 14c1228c
+
+Verified 14c1228c on a clean branch. The peer agreement check calls
+replayGravityLock in src/core/multiplayer/ffa/gravity-lock.js. The
+existing late-garbage.js compares the well and falling piece for both
+repairs. The replay is limited to one to nine consecutive lateral taps
+in one direction. No rollback of an attack, score or active cascade.
+
+- Repeated all 88 control cases against the prior build's measurements.
+  Timing, board and transfer reports matched byte for byte. Only the
+  random session and handshake nonces differed in sampled input copies.
+- Ran the kit's one-lock.sh against the checked-in change. A test spy
+  permits only the P5 correction in the three matches. Earlier repairs
+  would change the later inputs and obscure this trace. The first probe
+  expected one host frame at 178,016 ms. There were two. Now assert that
+  the first (placement 63) only acknowledges input 256. On the second
+  (64), the S moves from (8,8) to the host's (7,7). The L is still the
+  same object at y=5, 39 ms into its fall. Inputs 257 and 258 remain
+  pending. The 1,872 ms hold never starts. This isolates the cause.
+  Unrestricted paired results follow separately.
+- lock-fuzz.sh seed 29122026 used an independent cell-by-cell landing
+  calculation across all shapes and rotations. Of 11,089 valid local
+  locks, 5,253 legal alternatives matched, 5,708 paths were blocked
+  and 128 host alternatives cleared a line. Each removal of an input
+  also prevented repair. The initial counter grouped clears with blocked
+  paths. Counting clears first fixed the coverage check.
+- cross-verify.sh passed 20 winner partitions, 84 election checks and
+  both sets of 17 timing and lifecycle tests. Mixed 04f4e248 and 14c1228c
+  hosts and peers agreed on 192/192 results in 48 games, 32 rematches.
+  Both snapshot protocols ran. All networking here is simulated.
+
+Next finish unrestricted comparisons and endurance. In an isolated copy
+two tests exposed that the peer log omits even successful local repairs.
+Keep the gameplay build unchanged throughout its paired comparison,
+then verify the diagnostic-only change and the Steam instructions.
