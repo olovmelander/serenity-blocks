@@ -81,6 +81,7 @@ const inboundDownloads = new WeakMap();
  * @property {ReturnType<typeof setInterval>|null} timer
  * @property {number|null} awaitingFinalSince
  * @property {boolean} slowHandshake
+ * @property {boolean} singleCompressed
  * @property {Record<string, any>|null} inputBarrier
  */
 
@@ -375,6 +376,7 @@ export function startResyncTransfer(context, steamId, options = {}) {
         cursor: 0,
         timer: null,
         awaitingFinalSince: null,
+        singleCompressed: bytes !== plain && chunks.length === 1 && owner.resyncMaxRetries >= 4,
         // Leave 50% headroom for jitter on the PREPARE/READY round trip.
         slowHandshake: inputBarrier != null && owner.resyncMaxRetries >= 3
             && (options.handshakeMs ?? 0) * 1.5 >= owner.resyncTimeoutMs,
@@ -475,6 +477,13 @@ export function tickResyncTransfer(context, transfer) {
         // attempts still expire in 3.6 s even if the peer disappears.
         let intervals = transfer.inputBarrier ? Math.min(3, Math.max(1, retryCount)) : 1;
         if (transfer.slowHandshake && retryCount <= 3) intervals = 2;
+        // The entire compressed board travels in one reliable message.
+        // On slower links give its ACK one more interval before duplicating
+        // it, taking that interval back from the fourth wait.
+        if (transfer.slowHandshake && transfer.singleCompressed) {
+            if (retryCount === 1) intervals = 3;
+            if (retryCount === 4) intervals = 2;
+        }
         if (now - lastSent < owner.resyncTimeoutMs * intervals) return;
         if (retryCount >= owner.resyncMaxRetries) {
             abort = true;
