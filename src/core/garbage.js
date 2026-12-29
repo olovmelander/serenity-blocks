@@ -484,10 +484,11 @@ function generateGarbageBoard(lockedPieces, totalRows) {
  * newly-created garbage holes (see: floating orange piece bug report).
  *
  * @param {Array<Object>} lockedPieces - Current locked pieces (mutated)
- * @param {number} totalRows - Current playfield height
+ * @param {Array<Array>} board - Private occupancy grid, rebuilt after each simultaneous step
+ * @param {Map} startY - Record the original row on the first step of each moving piece
  * @returns {number} Number of single-row fall steps that occurred
  */
-function settleFloatingBlocksAfterGarbage(lockedPieces, totalRows) {
+function settleFloatingBlocksAfterGarbage(lockedPieces, board, startY) {
     if (!Array.isArray(lockedPieces) || lockedPieces.length === 0) {
         return 0;
     }
@@ -503,26 +504,11 @@ function settleFloatingBlocksAfterGarbage(lockedPieces, totalRows) {
     }
 
     let totalSteps = 0;
-    let blocksStillFalling = true;
-
-    while (blocksStillFalling) {
-        blocksStillFalling = false;
-        const board = generateGarbageBoard(lockedPieces, totalRows);
-        const piecesToCheck = lockedPieces
-            .filter((piece) => piece && Array.isArray(piece.shape) && piece.shape.length > 0)
-            .sort((a, b) => {
-                const aHeight = Array.isArray(a.shape) ? a.shape.length : 0;
-                const bHeight = Array.isArray(b.shape) ? b.shape.length : 0;
-                const aY = typeof a.y === 'number' ? a.y : 0;
-                const bY = typeof b.y === 'number' ? b.y : 0;
-                return bY + bHeight - (aY + aHeight);
-            });
-
-        for (const piece of piecesToCheck) {
-            if (!piece || !Array.isArray(piece.shape) || piece.shape.length === 0) {
-                continue;
-            }
-
+    for (;;) {
+        let moved = false;
+        // Every piece tests the same pre-step board. Keep the original piece
+        // order and refresh occupancy only once the entire step is complete.
+        for (const piece of lockedPieces) {
             let canFall = true;
 
             const originX = typeof piece.x === 'number' ? piece.x : 0;
@@ -552,20 +538,23 @@ function settleFloatingBlocksAfterGarbage(lockedPieces, totalRows) {
             }
 
             if (canFall) {
+                if (!startY.has(piece)) startY.set(piece, originY);
                 piece.y = originY + 1;
                 totalSteps++;
-                blocksStillFalling = true;
+                moved = true;
             }
         }
+        if (!moved) return totalSteps;
+        rebuildBoardGridFromPieces(lockedPieces, board);
     }
-
-    return totalSteps;
 }
 
 /** Mark the cells of every full row on the board. */
 function markFullRowCells(board) {
+    const fullRows = findCompleteLines(board, 0);
+    if (!fullRows.length) return null;
     const marks = board.map((row) => row.map(() => false));
-    findCompleteLines(board, 0).forEach((y) => marks[y].fill(true));
+    fullRows.forEach((y) => marks[y].fill(true));
     return marks;
 }
 
@@ -619,36 +608,36 @@ function markMovedCells(lockedPieces, startY, totalRows) {
  * cascades themselves are untouched.
  *
  * @param {Array<Object>} lockedPieces - Current locked pieces (contents replaced in place)
- * @param {number} totalRows - Current playfield height
+ * @param {Array<Array>} board - Private scratch grid containing the post-rise stack
  * @param {number} firstPlayableRow - First row a line clear may take
  * @returns {{settledSteps: number, clearedRows: number[],
  *   waves: Array<{rows: number[], holeMasks: boolean[][]}>}}
  */
-function settleAndClearCompletedRows(lockedPieces, totalRows, firstPlayableRow) {
+function settleAndClearCompletedRows(lockedPieces, board, firstPlayableRow) {
     // Cells that sat in a full row before the first settle; the marks travel with their pieces.
-    let alreadyFull = markFullRowCells(generateGarbageBoard(lockedPieces, totalRows));
+    let alreadyFull = markFullRowCells(board);
     let settledSteps = 0;
     const clearedRows = [];
     const waves = [];
 
     for (;;) {
-        const startY = new Map(lockedPieces.map((piece) => [piece, piece.y]));
-        settledSteps += settleFloatingBlocksAfterGarbage(lockedPieces, totalRows);
-        const carried = followSettledPieces(alreadyFull, lockedPieces, startY);
+        const startY = new Map();
+        settledSteps += settleFloatingBlocksAfterGarbage(lockedPieces, board, startY);
+        const carried = alreadyFull && followSettledPieces(alreadyFull, lockedPieces, startY);
         alreadyFull = carried;
 
-        const board = generateGarbageBoard(lockedPieces, totalRows);
-        const completed = findCompleteLines(board, firstPlayableRow)
-            .filter((y) => carried[y].some((marked) => !marked));
+        const full = findCompleteLines(board, firstPlayableRow);
+        const completed = carried ? full.filter((y) => carried[y].some((marked) => !marked)) : full;
         if (completed.length === 0) break;
 
-        const moved = markMovedCells(lockedPieces, startY, totalRows);
+        const moved = markMovedCells(lockedPieces, startY, board.length);
         waves.push({ rows: completed.slice(), holeMasks: completed.map((y) => moved[y].slice()) });
         clearedRows.push(...completed);
         const survivors = removeClearedLines(lockedPieces, completed);
-        const fragments = findConnectedComponents(generateGarbageBoard(survivors, totalRows));
+        const fragments = findConnectedComponents(rebuildBoardGridFromPieces(survivors, board));
         // Callers hold lockedPieces by alias: replace the contents, never the array.
         lockedPieces.splice(0, lockedPieces.length, ...fragments);
+        rebuildBoardGridFromPieces(lockedPieces, board);
     }
 
     return { settledSteps, clearedRows, waves };
@@ -935,10 +924,13 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
     let settledSteps = 0;
     let settleClearedRows = [];
     let settleWaves = [];
+    // The pre-rise height check is done. Reuse its private grid for the
+    // settle and final line scan, without touching the caller's live grid.
+    rebuildBoardGridFromPieces(lockedPieces, board);
     if (options.settleFloatingBlocks !== false) {
         ({ settledSteps, clearedRows: settleClearedRows, waves: settleWaves } = settleAndClearCompletedRows(
             lockedPieces,
-            totalRows,
+            board,
             firstPlayableRow,
         ));
         if (settledSteps > 0) {
@@ -953,8 +945,7 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
         }
     }
 
-    const postBoard = generateGarbageBoard(lockedPieces, totalRows);
-    const linesAfterInsertion = findCompleteLines(postBoard, firstPlayableRow);
+    const linesAfterInsertion = findCompleteLines(board, firstPlayableRow);
 
     log('[insertGarbageEntries] ========================================');
     return {
