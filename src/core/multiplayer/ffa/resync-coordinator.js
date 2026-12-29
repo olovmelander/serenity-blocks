@@ -118,6 +118,7 @@ const inboundDownloads = new WeakMap();
  * @property {unknown} decodedSnapshot
  * @property {boolean} hasBinaryBaseline
  * @property {boolean} [boardOnly]
+ * @property {boolean} [receiptDue]
  * @property {ResyncFence|null} fence
  * @property {number} queuedAt
  * @property {ReturnType<typeof setTimeout>|null} timer
@@ -168,6 +169,7 @@ const inboundDownloads = new WeakMap();
  * @property {(from: string, snapshot: unknown) => void} setIncomingBaseline
  * @property {(state: Record<string, any>, boardOnly?: boolean) => unknown} applyState
  * @property {() => boolean} [canApplyState]
+ * @property {() => boolean} [isDispatching]
  * @property {(event: string, details: Record<string, unknown>) => void} recordEvent
  * @property {(event: string, details: Record<string, unknown>) => void} [transitionJoin]
  * @property {(steamId: string) => void} [forceNextKeyframe]
@@ -739,6 +741,12 @@ export function drainPendingInboundResyncApply(context) {
     }
 
     if (context.canApplyState && context.canApplyState() !== true) {
+        // The dispatch owner drains again synchronously when the handler
+        // returns. Only send progress if application still has to wait.
+        if (pending.receiptDue && !context.isDispatching?.()) {
+            pending.receiptDue = false;
+            context.sendAck({ resyncId: pending.resyncId, chunkIndex: 0, isFinal: false });
+        }
         schedulePendingInboundApply(context);
         return false;
     }
@@ -876,6 +884,7 @@ export function handleResyncChunk(context, msg) {
 
     const pending = owner.pendingInboundResyncApply;
     if (pending?.resyncId === resyncId && pending.from === msg.from) {
+        pending.receiptDue = false;
         context.sendAck({ resyncId, chunkIndex, isFinal: false });
         return;
     }
@@ -1061,13 +1070,17 @@ export function handleResyncChunk(context, msg) {
             // Delta frames always refer to the full roster.
             hasBinaryBaseline: payload?.encoding === 'binary-v1',
             boardOnly,
+            // A final ACK already covers the only chunk. A second reliable
+            // message here can block new moves behind its retransmission.
+            receiptDue: chunkCount === 1 && binary && !downloadEpoch && Boolean(barrier)
+                && payload.header.inputBarrier?.requestId === barrier?.requestId,
             fence,
             queuedAt: context.now(),
             timer: null,
         };
         owner.resyncBuffers.delete(resyncId);
         owner.pendingInboundResyncApply = queuedApply;
-        context.sendAck({ resyncId, chunkIndex, isFinal: false });
+        if (!queuedApply.receiptDue) context.sendAck({ resyncId, chunkIndex, isFinal: false });
         drainPendingInboundResyncApply(context);
     } catch (err) {
         owner.resyncBuffers.delete(resyncId);

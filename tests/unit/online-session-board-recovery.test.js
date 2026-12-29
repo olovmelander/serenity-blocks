@@ -144,6 +144,74 @@ describe('recovering one board while another player clears', () => {
         },
     );
 
+    async function singleRepair(boardOnly) {
+        const roomState = await room();
+        const {
+            host, wire, other,
+        } = roomState;
+        other.isProcessingPhysics = boardOnly;
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        const chunk = JSON.parse(wire.pending[0].serialized);
+        expect(chunk.msgType).toBe(MessageTypes.GAME_STATE_RESYNC);
+        expect(chunk.payload.chunkCount).toBe(1);
+        const [transfer] = host.resyncTransfers.values();
+        expect(transfer.boardOnly).toBe(boardOnly);
+        const receipts = () => wire.pending.map(({ serialized }) => JSON.parse(serialized))
+            .filter((msg) => msg.msgType === MessageTypes.GAME_STATE_RESYNC_ACK)
+            .map((msg) => msg.payload);
+        return {
+            ...roomState, chunk, receipts,
+        };
+    }
+
+    it.each([true, false])(
+        'sends one final receipt on immediate apply and repeats it on loss (board only %s)',
+        async (boardOnly) => {
+            const {
+                host, peer, wire, other, chunk, receipts,
+            } = await singleRepair(boardOnly);
+            const apply = vi.spyOn(peer, '_applyResyncState');
+            const final = { resyncId: chunk.payload.resyncId, chunkIndex: null, isFinal: true };
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_ACK);
+            expect(receipts()).toEqual([final]);
+            expect(peer.resyncInputFrozen).toBe(false);
+            expect(host.resyncTransfers.size).toBe(1);
+            wire.pending.shift(); // Lost final receipt, so the sender repeats the chunk.
+            const transfer = host.resyncTransfers.get(final.resyncId);
+            host._sendResyncChunk(transfer, transfer.chunks[0]);
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_ACK);
+            expect(receipts()).toEqual([final]);
+            expect(apply).toHaveBeenCalledTimes(1);
+            wire.drain();
+            other.isProcessingPhysics = false;
+            expectRetired(host);
+            expectRetired(peer);
+        },
+    );
+
+    it('sends progress while the receiver is busy and final only after applying', async () => {
+        const {
+            host, peer, wire, other, local, chunk, receipts,
+        } = await singleRepair(true);
+        const { resyncId } = chunk.payload;
+        local.gameState.isProcessingPhysics = true;
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_ACK);
+        expect(receipts()).toEqual([{ resyncId, chunkIndex: 0, isFinal: false }]);
+        wire.drain();
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(host.resyncTransfers.size).toBe(1);
+        expect(peer._processPendingInboundResyncApply()).toBe(false);
+        expect(receipts()).toEqual([]);
+        local.gameState.isProcessingPhysics = false;
+        expect(peer._processPendingInboundResyncApply()).toBe(true);
+        expect(receipts()).toEqual([{ resyncId, chunkIndex: null, isFinal: true }]);
+        wire.drain();
+        other.isProcessingPhysics = false;
+        expectRetired(host);
+        expectRetired(peer);
+    });
+
     it('keeps sending decodable deltas to both peers after repairing only one board', async () => {
         const {
             host, peer, wire, other,

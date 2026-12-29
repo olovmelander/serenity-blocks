@@ -76,6 +76,13 @@ rejecting the transfer.
   Unseen commands must form a contiguous suffix and pass the normal input and rate checks.
   Missing, invalid and stale hints leave the reliable path intact. Duplicates cannot extend
   the deadline or advance the fence. Input history, chunks and ACKs still travel reliably.
+- For a single binary chunk matching a live input fence, the final ACK alone
+  confirms both receipt and successful apply if dispatch drains into an idle
+  window. A busy peer still acknowledges the chunk immediately after dispatch
+  and sends the final ACK only on success. A repeated completed chunk elicits
+  another final ACK without applying again. Downloads and multi-chunk windows
+  keep their individual ACKs. The sender already accepts a final ACK after
+  sending every chunk, even when individual progress ACKs were lost.
 - After a slow handshake a single compressed chunk has a longer first wait for its ACK.
   Moving one retry interval from the fourth wait to the first keeps the five attempts
   and the default 3600 ms limit on unanswered sends.

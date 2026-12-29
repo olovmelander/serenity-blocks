@@ -53,6 +53,7 @@ export function createFfaResyncContext(game) {
         applyState: (state, boardOnly) => (
             boardOnly ? game._applyResyncState(state, true) : game._applyResyncState(state)
         ),
+        isDispatching: () => game._networkDispatch?.depth > 0,
         canApplyState: () => (
             !game._disposed
             && !game.isHost
