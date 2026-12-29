@@ -244,6 +244,42 @@ describe('survivor', () => {
 });
 
 describe('asking to play again', () => {
+    it.each(['desync_detected', 'partition_recovered'])(
+        'handles a delayed %s request when a knockout overtakes it',
+        async (reason) => {
+            session = await buildSession(vi, { peerIds: ['P1'] });
+            const { host, wire, peers: [peer] } = session;
+            await startSessionMatch(vi, session);
+            expect(peer._requestResync(reason)).toBe(true);
+            const delayed = wire.pending.splice(0);
+            expect(delayed.some((m) => JSON.parse(m.serialized).payload?.reason === reason)).toBe(true);
+            knockOut(session, peer, 'H0');
+            await step(vi, wire, RESPAWN_AFTER_MS);
+            const request = { roundGeneration: host.roundGeneration };
+            expect(respawnRefusal(host, 'P1', request)).toBeNull();
+
+            const before = wire.count(MessageTypes.GAME_STATE_RESYNC);
+            wire.pending.push(...delayed);
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+            host._processPendingResyncs();
+            if (reason === 'partition_recovered') {
+                expect(respawnRefusal(host, 'P1', request)).toBe('resync_on_the_way');
+                expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBeGreaterThan(before);
+                return;
+            }
+            expect(respawnRefusal(host, 'P1', request)).toBeNull();
+            expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBe(before);
+            expect(host.passiveResyncBackoffByPeer?.has('P1')).toBeFalsy();
+            expect(pressKey(peer)).toBe(true);
+            wire.drain();
+            expect(peer.getLocalPlayer().isAlive).toBe(true);
+            expect(host.players.get('P1').isAlive).toBe(true);
+            expect(peer._requestResync()).toBe(true);
+            wire.drain();
+            expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(1);
+        },
+    );
+
     it.each([-3600000, 3600000])('waits the same second across a %i ms wall correction', async (jump) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [peer] } = session;

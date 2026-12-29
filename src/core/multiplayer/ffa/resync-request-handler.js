@@ -2,6 +2,7 @@
 
 import { sessionTimeMs } from '../../network/session-time.js';
 import { MessageTypes } from '../../network/message-types.js';
+import { readVersusGameType } from '../versus-rules.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { prepareHostResyncBarrier } from './resync-input-barrier.js';
 
@@ -94,6 +95,16 @@ export function handleFfaResyncRequest(game, msg) {
             steamId: steamId || null,
             reason: 'unknown_peer',
         });
+        return true;
+    }
+
+    // A live prediction mismatch can reach us after a knockout. A passive
+    // download of that dead board would block respawn until its final ACK.
+    // The next life gets a fresh board via the reliable respawn event.
+    if (msg.data.reason === 'desync_detected' && game.gamePhase === 'playing'
+        && player?.isAlive === false && !player.awaitingSpawn && Number.isFinite(player._outAt)
+        && readVersusGameType(game.matchConfig) === 'ffa') {
+        game._recordNetEvent?.('resync_request_rejected', { steamId, reason: 'eliminated_board' });
         return true;
     }
 

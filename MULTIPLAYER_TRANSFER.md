@@ -72,3 +72,23 @@ on large captures, CRC, exact envelope and uncompressed fallback.
 Next tackle the missed row in case 4. A separate experimental delay
 for older snapshots reduced total frozen time 7.2% on 20 links but
 worsened seven links. Check natural resolution before adopting any wait.
+
+## 16:46 CET. P1 respawn blocked by a stale prediction request
+
+Verified d4078cd8. A 62,777-byte passive download in a four-seat
+experiment came from a live mismatch reported just before elimination.
+The handoff to passive recovery held the next life behind a transfer
+of the eliminated board. The new session test reproduced
+`resync_on_the_way` after the one-second respawn delay.
+
+Ignore that specific prediction request only for a confirmed knockout
+during free-for-all play. A partition repair still transfers the world.
+The test delays a serialized request, verifies both paths and checks
+the next life can still enter the live recovery barrier. All 285 tests
+in 16 files passed, as did scoped lint, typecheck and both ratchets.
+Reproduce with `node_modules/.bin/vitest run tests/unit/ffa-respawn.test.js`.
+
+Next finish paired tests of the caught-up hard drop and bound any
+wait for a settled comparison. A skipped-queue repair in isolation
+cleared the exact 1,792 ms incident at 62,824 ms but increased total
+holds to 445,232 ms on 20 links. No such change in the game yet.
