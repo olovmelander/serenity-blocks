@@ -348,3 +348,81 @@ A fresh extraction can regenerate the 67 mock payloads for the CPU
 comparisons. The second capture matched the first byte for byte. Next
 finish the 20-link rerun, modes and mixed versions. Then run the suite
 on a quiet machine, sample CPU and check Chromium visually.
+
+## 12:28 CET. Final game code under network load
+
+Checkpoint cea15c72 after 258c722f. Runtime remains f4920055.
+
+### Two and four players
+
+Fixed 20 links listed in room-pairs.sh, cases 10, 4, 0 and 3. Each link
+has two players on wifi at level 9 and four on wifi, clean or loss at
+level 1. Seeds 7938 and 517564. Three 120 s rounds per case. The same
+READY hint and reliable send checks apply to both builds. Per build,
+**840/840 views agreed across 240 matches, including 160 rematches**.
+No active waits on clean links. Same definition as the eight-seat test.
+
+| Metric | Release | Final gameplay |
+| --- | ---: | ---: |
+| Hard drops | 136,368 | 136,490 |
+| Recovery chunk JSON bytes | 153,877,052 | 32,314,530 |
+| Ordinary snapshot bytes | 1,453,120,177 | 1,454,466,888 |
+| Active waits / over 1 s | 2,229 / 92 | 2,127 / 57 |
+| Total active wait (ms) | 1,104,096 | 955,408 |
+| p50 / p95 / p99 / max (ms) | 432 / 944 / 1328 / 2176 | 400 / 896 / 1136 / 1536 |
+| Rejected inputs | 5,805 | 5,741 |
+
+Recovery bytes fell 79.0% on aggregate, lower on every link. These are
+serialized chunks before transport overhead. Ordinary snapshot traffic
+rose 0.09%. Blocked active time fell 13.5% and improved on 18/20 links.
+Waits over 1 s fell 38.0% (14 better, one tie, five worse). The largest
+component was delivery for 27, host wait for 23 and READY for seven.
+The longest, wifi link 22038, spent 1,140 of 1,536 ms at the host
+waiting for a safe board snapshot. On 2704, long waits fell from 8 to 3.
+All 20 partitions, 84 elections and both sets of 17 passed again.
+Pairing the release as host and as peer with this code gave 192/192
+agreed views in 48 matches with 32 rematches.
+
+### Stability and one failed diagnostic
+
+- One simulated hour at eight seats on wifi link 1217, seeds 281229,
+  165204 and 264617. 24/24 agreed views. 163,855 inputs applied.
+  3,129 stale, legacy or expired. All 415 frozen input sequences
+  completed, 450 transfers completed and one retired on sync shutdown.
+  No timers after cleanup. In the separate 1,000-room loop, 2,000 rounds,
+  6,000 views, 1,000 promotions, 2,000 disconnects. Post-GC heap
+  14,986,768 bytes at room 50 and 15,970,096 at 1,000. No live timers
+  or frames at exit. No claim about native GPU or Steam memory.
+- 86 mode matches, 50 rematches. All 382 player and 28 spectator views
+  agreed. The separate strict wall-clock frame assertion failed once.
+  In case 4, wifi link 1001, seed 1630, t=64,816 ms, P2 had ACK 365
+  but was on piece 94 with 21,705 points. The host was on piece 95
+  with 21,755. The released build did not fail this wall-time sample.
+  Captured a step trace. P2 received the recovery at 59,052 ms for a
+  board sent at 58,812 ms. The local gravity clock resumed 240 ms
+  behind. P2 reached the same placement 32 ms after the sample, with
+  no new input or forced correction. All 404 live samples from recovery
+  to top-out matched an ordered host state at that offset within one
+  16 ms sample. Host top-out at 65,328 ms, peer at 65,504 ms.
+- The owner keeps local physics during ordinary snapshots. Equal input
+  ACKs do not imply simultaneous gravity locks. Preserved that policy.
+  New tests cover an out-of-phase lock and catch a different board at the
+  same placement. 115 passed. The external frame assertion and its
+  nonzero exit remain in the kit. Use frame-detail.cjs to see both
+  groups and lag-evidence.py to check the timing explanation.
+- First concurrent suite, started at ac539644 before later fixes,
+  33,672 passed, eight failed, eight skipped and a hook timeout.
+  Besides the packet-size and source pin changes, there were six time
+  limits including the hook and a Rainbark timing check (584 ms against
+  400). On the final code with one worker all nine files passed 119/119.
+  Run the entire suite independently with the original constraints.
+
+```bash
+bash "$kit/verify-rooms.sh"
+taskset -c 4 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{ffa-peer-board-agreement,ffa-peer-local-sim,online-session-placement,online-session-round-recovery,match-compatibility}.test.js
+taskset -c 0 node_modules/.bin/vitest run --maxWorkers=1 --no-cache --reporter=verbose tests/unit/{odyssey-forest-wire,match-compatibility,nimbus-veil-albatross,odyssey-benchmark-chain-policy,online-session-placement,painted-ages-prepared-session,protocol-wire-source-contract,rainbark-bake,session-geometry}.test.js
+CPUS=0,2,3 WORKERS=3 bash "$qa/full.sh" final
+```
+
+Next complete full regression, quiet CPU trials, Chromium entry and
+repeated recovery, visual inspection and delivery of the review kit.
