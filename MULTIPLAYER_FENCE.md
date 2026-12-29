@@ -6,6 +6,19 @@ Branch codex/serenity-performance-2026-12-29 at
 working tree and untracked list. Continuing MULTIPLAYER_QUEUES.md
 after the earlier fixed windows. Keep changes local.
 
+## Outcome
+
+Four local code changes reduce traffic during multiplayer recovery.
+On 600 matches per build, slow movement batches waiting behind
+repair receipts fell 52%. One reproducible 1,520 ms freeze fell
+to 800 ms. Overall frozen time changed little. Long stalls still
+occur and the four-player late command count rose slightly.
+Production build and all 3,823 multiplayer tests passed. Read
+the paired comparison and final checks for limitations and
+reproduction instructions.
+
+## Initial checklist
+
 1. Reproduce the 1520 ms duel freeze on 855436 and separate the
    repeated input delay from the wait for a full snapshot.
 2. Investigate stale commands near gravity lock at higher levels.
@@ -231,3 +244,52 @@ GPU, controller latency or rendered frame-rate evidence.
   still warn. No publish, merge, or push.
 
 Next run the full suite alone and verify the review kit and branch.
+
+## Final check and recovery
+
+At 23:44 CET the full suite on 16c4b448 passed 33,832 tests in
+1,753 files with no failures. Three existing skips involved the older
+Three.js precompile behavior and the Crystal Cave minimal shader.
+The multiplayer selection covered 3,823 passed tests in 241 files.
+Nineteen regression cases were added in this follow-up. No rule,
+timing or visual quality settings changed. The separate diagnostics
+and their failures are documented above.
+
+```bash
+git log -1 --oneline
+git status --short --branch
+git diff --check 1a1f410c HEAD
+git diff --exit-code 8f013616 HEAD -- src tests scripts public
+npx vitest run --maxWorkers=1 --no-cache tests/unit/online-session-{board-recovery,drop-hint}.test.js
+npm test -- --maxWorkers=2 --no-cache --reporter=verbose
+npm run typecheck
+npm run lint:ci
+npm run check:release-gates
+GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=4096 npm run build
+```
+
+The accompanying kit includes the incremental Git bundle since
+4153bd41, replay scripts, evidence and a two-machine checklist.
+Configure the two checkouts as in README.md. Run
+`bash "$kit/replay.sh" pins` for the controlled incidents and
+`bash "$kit/replay.sh" matrix` for the five panels. The latter
+exits nonzero on the strict board check. Also run
+`bash "$kit/late-example.sh"` after matrix. Run
+`bash "$kit/clock-stamp.sh"` after coverage-matrix.sh.
+The latest code is 8f013616. The last commits are documentation.
+Use git log or LOCAL_HEAD.txt for the tip. The branch is local.
+Main and the local origin/main ref remain at 4153bd41. No failed
+Git checkpoint, work in progress or unrelated changes.
+
+### Next priorities
+
+1. P1. Investigate high-speed commands that missed gravity despite
+   starting with a live piece. Separate time spent waiting on the
+   batch's own retransmission from moves made after the host advanced.
+   Start with 1217 and 7434684. Keep rejection of obsolete commands.
+2. P1. Repeat eight-player and four-player runs with independent loss
+   schedules. Track unconfirmed clears and the remaining stalls behind
+   keyframes. Verify actual Steam relay and direct play before release.
+3. P2. Trace the 24 stale live samples and differences between the
+   local simulation and the final board. Preserve the authoritative
+   deciding frame. Measure real input-to-display latency on hardware.
