@@ -2769,22 +2769,20 @@ class SerenityBlocks {
                     if (!selection.isCurrent()) return;
                     console.log('[Main] Theme ready:', themeReady);
                     progress('themeReady');
-                    // Lift the overlay onto a complete frame, not objects popping in: first the
-                    // theme's streamed content (a cold neon-district builds its city in chunks, so
-                    // its pipelines read quiet before most are even requested), then its pipelines.
-                    // The overlay keeps animating meanwhile; a warm entry passes in a few frames.
-                    // One ~9 s budget: past it the retained session keeps late pipelines async
-                    // (they appear a moment later), which beats holding the overlay much longer.
+                    // A streamed world can look quiet between chunks, so check content
+                    // before pipelines. Both share ~9 s under the animated cover.
+                    // The retained session keeps late builds async after reveal.
                     const settleT0 = performance.now();
-                    // Rollback / no overlay: HEAD's timing (no content wait).
                     const contentLoaded = !(asyncFirstEntry && overlayShown) || await waitForThemeContentLoaded(
                         () => this.themeManager?.activeTheme || null,
                         { maxWaitMs: 7500, signal: selection.signal },
                     );
                     if (!selection.isCurrent()) return;
                     progress('contentLoaded');
-                    const settleBudgetMs = Math.max(1500, 9000 - (performance.now() - settleT0));
-                    const settled = await this.themeManager.whenLoadingSurfacePipelinesSettled?.(settleBudgetMs);
+                    const budgetMs = Math.max(1500, 9000 - (performance.now() - settleT0));
+                    const quietMs = overlayShown && themeReady && contentLoaded
+                        && mode === GAME_MODES.ONLINE_MULTIPLAYER ? 500 : undefined;
+                    const settled = await this.themeManager.whenLoadingSurfacePipelinesSettled?.(budgetMs, quietMs);
                     if (!selection.isCurrent()) return;
                     progress('settled');
                     performanceMonitor.recordEvent('mode_entry_pipelines_settle', {

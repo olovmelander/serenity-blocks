@@ -89,6 +89,17 @@ export async function prepareMenuHub(app, doc = document) {
  */
 export async function warmOutsideHub(app, events = window) {
     if (app.isCleaningUp) return;
+    // On a slow boot both idle callbacks can run together. prewarmTheme
+    // refuses a switch in progress, losing the menu's only chance to warm.
+    // Wait here in the background, then recheck who owns the scene.
+    const tm = app.themeManager;
+    if (tm?.switchDrainPromise) {
+        const { prewarmCancelGeneration } = tm;
+        await tm.switchDrainPromise;
+        if (app.isCleaningUp || tm !== app.themeManager || tm.isDisposed || !tm.themesSuspended
+            || tm.prewarmCancelGeneration !== prewarmCancelGeneration
+            || app.gameModeManager?.getCurrentModeId?.()) return;
+    }
     // The timer can fire between a quick close and reopen, before we have a listener.
     const quietMs = 1800;
     const hub = app.serenityHub;

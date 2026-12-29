@@ -294,7 +294,8 @@ it('lets a second player repair and move while a slow player still owes a final 
     session = await buildSession(vi);
     const { host, peers: [slow, fast] } = session;
     await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
-    slow.network.setNetworkImpairment({ enabled: true, reliableDelayMs: 1200 });
+    // Both READY copies must be slow for the first transfer to stay open this long.
+    slow.network.setNetworkImpairment({ enabled: true, minDelayMs: 1200, maxDelayMs: 1200 });
     expect(slow._requestResync()).toBe(true);
     // PREPARE retried after 500ms. The first delayed READY started the transfer,
     // the second READY arrived at ~2.9s, the final ACK is on its way until 3.6s.
@@ -320,10 +321,11 @@ it('lets a second player repair and move while a slow player still owes a final 
 });
 
 describe('controls during an exact recovery', () => {
-    async function begin() {
+    async function begin(arrange) {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer], wire } = session;
         await startSessionMatch(vi, session);
+        arrange?.(peer);
         expect(routeFfaResync(host, 'P1')).toBe(true);
         // Deliver PREPARE, hold the reply in flight until after the tap.
         const { endpoint, serialized } = wire.pending.shift();
@@ -340,6 +342,112 @@ describe('controls during an exact recovery', () => {
             },
         };
     }
+
+    function takeReady(wire, channel) {
+        const index = wire.pending.findIndex(({ serialized }) => {
+            const packet = JSON.parse(serialized);
+            return packet.msgType === MessageTypes.GAME_STATE_RESYNC_READY && packet.channel === channel;
+        });
+        expect(index).toBeGreaterThanOrEqual(0);
+        const [{ serialized }] = wire.pending.splice(index, 1);
+        return JSON.parse(serialized);
+    }
+
+    it('unfreezes a current board while reliable READY is still queued', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
+        peer.network.setNetworkImpairment({ enabled: true, reliableDelayMs: 1200 });
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        await advance(128);
+        expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+        expectRetired(peer);
+        const first = peer.lastAppliedResyncFence;
+        peer.sendInput('move', { direction: -1 });
+        expect(peer.inputSequence).toBe(1);
+        await advance(1600);
+        expect(host.players.get('P1').lastInputSeq).toBe(1);
+        expect(peer.lastAppliedResyncFence).toBe(first);
+        expectRetired(host);
+        expectRetired(peer);
+    });
+
+    it('can finish before a queued reliable READY arrives and ignores the late copy', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin();
+        const reliable = takeReady(wire, 0);
+        const hint = takeReady(wire, 1);
+        expect(hint.payload).toEqual(reliable.payload);
+        expect(wire.pending).toHaveLength(0);
+        host.network.handleMockP2PMessage(hint);
+        await finish();
+        expect(peer.lastAppliedResyncFence).toBeTruthy();
+        expectRetired(peer);
+        expectRetired(host);
+        const fence = peer.lastAppliedResyncFence;
+        host.network.handleMockP2PMessage(reliable);
+        await finish();
+        expect(peer.lastAppliedResyncFence).toBe(fence);
+        expectRetired(peer);
+        expectRetired(host);
+    });
+
+    it('cannot capture early if the READY hint overtakes an input batch', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin((game) => game.sendInput('move', { direction: -1 }));
+        const hint = takeReady(wire, 1);
+        expect(hint.payload.inputFence).toBe(1);
+        host.network.handleMockP2PMessage(hint);
+        host._processPendingResyncs();
+        expect(host.players.get('P1').lastInputSeq).toBe(0);
+        expect(host.pendingResyncs).toEqual(['P1']);
+        expect(host.resyncTransfers.size).toBe(0);
+        expect(peer.resyncInputFrozen).toBe(true);
+        await finish();
+        expect(host.players.get('P1').lastInputSeq).toBe(1);
+        expect(peer.lastAppliedResyncFence).toBeTruthy();
+        expectRetired(peer);
+        expectRetired(host);
+    });
+
+    it('keeps the reliable path when the hint is lost, including a PREPARE retry', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin();
+        const hint = takeReady(wire, 1);
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        const prep = wire.pending.pop();
+        expect(prep.endpoint).toBe(peer.network);
+        peer.network.handleMockP2PMessage(JSON.parse(prep.serialized));
+        peer._processPendingResyncInputBarrier();
+        expect(takeReady(wire, 1).payload).toEqual(hint.payload);
+        expect(wire.pending.map(({ serialized }) => JSON.parse(serialized))).toEqual([
+            expect.objectContaining({ msgType: hint.msgType, channel: 0, payload: hint.payload }),
+            expect.objectContaining({ msgType: hint.msgType, channel: 0, payload: hint.payload }),
+        ]);
+        await finish();
+        expect(peer.lastAppliedResyncFence).toBeTruthy();
+        expectRetired(peer);
+        expectRetired(host);
+    });
+
+    it('keeps the reliable fence valid if the optional delivery throws', async () => {
+        const {
+            host, peer, wire, finish,
+        } = await begin((game) => {
+            vi.spyOn(game.network, 'sendUnreliableNoDelay').mockImplementation(() => {
+                throw new Error('unavailable');
+            });
+        });
+        expect(peer.network.sendUnreliableNoDelay).toHaveBeenCalledOnce();
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(1);
+        await finish();
+        expect(peer.lastAppliedResyncFence).toBeTruthy();
+        expectRetired(peer);
+        expectRetired(host);
+    });
 
     it('issues quick taps exactly once after the host acknowledges the fence', async () => {
         const {
@@ -375,7 +483,7 @@ describe('controls during an exact recovery', () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;
         await startPlaying(vi, session, { endCondition: 'never', gameType: 'ffa' });
-        peer.network.setNetworkImpairment({ enabled: true, reliableDelayMs: 320 });
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 320, maxDelayMs: 320 });
         expect(peer._requestResync()).toBe(true);
         await advance(336);
         expect(peer.resyncInputFrozen).toBe(true);
@@ -403,7 +511,8 @@ describe('controls during an exact recovery', () => {
 
     it('applies the first transfer when PREPARE is retried just before the chunks arrive', async () => {
         const { host, peer, wire } = await begin();
-        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(1);
+        expect(wire.pending.map(({ serialized }) => JSON.parse(serialized).channel)).toEqual([0, 1]);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(2);
         // The retry and snapshot arrive during a clear. The pending apply
         // can wake up before the next idle tick gets to resend READY.
         const board = peer.getLocalPlayer().gameState;
@@ -411,7 +520,7 @@ describe('controls during an exact recovery', () => {
         expect(routeFfaResync(host, 'P1')).toBe(true);
         wire.drain();
         expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(2);
-        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(1);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(2);
         expect(peer.pendingInboundResyncApply).toBeTruthy();
         expect(peer.resyncInputFrozen).toBe(true);
         board.isProcessingPhysics = false;
@@ -521,6 +630,7 @@ describe('clock adjustment during recovery', () => {
         const loss = vi.spyOn(peer.network, 'sendP2PMessage').mockImplementation((id, type, ...args) => (
             type === MessageTypes.GAME_STATE_RESYNC_READY || original(id, type, ...args)
         ));
+        const dropHint = vi.spyOn(peer.network, 'sendUnreliableNoDelay').mockReturnValue(true);
         expect(peer._requestResync()).toBe(true);
         wire.drain();
         peer._processPendingResyncInputBarrier();
@@ -530,6 +640,7 @@ describe('clock adjustment during recovery', () => {
         expectRetired(host);
         expectRetired(peer);
         loss.mockRestore();
+        dropHint.mockRestore();
         expect(peer._requestResync()).toBe(true);
         await driveSessionRecovery(vi, wire, host, peer);
         expect(peer.lastAppliedResyncFence).not.toBeNull();

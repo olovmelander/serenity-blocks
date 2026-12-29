@@ -1214,6 +1214,42 @@ describe('async-render-pipelines', () => {
                 expect(session.active).toBe(true);
             });
 
+            async function presentAfter(ms) {
+                await vi.advanceTimersByTimeAsync(ms);
+                parkedFrames.splice(0).forEach((callback) => callback(performance.now()));
+                await vi.advanceTimersByTimeAsync(0);
+            }
+
+            it('allows a slow reveal only after both three real frames and a quiet interval', async () => {
+                const session = beginAsyncRenderPipelines(makeTheme('forest'));
+                const state = track(session.settle({ maxMs: 9000, quietMs: 500 }));
+                await presentAfter(200);
+                await presentAfter(200);
+                await presentAfter(99);
+                expect(state.settled).toBe(false);
+                session.deferBuild();
+                await presentAfter(500);
+                await presentAfter(100);
+                expect(state.settled).toBe(false);
+                await presentAfter(100);
+                expect(state).toEqual({ settled: true, value: true });
+                expect(vi.getTimerCount()).toBe(0);
+            });
+
+            it('keeps waiting on pending work even on a very slow display', async () => {
+                const theme = makeTheme('forest');
+                const session = beginAsyncRenderPipelines(theme);
+                new fake.FakeWebGPUBackend(theme.renderer).createRenderPipeline(renderObjectFor(), null);
+                const state = track(session.settle({ maxMs: 2000, quietMs: 500 }));
+                await presentAfter(500);
+                await presentAfter(500);
+                await presentAfter(500);
+                expect(session.inFlight).toBe(1);
+                expect(state.settled).toBe(false);
+                await vi.advanceTimersByTimeAsync(500);
+                expect(state).toEqual({ settled: true, value: false });
+            });
+
             it('resolves at maxMs with a pipeline still in flight', async () => {
                 const theme = makeTheme('forest');
                 const session = beginAsyncRenderPipelines(theme);
