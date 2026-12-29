@@ -56,3 +56,35 @@ Next verify the remaining retransmission cost. Of 383 resends in
 the original capped runs, 341 went out at or after client completion.
 Test a longer initial wait with unchanged failure and retry limits,
 then compare both changes together and verify compatibility.
+
+## 20:35 CET | P2 acknowledgement timing and outstanding checks
+
+Verified a43fd510 and 312eea78. In resync-coordinator.js the slow
+handshake path for a single compressed chunk gives the first ACK
+900 ms instead of 600 ms. It takes the extra 300 ms from the fourth
+wait. The five sends and 3600 ms abort time remain intact. Faster
+connections and multi-chunk transfers retain their previous timing.
+
+- On the old source two new tests observed a duplicate at 600 ms.
+  All 144 related checks in six files then passed. Reproduce with
+  `npx vitest run tests/unit/ffa-resync-transfer.test.js`. The same
+  command 209 replay now sent one 7748-byte chunk message instead
+  of two 8069-byte messages. The 384 ms recovery time persisted.
+- At 312eea78 the 120 capped four-player matches sent 60 repeats
+  instead of 383. Pauses over one second fell 42 → 36. Total active
+  ms rose 838256 → 840544 (+0.27%, within variation). Stale placement
+  rejections rose 25 → 45. Duels sent 28 repeats instead of 140,
+  with 9 → 12 pauses over a second. Treat this as a bandwidth and
+  specific input-path improvement. Broad latency results are mixed.
+- On 861474 the largest new four-player pause was 1568 ms. A second
+  PREPARE sent 28 ms before READY retried three times, holding the
+  actual recovery behind it. A disposable trial waited until 750 ms
+  for the first retry. On that exact trace the impairment model moved
+  all three losses to the next packet. The hold grew to 1616 ms.
+  Compare more links before deciding whether to keep that experiment.
+- Typecheck, boundaries, theme lifecycle and lint ratchet passed.
+  Architecture fitness failed at 139 core clock or random calls,
+  baseline 138. Two tests in an isolated copy reproduced a recent
+  drop becoming ineligible when the wall clock moved a minute either
+  way. Both passed using the local session clock. Next integrate the
+  clock fix, repeat the gates and run the complete verification.
