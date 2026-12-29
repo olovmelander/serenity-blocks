@@ -389,3 +389,51 @@ it('keeps an unconfirmed send out of the fast reply', async () => {
     expect(seat.lastInputSeq).toBe(2);
     expect(peer.resyncInputFrozen).toBe(false);
 });
+
+it('accepts a hard drop already in flight while preparing a board repair', async () => {
+    const { hint, originals } = await inFlight();
+    host.network.handleMockP2PMessage(originals[0]);
+    expect(seat.lastInputSeq).toBe(1);
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    const barrier = host.hostResyncInputBarriers.get('P1');
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(barrier).toMatchObject({ status: 'prepare', inputFence: null });
+    expect(host.resyncTransfers.size).toBe(0);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    await advance(320);
+    expect(validate).toHaveBeenCalledOnce();
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each(['gap', 'move', 'other repair'])('keeps the normal input path during prepare for %s', async (kind) => {
+    const { hint } = await inFlight();
+    const reason = kind === 'other repair' ? 'legacy_input_gap' : 'desync_detected';
+    expect(routeFfaResync(host, 'P1', reason)).toBe(true);
+    if (kind === 'gap') hint.payload.dropHint.shift();
+    if (kind === 'move') hint.payload.dropHint.pop();
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(0);
+    await advance(320);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+});
+
+it('ignores a stand-alone copy once READY has fixed the input fence', async () => {
+    const { ready, reliable } = await recoverBatch();
+    const { inputFence, ...hint } = ready.payload;
+    expect(hint.dropHint).toHaveLength(2);
+    delete ready.payload.dropHint;
+    host.network.handleMockP2PMessage(ready);
+    expect(host.hostResyncInputBarriers.get('P1')).toMatchObject({ status: 'requirement', inputFence });
+    host.processInputBatch('P1', hint, Date.now());
+    expect(seat.lastInputSeq).toBe(0);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    await advance(160);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+});

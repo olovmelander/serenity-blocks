@@ -111,9 +111,17 @@ function eligibleEnd(type, value, recovery) {
 export function readDropHint(game, steamId, player, packet, ready) {
     const { dropHint, placement, handshakeNonce } = packet;
     const state = player.gameState;
+    // A hard drop already on the wire may arrive after PREPARE but before
+    // READY. At that point the input stream is still open, just like it
+    // is for the reliable original. Once READY sets the fence, only that
+    // accepted reply can carry a shortcut.
+    const barrier = game.hostResyncInputBarriers?.get(steamId);
+    const preparing = !ready && barrier?.status === 'prepare' && barrier.reason === 'desync_detected'
+        && barrier.roundGeneration === game.roundGeneration && barrier.inputFence === null;
+
     if (!playing(game) || !player.isAlive || player.isDisconnected
         || !state?.currentPiece || state.isProcessingPhysics
-        || game.hostResyncInputBarriers?.get(steamId) !== ready
+        || (barrier !== ready && !preparing)
         || !handshakeNonce || game._joinNonceByPeer?.get(steamId) !== handshakeNonce
         || packet.roundGeneration !== game.roundGeneration
         || packet.migrationEpoch !== game.migrationEpoch
