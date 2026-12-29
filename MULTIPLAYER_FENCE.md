@@ -132,3 +132,58 @@ multi-chunk transfers keep the prior flow. See ADR 0014.
 * All 20 partition cases, 84 epoch cases and 17 accompanying checks
   passed. Remaining steps are four-player panels, interoperability,
   the hour of simulated play, release checks, build and complete suite.
+
+## 23:22 CET | Paired comparison on 8f013616
+
+After checkpoint c200aa4b, compared 600 matches per build to 1a1f410c.
+Three timed two-minute rounds per link, 40 links per panel. Two
+separate groups of 40 link seeds, shared within each group. Same
+seeded player policy, game seed and start level. The players adapt to
+their boards so later inputs and packet loss draws can diverge.
+Local serialized transports, 16 ms simulation steps, 80–240 ms link
+delay, 8% loss, 2% duplication, 15% reordering, 5% burst loss in
+groups of three. All but the Wi-Fi-only panel cap upload at 2 Mbps.
+Active freezes exclude death and the player's own physics. Times in ms.
+
+| Players, level, seed, panel | Active total before → after | Over 1 s | p95 | p99 | Worst | Stale commands |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4, 1, 517564, capped | 788624 → 788000 | 25 → 23 | 768 → 752 | 1056 → 1024 | 1344 → 1424 | 59 → 51 |
+| 4, 1, 517564, Wi-Fi only | 735424 → 708784 | 18 → 13 | 752 → 752 | 1008 → 976 | 1344 → 1360 | 50 → 45 |
+| 2, 9, 7938, capped | 319632 → 324496 | 6 → 4 | 736 → 736 | 944 → 976 | 1520 → 1168 | 5356 → 5139 |
+| 4, 1, 517564, second group | 786048 → 792240 | 23 → 17 | 768 → 768 | 1040 → 992 | 1504 → 1504 | 38 → 59 |
+| 2, 9, 7938, second group | 327200 → 313184 | 10 → 5 | 736 → 720 | 1024 → 928 | 1792 → 1328 | 5460 → 5191 |
+
+* 3,364 → 1,606 movement batches taking over 240 ms while queued
+  behind repair receipts (−52.3%, paired 95% range −2,004 to −1,514).
+  Trips of at least 500 ms in this subset fell 759 → 397. This is
+  the clearest effect. All slow movement batches fell just 1.5%.
+  Total keyframes fell 602,951 → 600,694. First and repeat chunks
+  queued behind keyframes fell 911 → 857. Snapshot bytes fell 0.04%.
+  Extra bare confirmations used 34,929 bytes for 95 replies. In these
+  ungated runs 87 followed host acceptance and none clearly arrived
+  first. The 800 ms result is from the isolated replay only.
+* 82 → 62 active holds over one second (−24.4%). Active time fell
+  2,956,928 → 2,926,704 ms (−1.0%). Stale commands fell 10,963 →
+  10,485 (−4.4%) on 1,308,646 vs 1,308,611 commands. Resampling paired
+  links 10,000 times gave intervals of −43 to +4 long holds, −110,736
+  to +49,680 ms and −1,157 to +201 stale commands. All include zero.
+* Four-player rejections combined rose 147 → 155. Replayed 7434684,
+  the largest increase, with identical packet, timing and queue data.
+  Its 11 rejects came from three locks. The first moves had 352, 144
+  and 176 ms left and took 497, 225 and 200 ms respectively. One
+  retransmitted. One fast copy was lost and two were late. Across both
+  duel groups, 697 of 3,090 first rejections already trailed the host
+  at send time. For another 1,020 the input batch itself retried.
+* Strict diagnostic audit-captures.py **failed** on 8389662 round 2.
+  Of 1,816 board repairs, 1,815 applied (control 1,864 of 1,866).
+  The remaining peer stopped at 255824 ms, earliest delivery 255832,
+  rematch 268120. The host had stopped at 255600. Independent receipt
+  and boundary checks passed for all 6,793 starts. All four unapplied
+  transfers including three full captures ended at the round boundary,
+  down from five. Another 35 host transfers stopped at the boundary
+  after peer apply. All 1,920 player views per version agreed with
+  their final result. No frozen finishes or send or decode failures.
+
+Next finish the mode and board matrix, production build and full suite.
+Last verified code 8f013616. The kit includes scripts, seeds, the
+strict failure output and all comparison summaries.
