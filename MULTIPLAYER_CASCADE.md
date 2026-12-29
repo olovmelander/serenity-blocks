@@ -140,3 +140,19 @@ Next finish unrestricted comparisons and endurance. In an isolated copy
 two tests exposed that the peer log omits even successful local repairs.
 Keep the gameplay build unchanged throughout its paired comparison,
 then verify the diagnostic-only change and the Steam instructions.
+
+## 15:47 CET. Keep geometric coverage in the regular test suite
+
+Verified d622e5fd, game code 14c1228c. The new ffa-gravity-lock test
+draws 64 stacks per orientation per shape. It calculates landings by
+stepping down a row at a time and checks the entire lateral path.
+Cases where the peer would clear a line are outside this model.
+The two gravity recovery test files passed 32 tests after correcting
+formatting reported by ESLint. The new file passes targeted ESLint.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{ffa-gravity-lock,online-session-gravity-recovery}.test.js
+```
+
+Matched comparison and the eight-seat hour are in progress. No further
+game changes during these paired runs.
