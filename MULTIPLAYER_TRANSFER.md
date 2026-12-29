@@ -155,3 +155,90 @@ respawn and rematch coverage. Type and architecture gates and scoped
 lint passed. The first 2 Mbps harness setup failed on a nonunique
 instrumentation point. Fixed before use. Repeat the candidate on the
 committed code along with the full regression and production checks.
+
+## 17:22 CET. Paired results on the verified game commit
+
+Verified 64fd81a4fc39fa0dfa3864de51475b782ed307de against 420f0058.
+Linux x64 on an AMD EPYC 9V45, Node 24.22.3, 16 ms fake clock,
+serialized simulated Wi-Fi, no renderer or warm-up. Each run has three
+120-second rounds with the same seeds, network profile, player count,
+level and bot policy. Commands and loss draws can diverge after a fix.
+Active ms count only live, controllable time with commands frozen,
+summed over players. Recovery bytes cover application sends including
+controls and retries, excluding transport headers.
+
+- **Link 251227** at level 1, seed 517564. Same initial gap on both
+  builds. The new comparison agreed at 62,824 ms, the next drop was
+  sent at 62,936 ms, and there was no freeze during 63,096–64,888 ms.
+  Across all three games, 39 to 38 holds, 21,456 to 18,464 ms total
+  (down 13.9%), 1,792 to 1,072 ms maximum (down 40.2%).
+- **Link 27** with earlier history held identical through the mismatch
+  in an isolated test. Applied 184 exactly once, left 186 pending
+  and avoided the 1,728 ms hold on ae4d7519. Unrestricted link 27
+  changed much earlier and got worse against 420f0058. Total active
+  ms rose from 19,296 to 28,464 and maximum from 1,152 to 1,344.
+- **Duel 770383** at level 9, seed 63581. Total 8,400 to 7,392 ms,
+  maximum 1,376 to 976. The new run took a different path. Loss of
+  both optional READY copies can still delay the handshake.
+
+### Four seats, 40 paired links and 120 matches per build
+
+| Metric | Starting game | Latest game |
+| --- | ---: | ---: |
+| Recovery bytes | 26,765,560 | 16,926,894 |
+| Active holds | 1,721 | 1,717 |
+| Active ms | 866,976 | 864,528 |
+| Holds over 1 s | 71 | 67 |
+| Median / p95 / p99 / max ms | 432 / 960 / 1,232 / 1,792 | 432 / 960 / 1,264 / 1,680 |
+| Inputs / stale / expired | 324,323 / 62 / 13 | 324,189 / 32 / 21 |
+| Passive transfers in this run | 47 | 0 |
+
+Bytes fell 36.8%. Time fell 0.28%, within variation. 18 links improved,
+21 worsened and one tied. A 10,000-draw paired bootstrap (seed 517564)
+gave a mean change of −61 ms per three games, 95% interval −1,444 to
++1,257 ms. Holds over a second rose from 26 to 40 in the first 20
+pairs and fell from 45 to 27 on the other 20. Simulated delays in this
+test are independent of size. Watch expired placements as well as stale
+ones. All 480 final views per build agreed. No send, decode, teardown
+or rematch errors. The peer still corrects transient differences.
+
+### Separate 2 Mbps simulation
+
+Add one serialized FIFO per sender, charge all outgoing envelopes before
+loss including copies to other players. Exclude lower-level headers and
+network retries. Eight paired links per case, 24 matches each way.
+All final views agreed. These small samples do not predict Steam latency.
+
+| Metric | Four players | Duel |
+| --- | ---: | ---: |
+| Recovery bytes | 6,313,491 → 3,565,221 | 3,298,386 → 892,047 |
+| Active ms | 221,968 → 175,680 (−20.9%) | 77,072 → 67,440 (−12.5%) |
+| Links with less frozen time | 7 of 8 | 5 of 8 |
+| Holds over 1 s | 31 → 17 | 3 → 1 |
+| p95 ms | 1,056 → 1,008 | 832 → 816 |
+| Maximum ms | 1,536 → 1,808 | 1,168 → 1,264 |
+
+**P1 remains.** Both maxima increased under the bandwidth limit.
+On four-player link 840341, P1 paused at 347,384 ms. Of 2,064 ms
+wall time, 256 overlapped local physics. READY reached the host after
+352 ms. All inputs through 400 were applied. Capture waited 1,188 ms,
+then delivery took 524 ms. On ordinary link 437, capture waited
+1,044 ms of a 1,760 ms pause including 80 ms of physics. Across the
+67 long pauses on ordinary links, 1,486 of 1,953 pending host samples
+had caught up on input with only other players processing physics.
+Samples approximate time spent waiting. Preserve the global
+capture fence. Investigate preventing the mismatch before freezing.
+
+The portable QA kit reproduced both remaining pauses from a clean
+copy with `bash replay.sh tails`. The two earlier incident checks
+use `bash replay.sh incident` and `bash pin27.sh`. The full paired
+runs use `bash replay.sh wifi`, `bash replay.sh limited` and
+`bash replay.sh codec`. The README gives the setup and all seeds
+are in the scripts. A direct file comparison found generated storage
+record IDs vary. Timing, packet and game results on 251227 matched
+the original measurements after accounting for the storage key.
+
+Passed all 20 partitions, 84 elections, both sets of 17 lifecycle
+checks and 48 mixed-version matches with 32 rematches. Both host
+directions agreed on all 192 results. Source and release gates passed.
+Next finish the build, broad matrix, eight-player soak and full suite.
