@@ -197,3 +197,42 @@ Reproduce with `bash "$kit/replay.sh" matrix` after the setup in the
 review kit. All nine analysis outputs and the three selected replays
 matched on independent reanalysis of the captures. Next finish the
 long session, deciding frames, build and complete suite.
+
+## 21:07 CET | Multiplayer and production checks
+
+Verified 692f0f1d. No source changes since fd6c2d01. Ran the bundled
+replay in a separate clean fixture and reproduced the exact 1472 → 384 ms
+result again. The following are separate sets and can overlap.
+
+- `bash "$qa/cross-verify.sh" candidate Final 2` passed 17 input
+  races, 20 partition cases without conflicting winners, 84 election
+  cases and 17 other regressions. Mixed cb72780f and fd6c2d01 as both
+  hosts and peers in 48 games including 32 rematches. 192/192 agreed.
+- `bash "$qa/coverage-matrix.sh" candidate Final 0` passed 86 matches
+  including 50 rematches. All 410 results agreed, 28 from spectators.
+  All 996 displayed board and piece comparisons at the deciding frame
+  matched. Raw actor grids differed in 539 comparisons after confirmation.
+  In play, 3814 same-frame and 616 same-ack comparisons, 16 unavailable
+  stream samples, 17 predictions one piece ahead and 526 differences in
+  unused queue fields. Do not infer frame-by-frame agreement. Of 502
+  starts 499 reached a final ACK, three stopped exactly at match end
+  (cases 4 and 13). No exhausted retries or remaining timers.
+- `QA_CPU=4 bash "$kit/hour.sh" hour candidate 281229 1217` ran three
+  20-minute Wi-Fi games at level 5 with eight players. 167136 commands,
+  40222 drops, 242 respawns, 294/294 recoveries, 24/24 agreed results.
+  Longest wall-clock freeze in simulated time 1184 ms. Recorded 2063
+  stale placements and 11 expired placements. No send or decode failures,
+  abandoned input barriers or timers after cleanup.
+- Typecheck, boundaries, architecture, theme lifecycle, scoped ESLint,
+  TypeScript and repository lint budgets passed. Lint still reports 56
+  existing errors and 2773 warnings. Release gates passed with warnings
+  about the absent release Steam AppID and privacy contact.
+- Built a disposable copy of the materialized source at 692f0f1d using
+  `npm run build` with two cores and a 4096 MiB Node heap. 2485 modules,
+  75 s, 589 MiB output. Boot closure passed. Existing large chunk and
+  mixed import warnings remain. Used the cached review HTML verified
+  against its Git blob for the page absent in this partial checkout.
+  `npm run check:pages-artifact` and `CI=true npm run check:ip-strings`
+  passed. Left the existing build directory and deployments untouched.
+
+Next run the full suite separately, then verify the branch and bundle.
