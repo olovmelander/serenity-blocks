@@ -132,3 +132,26 @@ The generalized wait and extra READY copy pilots are discarded.
 Original 770383 lost both optional READY copies. Its first reliable
 READY took 1,095 ms in transport. Do not infer a live network delay
 from encoding size. Next repeat all pairs on this checkpoint.
+
+## 17:10 CET. P1 preserving the next attack during a repair
+
+Verified ae4d7519. On its 120 four-seat games, recovery payloads fell
+from 26,765,560 to 17,472,898 bytes. The old 1,792 ms hold was gone.
+Aggregate active time increased 2.0% (866,976 to 884,256 ms).
+The largest remaining pause was 1,728 ms on link 27. In round three
+the host had already inserted attack 184 and queued 186. At 354,680 ms
+the player discarded evidence of the first attack because the host
+queue was nonempty. Capture later waited 1,324 ms for the world to
+settle. A controlled pilot verified the lift at 354,680 ms and kept
+186 pending. With the final, more complete fix this match also changes
+earlier. Check both isolated and unrestricted replays.
+
+Only accept complete bursts with disjoint increasing attack sequences
+in this round. Replay the old rows alone on a copy. Keep the new rows
+even if the attacks have identical colors and holes. The new session
+test saw one unexpected PREPARE before the fix. Nine new cases and
+580 tests in 23 files passed, including rotation, drop, migration,
+respawn and rematch coverage. Type and architecture gates and scoped
+lint passed. The first 2 Mbps harness setup failed on a nonunique
+instrumentation point. Fixed before use. Repeat the candidate on the
+committed code along with the full regression and production checks.

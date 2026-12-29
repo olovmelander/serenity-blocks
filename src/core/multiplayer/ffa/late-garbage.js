@@ -312,6 +312,39 @@ function replayGarbage(board, rows) {
 }
 
 /**
+ * The host can lift the entire queue and receive another attack
+ * before broadcasting.
+ * Require disjoint, ordered attacks from this round on both sides.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {any[]} queued
+ * @param {any[]} pending
+ */
+function replacedQueue(game, state, queued, pending) {
+    const prior = game._attackSeq;
+    if (!game._garbageDrainAll || !Number.isSafeInteger(prior) || !Number.isSafeInteger(state.attackSeq)
+        || state.attackSeq <= prior) return false;
+    /** @param {any[]} entries @param {number} floor @param {number} ceiling */
+    const valid = (entries, floor, ceiling) => {
+        if (!Array.isArray(entries) || !entries.length || entries.length > VERSUS_MAX_PENDING_LINES) return false;
+        let last = floor;
+        let ended = true;
+        for (const row of entries) {
+            const seq = row?.attackSeq;
+            if (row?.type !== 'line' || !Number.isSafeInteger(seq) || seq > ceiling
+                || (ended ? seq <= last : seq !== last)
+                || row.attackId !== `r${game.roundGeneration}-a${seq}`
+                || !row.color || !Number.isInteger(row.holeMask) || row.holeMask <= 0
+                || row.holeMask >= (1 << COLS) - 1 || typeof row.isLastInBurst !== 'boolean') return false;
+            last = seq;
+            ended = row.isLastInBurst;
+        }
+        return ended;
+    };
+    return valid(queued, 0, prior) && valid(pending, prior, state.attackSeq);
+}
+
+/**
  * A lock can cross a late move or an incoming burst on the wire. Require
  * the same spawn and a complete reconstruction of the host's well.
  * Leave every ambiguous case to the normal exact resync.
@@ -347,14 +380,18 @@ export function tryPeerBoardRepair(game, state, view) {
     // Require the host to have consumed our known queue on a non-clearing
     // lock, then verify every cell and the falling piece on a later frame.
     if (!confirmed && game.matchConfig?.garbageCancellation === 'full') return false;
-    const extra = confirmed ? ahead.rows : announcedRows(game, state, player, view);
+    // With a newer queue, the latest notice may describe rows still pending.
+    // Replay only the prior queue, even when both attacks look identical.
+    const pending = view.garbageEntries;
+    if (!Array.isArray(pending) || (pending.length && !replacedQueue(game, state, queued, pending))) return false;
+    let extra = null;
+    if (!pending.length) extra = confirmed ? ahead.rows : announcedRows(game, state, player, view);
     // A snapshot can have shown only the first of several consumed bursts.
     let rows = queued?.length === 0 ? extra : queued;
     if (queued?.length && extra && game._garbageDrainAll && queued.at(-1)?.isLastInBurst
         && queued.at(-1).attackSeq === game._attackSeq && queued.length + extra.length <= VERSUS_MAX_PENDING_LINES) {
         rows = queued.concat(extra);
     }
-    if (view.garbageEntries?.length !== 0) return false;
     if (!Number.isSafeInteger(view.piecesPlaced)
         || view.piecesPlaced !== board.piecesPlaced || !Number.isInteger(view.pieceCursor)
         || view.pieceCursor !== board.randomGenerator?.getState?.()
@@ -404,7 +441,7 @@ export function tryPeerBoardRepair(game, state, view) {
         game._recordNetEvent?.('late_lock_applied', { placement: board.piecesPlaced, shift: lock.shift });
         return true;
     }
-    // The same frame immediately adopts the host's empty queue.
+    // The same frame immediately adopts the host's queue, including newer attacks.
     emitMultiplayerEvent(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, {
         steamId: game.localPlayerId, playerName: player.name, linesInserted: rows.length, isLocal: true,
     });

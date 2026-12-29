@@ -458,6 +458,56 @@ describe('peer lock and host attack cross in flight', () => {
         expect([local.lockedPieces, local.boardGrid, local.currentPiece]).toEqual(before);
     });
 
+    it('spends only the earlier burst when the host has already queued another', async () => {
+        const {
+            host, peer, player, local, authoritative, wire,
+        } = await queueCrossing();
+        const falling = local.currentPiece;
+        expect(player.garbageQueue.entries.map((e) => e.attackSeq)).toEqual([1, 1]);
+        // Even identical holes and colors belong to different attacks.
+        host.sendGarbageAttack(triple());
+        await broadcastFrames(5);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+        expect(local.boardGrid).toEqual(authoritative.boardGrid);
+        expect(local.currentPiece).toBe(falling);
+        expect(player.garbageQueue.entries.map((e) => e.attackSeq)).toEqual([2, 2]);
+        expect(host.players.get('P1').garbageQueue.getTotalLines()).toBe(2);
+
+        peer.sendInput('drop', { type: 'hard' });
+        peer.flushInputBatch();
+        wire.drain();
+        await step(vi, wire, 240);
+        await broadcastFrames(5);
+        expect(player.garbageQueue.entries).toEqual([]);
+        expect(host.players.get('P1').garbageQueue.entries).toEqual([]);
+        expect(local.boardGrid).toEqual(authoritative.boardGrid);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    });
+
+    it.each([
+        ['retained attack', (rows, old) => rows.unshift(...old)],
+        ['out-of-order row', (rows) => { rows[1].attackSeq = 1; }],
+        ['different round', (rows) => { rows[0].attackId = 'r0-a2'; }],
+        ['no sequence', (rows) => { delete rows[0].attackSeq; }],
+        ['unfinished burst', (rows) => { rows[1].isLastInBurst = false; }],
+        ['incomplete old burst', (_, old) => { old[1].isLastInBurst = false; }],
+        ['unannounced sequence', (_, old, state) => { state.attackSeq = old[0].attackSeq; }],
+        ['different holes', (_, old) => { old[0].holeMask ^= 2; }],
+    ])('refuses a replacement queue with %s', async (_, change) => {
+        const {
+            host, peer, player, local,
+        } = await queueCrossing();
+        host.sendGarbageAttack(triple());
+        const state = structuredClone(host.buildStateSnapshot());
+        state.snapshotSeq += 1;
+        const view = state.players.find((p) => p.steamId === 'P1');
+        expect(view.garbageEntries.map((e) => e.attackSeq)).toEqual([2, 2]);
+        change(view.garbageEntries, player.garbageQueue.entries, state);
+        const before = structuredClone([local.boardGrid, local.lockedPieces, player.garbageQueue.entries]);
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+        expect([local.boardGrid, local.lockedPieces, player.garbageQueue.entries]).toEqual(before);
+    });
+
     it('uses exact recovery when the queued holes cannot explain the host board', async () => {
         const {
             player, wire, local, authoritative,
