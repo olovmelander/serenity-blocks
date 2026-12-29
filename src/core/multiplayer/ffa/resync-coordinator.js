@@ -1,6 +1,7 @@
 // @ts-check
 
 import { outgoingResyncFor } from './join-syncpoint.js';
+import { compressRecovery, decompressRecovery } from './resync-compression.js';
 import { JOIN_LIFECYCLE_EVENTS } from './join-lifecycle.js';
 import {
     rejectInboundResync,
@@ -130,6 +131,7 @@ const inboundDownloads = new WeakMap();
  * @property {Map<string, {completedAt: number}>} [completedResyncs]
  * @property {string[]} [pendingResyncs]
  * @property {PendingInboundResyncApply|null} [pendingInboundResyncApply]
+ * @property {{requestId: string, roundGeneration: number}|null} [peerResyncInputBarrier]
  * @property {ResyncFence|null} [lastAppliedResyncFence]
  * @property {number} resyncChunkSize
  * @property {number} resyncWindow
@@ -331,7 +333,7 @@ export function mergeResyncChunks(chunks) {
  * peer so repeated divergence reports cannot fan out into parallel snapshots.
  * @param {ResyncContext} context
  * @param {string} steamId
- * @param {{inputBarrier?: Record<string, any>|null, handshakeMs?: number}} [options]
+ * @param {{inputBarrier?: Record<string, any>|null, handshakeMs?: number, acceptsGzip?: boolean}} [options]
  */
 export function startResyncTransfer(context, steamId, options = {}) {
     const { state: owner } = context;
@@ -343,7 +345,11 @@ export function startResyncTransfer(context, steamId, options = {}) {
     const inputBarrier = options.inputBarrier ?? null;
     const payload = context.buildPayload({ resyncId, downloadEpoch, inputBarrier });
     const { header } = payload;
-    const bytes = encodeUtf8(JSON.stringify(payload));
+    const plain = encodeUtf8(JSON.stringify(payload));
+    // Skip single-packet sends and leave custom framing policies alone.
+    const compress = inputBarrier && options.acceptsGzip === true
+        && owner.resyncChunkSize === RESYNC_CHUNK_SIZE && plain.length > RESYNC_CHUNK_SIZE;
+    const bytes = compress ? compressRecovery(plain) : plain;
     // A fifth chunk costs a full round trip with controls frozen. Balance
     // live recoveries only when the entire payload fits in one default window.
     const balancedBytes = Math.ceil(bytes.length / RESYNC_WINDOW);
@@ -964,7 +970,13 @@ export function handleResyncChunk(context, msg) {
     let rejectionReason = RESYNC_REJECTION_REASONS.PAYLOAD_INVALID;
     try {
         const merged = mergeResyncChunks(buffer.chunks.values());
-        const payload = JSON.parse(decodeUtf8(merged));
+        const barrier = owner.peerResyncInputBarrier;
+        const plain = decompressRecovery(merged, barrier?.roundGeneration === roundGeneration, crc32);
+        const payload = JSON.parse(decodeUtf8(plain));
+        if (plain !== merged && (payload?.encoding !== 'binary-v1' || !payload.sidecar
+            || payload.header?.inputBarrier?.requestId !== barrier?.requestId)) {
+            throw new Error('Compressed recovery requires the active request and exact sidecar');
+        }
         let stateToApply;
         let decodedSnapshot = null;
         if (payload?.encoding === 'binary-v1') {

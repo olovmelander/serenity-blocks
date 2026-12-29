@@ -353,6 +353,38 @@ describe('controls during an exact recovery', () => {
         return JSON.parse(serialized);
     }
 
+    it.each([1, undefined, 2])('uses only the first accepted READY compression offer (%s)', async (version) => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'] });
+        const { host, peers: [peer], wire } = session;
+        await startSessionMatch(vi, session);
+        const sent = vi.spyOn(host.network, 'sendP2PMessage');
+        expect(routeFfaResync(host, 'P1')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
+        const ready = takeReady(wire, 1);
+        const duplicate = takeReady(wire, 0);
+        expect(ready.payload.resyncGzip).toBe(1);
+        expect(duplicate.payload).toEqual(ready.payload);
+        if (version == null) delete ready.payload.resyncGzip;
+        else ready.payload.resyncGzip = version;
+        duplicate.payload.resyncGzip = version === 1 ? 2 : 1;
+        host.network.handleMockP2PMessage(ready);
+        host.network.handleMockP2PMessage(duplicate);
+        await driveSessionRecovery(vi, wire, host, peer, 500);
+        const frames = sent.mock.calls.filter(([, type]) => type === MessageTypes.GAME_STATE_RESYNC);
+        const first = frames[0][2];
+        if (version === 1) {
+            expect(first.chunkCount).toBe(1);
+            expect(first.data.startsWith('H4sI')).toBe(true);
+        } else {
+            expect(first.chunkCount).toBeGreaterThan(1);
+            expect(first.data.startsWith('eyJ')).toBe(true);
+        }
+        expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+        expectRetired(host);
+        expectRetired(peer);
+        expect(console.error).not.toHaveBeenCalled();
+    });
+
     it('unfreezes a current board while reliable READY is still queued', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;

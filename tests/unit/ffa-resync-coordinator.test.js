@@ -1,6 +1,7 @@
 import {
     describe, expect, it, vi,
 } from 'vitest';
+import { compressRecovery } from '../../src/core/multiplayer/ffa/resync-compression.js';
 import {
     createResyncChunks,
     crc32,
@@ -362,6 +363,44 @@ describe('FFA resync coordinator primitives', () => {
             resyncId: 'R1', rejected: true, reason: 'apply_rejected',
         });
     });
+
+    it.each(['missing', 'old round', 'wrong token', 'no sidecar', 'corrupt'])(
+        'rejects a compressed payload before applying or acknowledging a stale or damaged recovery (%s)',
+        (fault) => {
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            const { context } = makeReceiveContext({ players: [] });
+            if (fault !== 'missing') {
+                context.state.peerResyncInputBarrier = {
+                    requestId: 'live', roundGeneration: fault === 'old round' ? 2 : 3,
+                };
+            }
+            const bytes = compressRecovery(encodeUtf8(JSON.stringify({
+                encoding: 'binary-v1',
+                header: {
+                    resyncId: 'R1',
+                    downloadEpoch: null,
+                    snapshotSeq: 17,
+                    simTick: 29,
+                    roundGeneration: 3,
+                    inputBarrier: { requestId: fault === 'wrong token' ? 'old' : 'live' },
+                },
+                sidecar: fault === 'no sidecar' ? undefined : {},
+                snapshot: 'A'.repeat(24000),
+            })));
+            if (fault === 'corrupt') bytes[bytes.length - 8] ^= 1;
+            const [chunk] = createResyncChunks(bytes, {
+                resyncId: 'R1', baselineSnapshotSeq: 17, baselineSimTick: 29, roundGeneration: 3,
+            });
+            handleResyncChunk(context, { from: 'HOST', data: chunk });
+            expect(context.decodeSnapshot).not.toHaveBeenCalled();
+            expect(context.applyState).not.toHaveBeenCalled();
+            expect(context.setIncomingBaseline).not.toHaveBeenCalled();
+            expect(context.state.resyncBuffers.size).toBe(0);
+            expect(context.sendAck).toHaveBeenCalledExactlyOnceWith({
+                resyncId: 'R1', rejected: true, reason: 'payload_invalid',
+            });
+        },
+    );
 
     it('discards malformed payload bytes and reports a bounded parser verdict', () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});

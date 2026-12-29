@@ -46,6 +46,15 @@ rejecting the transfer.
   the fence even when a reliable retransmission is holding up the peer's queue. Both copies use
   the same authenticated handler. Neither authorizes an early snapshot, changes the deadline on
   duplicate delivery or replaces reliable delivery of input history, recovery chunks or ACKs.
+- A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
+  for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
+  if it exceeds one default packet and shrinks. Passive joins, custom chunk sizes, older hosts and
+  peers without that offer retain the original JSON framing. The sidecar schema and packed snapshot
+  are unchanged. A gzip signature cannot begin JSON.
+- Compression covers at most 256 KiB of input and 32 KiB of compressed data. Receivers require an
+  active barrier in that round, a fixed gzip header, bounded output, the exact length and CRC, and
+  the current request ID in a binary-v1 payload with a sidecar. All existing validation follows.
+  Malformed compressed transfers use the same terminal rejection and bounded retry policy.
 - The barrier has separate bounded phases: five seconds to reach `READY`, then twenty seconds to transfer
   and apply. Until `READY`, the host owns a request-fenced timer that retransmits the identical `PREPARE`
   every 500 ms and retires it exactly at the deadline. Duplicate `PREPARE` retransmits the identical `READY`

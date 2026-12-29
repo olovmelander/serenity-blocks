@@ -199,6 +199,7 @@
   "author": "Olov Melander",
   "license": "UNLICENSED",
   "dependencies": {
+    "fflate": "0.8.4",
     "koffi": "3.3.5",
     "phaser": "4.2.1",
     "steamworks.js": "npm:@pipelab/steamworks.js@0.12.2",

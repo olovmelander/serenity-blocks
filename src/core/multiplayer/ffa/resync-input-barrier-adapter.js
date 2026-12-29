@@ -83,7 +83,8 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
 /** @param {Record<string, any>} game */
 export function drainFfaPeerResyncInputBarrier(game) {
     return drainPeerResyncBarrier(game, {
-        sendReady: (payload) => {
+        sendReady: (fence) => {
+            const payload = { ...fence, resyncGzip: 1 };
             const { network } = game;
             const host = network.hostSteamId;
             const sent = network.sendP2PMessage(host, MessageTypes.GAME_STATE_RESYNC_READY, payload);
@@ -292,11 +293,13 @@ export function startFfaResyncTransfer(game, steamId, barrier) {
     // Both timestamps belong to this host. Never use a peer's clock or
     // carry a previous connection's latency estimate into a new transfer.
     const pending = game.hostResyncInputBarriers?.get(steamId);
-    const handshakeMs = pending && pending.requestId === barrier?.requestId && pending.readyAt != null
-        ? pending.readyAt - pending.preparedAt : 0;
+    const ready = pending && pending.requestId === barrier?.requestId && pending.readyAt != null;
+    const handshakeMs = ready ? pending.readyAt - pending.preparedAt : 0;
     const player = barrier && game.players?.get(steamId);
     const clears = player && awaitingReports(player, game.roundGeneration);
-    const started = startResyncTransfer(context, steamId, { inputBarrier: barrier, handshakeMs });
+    const started = startResyncTransfer(context, steamId, {
+        inputBarrier: barrier, handshakeMs, acceptsGzip: ready && pending.acceptsGzip,
+    });
     if (started && clears?.length) {
         const transfer = outgoingResyncFor(game, steamId);
         if (transfer) clearsByTransfer.set(transfer, clears);
