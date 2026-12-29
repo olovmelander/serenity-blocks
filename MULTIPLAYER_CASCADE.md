@@ -75,3 +75,32 @@ unproven cases on the original full recovery path. Add regression tests
 for real serialized sessions, including malformed and stale evidence,
 before committing any runtime change. Temporary experiments are outside
 the repository. No unfinished game edits.
+
+## 15:37 CET. P1 gravity lock on the previous piece
+
+02d69924 is the last verified checkpoint. This change reconstructs the
+two legal landings from a contiguous run of unacknowledged horizontal
+taps and one hard drop on the previous piece. It requires the complete
+host well, body grouping, garbage colours, empty queues, unchanged attack
+sequence, piece cursor, preview, score, progression and safe falling pose.
+No new messages or timing changes. The peer keeps the real current piece,
+its fall clock and input history until the ordinary acknowledgements.
+The original whole-world recovery and its idle requirement are unchanged.
+
+The serialized ledge regression failed on the original code at board
+equality while the host still acknowledged zero inputs. All 25 new cases
+passed here. They include two taps, duplicates, malformed and stale
+evidence and the full recovery fallback. The related suite passed 557
+tests across 28 files. Fixed the first draft's lint errors and line
+length warnings. Targeted ESLint, typecheck and the 255-file TypeScript
+ratchet passed. Fresh paired control runs have started.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{online-session-gravity-recovery,online-session-drop-hint,online-session-placement,online-session-input-handoff,online-session-round-*,ffa-input-*,ffa-fixed-*,ffa-join-handshake,ffa-resync*,ffa-peer-board*,ffa-*garbage*,ffa-*blind*,ffa-desync*,match-compatibility,*host-migration*,*rematch*}.test.js
+node_modules/.bin/eslint src/core/multiplayer/ffa/gravity-lock.js src/core/multiplayer/ffa/late-garbage.js src/core/multiplayer/ffa/peer-board-agreement.js tests/unit/online-session-gravity-recovery.test.js
+npm run typecheck
+node scripts/ts-ratchet-check.mjs
+```
+
+Next verify this checkpoint across room sizes, the original trace,
+mixed peers, partitions, rematches, longer rounds, suite and build.

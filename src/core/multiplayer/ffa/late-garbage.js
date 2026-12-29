@@ -9,6 +9,7 @@ import {
 import { isHotPotatoConfig } from '../hot-potato.js';
 import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
+import { replayGravityLock } from './gravity-lock.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { predatesRespawn } from './respawn.js';
 
@@ -210,13 +211,13 @@ function sameWell(trial, grid) {
  * detached well. We don't know where gravity interleaved with the taps,
  * so every intermediate pose must fit at every height, plus one free step.
  * A blocked move, kick or missing command requires exact recovery.
- * @param {Record<string, any>} game
  * @param {Record<string, any>} view
  * @param {Record<string, any>} local
  * @param {GameState} trial
+ * @param {any[]} history
+ * @param {number} gap Outstanding commands for the falling piece.
  */
-function matchesPredictedPose(game, view, local, trial) {
-    const gap = game.inputSequence - view.lastInputSeq;
+function matchesPredictedPose(view, local, trial, history, gap) {
     if (!Number.isSafeInteger(view.lastInputSeq) || view.lastInputSeq < 0
         || !Number.isSafeInteger(gap) || gap < 0 || gap > COLS) return false;
     const pose = { ...view.currentPiece, shapeKey: view.currentPiece.type };
@@ -230,7 +231,6 @@ function matchesPredictedPose(game, view, local, trial) {
     };
     if (!clearPath()) return false;
     trial.currentPiece = pose;
-    const { inputHistory: history } = game;
     for (let i = 0; i < gap; i++) {
         const input = history?.[history.length - gap + i];
         if (input?.seq !== view.lastInputSeq + i + 1 || input.data?.placement !== view.piecesPlaced) return false;
@@ -247,16 +247,29 @@ function matchesPredictedPose(game, view, local, trial) {
         && JSON.stringify(pose.shape) === JSON.stringify(local.shape);
 }
 
+/** @param {Record<string, any>} board @param {any[]} rows */
+function replayGarbage(board, rows) {
+    if (!rows?.length || rows.length > board.boardGrid.length
+        || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
+            || !Number.isInteger(e.holeMask) || !e.color)) return null;
+    const trial = new GameState();
+    restoreBoardState(trial, {
+        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
+    }, { adoptBoard: true });
+    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
+    if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length) return null;
+    return trial;
+}
+
 /**
- * A lock can cross an incoming burst on the wire. The peer has already
- * spawned when the queued rows reach it. On the next frame the host has
- * used those rows for that same spawn. Replay only this known burst on a
- * copy. Leave every ambiguous case to the normal exact resync.
+ * A lock can cross a late move or an incoming burst on the wire. Require
+ * the same spawn and a complete reconstruction of the host's well.
+ * Leave every ambiguous case to the normal exact resync.
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
  * @param {Record<string, any>} view
  */
-export function tryLateGarbage(game, state, view) {
+export function tryPeerBoardRepair(game, state, view) {
     if (game.isHost || game.gamePhase !== 'playing' || state.gamePhase !== 'playing'
         || game.joinState !== JOIN_LIFECYCLE_STATES.LIVE
         || game.resyncInputFrozen || game._fixedTickEnabled || game._pendingRoundStart
@@ -317,21 +330,17 @@ export function tryLateGarbage(game, state, view) {
             grid: view.grid.map((row) => row.map((cell) => cell && { ...cell })),
         });
     }
-    if (!rows?.length || rows.length > board.boardGrid.length
-        || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
-            || !Number.isInteger(e.holeMask) || !e.color)) return false;
-
     const hostY = view.currentPiece.y;
     if (!Number.isInteger(hostY) || hostY < -piece.shape.length
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
-    const trial = new GameState();
-    restoreBoardState(trial, {
-        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
-    }, { adoptBoard: true });
-    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
-    if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length
-        || !sameWell(trial.boardGrid, view.grid)) return false;
-    if (!matchesPredictedPose(game, view, piece, trial)) return false;
+    const lock = !rows?.length && queued?.length === 0 && Number.isSafeInteger(state.attackSeq)
+        && state.attackSeq === game._attackSeq ? replayGravityLock(game, board, view.lastInputSeq) : null;
+    const trial = lock?.trial ?? replayGarbage(board, rows);
+    // For a verified gravity lock all outstanding inputs belong to the
+    // previous piece. Leave them in history until the real ACK arrives.
+    const gap = lock ? 0 : game.inputSequence - view.lastInputSeq;
+    if (!trial || !sameWell(trial.boardGrid, view.grid)
+        || !matchesPredictedPose(view, piece, trial, game.inputHistory, gap)) return false;
 
     if (announcements.get(player)?.sequence === state.attackSeq) announcements.delete(player);
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
@@ -339,6 +348,12 @@ export function tryLateGarbage(game, state, view) {
     });
     consumedAhead.delete(player);
     markBoardDirty(board);
+    if (lock) {
+        board.lastPlacedPieceX = board.lastPlacedPieceX.map((x) => x - lock.shift);
+        board.comboState.manualColumns = board.lastPlacedPieceX.slice();
+        game._recordNetEvent?.('late_lock_applied', { placement: board.piecesPlaced, shift: lock.shift });
+        return true;
+    }
     // The same frame immediately adopts the host's empty queue.
     emitMultiplayerEvent(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, {
         steamId: game.localPlayerId, playerName: player.name, linesInserted: rows.length, isLocal: true,

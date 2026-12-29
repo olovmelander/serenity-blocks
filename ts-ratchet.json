@@ -35,6 +35,7 @@
     "src/core/multiplayer/ffa/chat-relay.js",
     "src/core/multiplayer/ffa/drop-hint.js",
     "src/core/multiplayer/ffa/garbage-helpers.js",
+    "src/core/multiplayer/ffa/gravity-lock.js",
     "src/core/multiplayer/ffa/host-match-config.js",
     "src/core/multiplayer/ffa/input-defer.js",
     "src/core/multiplayer/ffa/interrupted-clear.js",
