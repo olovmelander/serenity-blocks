@@ -15,3 +15,39 @@ This is a new local follow-up to MULTIPLAYER_TRANSFER.md.
   Live Steam and gaming GPU testing remain unavailable here.
 
 Next trace the two unmodified replays and review the recovery contract.
+
+## 19:00 CET | P1 live recovery, d7d1c0f5
+
+Started at d7701734 (log only). Replayed both hangs on b8ee10c7.
+Node 24.22.3, Linux, simulated independent clients, seed 517564,
+level 1, three two-minute games per link. Wi-Fi model uses 80–240 ms,
+8% loss with bursts, 2% duplication and 15% reordering. Link 840341
+adds a serialized 2 Mbps uplink per sender. Held time excludes the
+player's own unavailable gameplay. No rendering, quality or rules changed.
+
+A complete input prefix still waited behind unrelated physics in
+join-syncpoint.js. A regression test on unchanged code still had P1
+frozen after 128 ms with P2 clearing. The negotiated one-board repair
+uses the existing reliable transfer and an exact isolated capture.
+See ADR 0014 for scope and exclusions. Old clients still get the full
+idle window, including the original adjacent-lock regression.
+
+| P1, simulated ms | Held before / after | Host wait | Delivery |
+| --- | ---: | ---: | ---: |
+| 840341 at 347384 | 1808 / 304 | 1188 / 64 | 524 / 144 |
+| 437 at 204112 | 1680 / 560 | 1044 / 212 | 492 / 204 |
+
+These paired runs delayed the capability offer in a disposable copy
+until just before the incident. Dispatch and READY times were identical.
+Changing earlier recoveries changes later traffic. Compare unrestricted
+runs separately. No Steam or GPU measurements.
+
+- 683/683 targeted checks across 28 files passed, including 17 new
+  board cases, full and scoped placement, transfers, rematches and
+  migration. Run `npx vitest run tests/unit/online-session-board-recovery.test.js tests/unit/online-session-placement.test.js`.
+- `npm run typecheck`, TS ratchet and architecture fitness passed.
+  Scoped ESLint has zero errors and 12 existing line-length warnings.
+  Earlier test iterations caught an extra argument passed on the full
+  path and the need for distinct old/new capability cases. Both resolved.
+- Next compare 40 original links and 8 capped links against b8ee10c7,
+  inspect delayed packets and run compatibility, stress, full suite and build.
