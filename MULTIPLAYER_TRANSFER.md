@@ -1,5 +1,12 @@
 # Multiplayer recovery transfer review
 
+The reported 1,792 ms interruption no longer occurs on its replay.
+The longest pause across those three games is now 1,072 ms. Recovery
+traffic fell 36.8% over 120 four-player games. Overall frozen time
+changed little there and fell 20.9% in a separate 2 Mbps test. Long
+pauses remain on some links. See [final results](#final-verification-and-handoff)
+and [paired data](#four-seats-40-paired-links-and-120-matches-per-build).
+
 Started 2026-12-29 16:26:27 +01:00 Europe/Stockholm.
 Continuing codex/serenity-performance-2026-12-29 at
 420f00583bd2f04026bdda468e33c784e1b7d458. Clean index, working
@@ -254,9 +261,120 @@ also reproduced 198 fragments for one connected garbage slab.
 Reuse the promotion path to reconstruct the local pieces after restoring
 blind times. The test checks the grouped body after a second snapshot.
 All 625 tests in 24 files passed including online-session-placement.
-The first comment brought the owner one line above the architecture
-limit. Clarified comments, kept the baseline unchanged and repeated
+The first edit exceeded the file length limit by one line. Shortened
+the comments, kept the baseline unchanged and repeated
 the three failing cases, ESLint and architecture. All passed with
 12 existing length warnings. Next repeat the simulations, release
 gates, production build and full suite. Disregard the initial suite
 for final verification because this correction landed during it.
+
+## Final verification and handoff
+
+The last game change is 9c60a0de51b346bc981de498f97ee37268346718.
+The final commit updates only this report. Use `git log -1 --oneline`
+or LOCAL_HEAD.txt in the QA kit to locate it. No pending edits to game
+code. Keep all fixes together. The incremental bundle contains the
+branch history from 4153bd41dd366a29ddff1ed5e44b38a60b727ab0.
+
+### Test runs
+
+- The initial full run found two placement failures. It finished with
+  33,755 passes and three skips. See the 17:35 correction above.
+- The next run on 9c60a0de passed all 3,748 multiplayer checks and
+  33,756 tests overall but exited with a worker error. The only test
+  missing from the results was high-coast-prepared-session.test.js.
+  The memory controller reported one OOM kill. The missing test passed
+  alone in 51 seconds with a sampled worker peak of 3,195,212 KiB.
+  Removed temporary builds and retried with two workers on the same
+  commit. No test, assertion, rule or timeout changed.
+- **Full suite passed at 18:28:07 CET on 2026-12-29.** All 1,752 files
+  passed in 1,185.18 seconds. 33,757 passing tests, 21 more than the
+  starting game. Three existing skips covering two Three.js r186
+  fallback cases and Crystal Cave at Minimal. Zero failures or errors.
+  Includes all 3,748 checks across 240 multiplayer files with no skips.
+  High Coast passed. Both recorded SHAs match the game commit.
+
+### Results on 9c60a0de
+
+- **Four-player freezes and transfers.** Repeated all 120 poor Wi-Fi
+  games, the 48 bandwidth-limited games, the controlled link 27 test
+  and duel 770383. The 17:22 numbers held. Compared the earlier and
+  corrected builds' simulation records. Generated storage IDs and
+  session and handshake nonces differed as expected. Input holds,
+  recovery sends, final results and sampled boards matched.
+- **Compatibility.** Repeated the 20 partitions, 84 elections, two
+  sets of 17 timing and lifecycle cases and 48 mixed-version matches.
+  All passed. No conflicting winners in either partition direction.
+- **Network and modes.** 86 matches across Standard, Blind, Full
+  Blind, Hot Potato, cancellation and Survivor. All 410 final results
+  agreed, including 28 spectator views. All 50 rematches ran.
+  Of 508 transfers, 506 completed on the host. Two stopped at
+  shutdown after the client reported completion. No retry exhaustion,
+  send or decode failures or timers after cleanup.
+- **Board checks.** Across 3,791 comparable boards, 15 local boards
+  had advanced one piece. Two of those had spent a pending attack.
+  Another 526 samples differed only by zero versus a missing value
+  on an unused field, either ticks for a line or holes for Blind.
+  There were also 16 stream samples without a current comparison.
+  A previous session's counter comparison expected four observations
+  at 70,816 ms and failed on the new run. The test condition for that
+  extra six-second sample no longer fired there. No difference in
+  death counts appeared in the new samples. This does not establish
+  a fix for the earlier observation.
+- **Presentation.** The 42-game sweep included in the 86 checked 996
+  final boards against the deciding frame. All matched. In 566 cases
+  a view's internal simulation grid differed after confirmation.
+  Continue using the deciding frame for results. During play on poor
+  Wi-Fi, 1,645 of 1,279,333 timestamped opponent samples exceeded
+  one second of age. None exceeded two. No GPU rendering was measured.
+- **Eight seats.** Three 20-minute Wi-Fi games on link 1217, level 5,
+  seed 281229 and per-seat frame intervals 33/7/16/32/17/4/10/20 ms.
+  39,918 drop commands, 251 respawns, all 321 recovery barriers
+  completed, 24 agreed results, zero timers after cleanup. Still 2,069
+  stale placements. The longest full barrier including animation was
+  1,840 ms. The previous run saw 1,743 stale placements and a 1,632 ms
+  maximum. Rematch seeds differed, so these are separate stress runs.
+- **Build.** Production Vite build, boot closure, Pages artifact,
+  IP strings, typecheck, boundaries, architecture, theme lifecycle,
+  TypeScript and release gates passed. ESLint CI remains at the
+  existing baseline of 56 errors and 2,773 warnings. Zero new errors.
+  Vite still warns about chunks over 1,700 kB. Against c133b402
+  (same production inputs as 420f0058), online-fixed-input grew from
+  565,486 to 567,880 bytes, or 163,513 to 164,104 gzipped. Main stayed
+  at 1,413,401 bytes. No change to visual quality settings.
+
+### Reproduce
+
+Run from the candidate checkout. The QA kit README includes control
+checkout setup, complete simulation commands and evidence files.
+
+```bash
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache --reporter=verbose tests/unit/{ffa-garbage-recovery,ffa-peer-board-agreement,ffa-gravity-lock,online-session-gravity-recovery,online-session-attack-parity,ffa-respawn,ffa-resync*,online-session-round-recovery,ffa-input-batching,*rematch*,*host-migration*}.test.js tests/unit/{online-session-{departures,match-lifecycle,input-handoff,timeout-results},ffa-{promotion*,clock-warp-recovery}}.test.js tests/unit/online-session-placement.test.js
+taskset -c 0,2,3 npm test -- --maxWorkers=2 --no-cache --reporter=verbose
+npm run typecheck
+npm run lint:ci
+npm run check:boundaries
+node scripts/architecture-fitness-check.mjs
+node scripts/ts-ratchet-check.mjs
+npm run audit:theme-lifecycle
+npm run check:release-gates
+GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=4096 npm run build
+install -Dm644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
+npm run check:pages-artifact
+CI=true npm run check:ip-strings
+```
+
+### Next priorities
+
+1. **P1.** Replay 437 and 840341, trace the first mismatched lock
+   before PREPARE and test a narrowly verified local correction.
+   Reject any solution that captures a half-finished cascade.
+2. **P1.** Recheck input expiry on capped links, high-speed duels
+   and eight-player runs. Replay the same rematch seeds explicitly.
+   Check the transfer and input times on live Steam with two machines
+   following docs/TWO_MACHINE_STEAM_VALIDATION.md.
+3. **P2.** On target hardware measure the host frame during compression.
+   The 48 smaller captures added a median 202 microseconds and p95
+   1,078 microseconds, with a noisy 12,336 microsecond p99. Include
+   CPU and GPU traces before attributing any frame stall to encoding.
+   This cloud run cannot establish hardware FPS or live Steam latency.
