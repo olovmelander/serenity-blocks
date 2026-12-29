@@ -204,3 +204,67 @@ QA_CPU=1 bash "$kit/hour.sh" hourAfter candidate 281229 1217
 All game changes committed through 49f99456. Next finish the paired
 20-link runs, replay the mixed-version and mode matrices after settling
 changes, exercise Chromium and run the complete verification again.
+
+## 11:59 CET. Integration and the late result
+
+After 1ffae2a8, the concurrent integration pass surfaced several issues.
+
+- 6fbef561. An eight-player test assumed the transmitted body was always
+  over 64 KiB. It was 6,752 bytes compressed. Preserved the four-chunk
+  assertion for a legacy peer. Added an independent Node gzip decode that
+  requires one packet, the original >64 KiB logical size, agreement on
+  the resulting board and input sequence, and the same round trip for
+  both paths. 90 tests passed. Two other theme tests exceeded their time
+  budgets under concurrent load. Keep the limits and rerun independently.
+- b57ca6e7. The type coverage check caught the old byte helper path.
+  Moved the entry and locked in the new compressor. 253 checked files,
+  up from 252. TypeScript, dependency boundaries, theme lifecycle and
+  architecture passed. Local production and Pages checks passed again.
+  The historical GPU budget gate passed with one committed JSON report
+  restored in a disposable copy. The first symlinked script did not
+  enter main, so the gate was rerun from real files and the PASS checked.
+- **f4920055, P1.** A seeded impairment replay after compression put a
+  result confirmation behind reliable retransmissions. In the initial
+  matrix the eight-player final-board check showed 8/9 views at 1,760 ms.
+  Reproduced on its own. Release had 9/9. In the trial, P1 had the
+  proposed result at 528 ms. The host committed at 704 ms. P1 showed
+  it at 1,792 ms. src/core/multiplayer/frag-tracker.js now sends a
+  second tiny release on the no-delay lane after the reliable one, only
+  once both quorums have succeeded. Same authority, generation, epoch,
+  record ID, ordered delivery, proposal and fallback retry. P1 finished
+  at 896 ms. All nine views were correct at the original cutoff.
+  Both new ordering tests failed before the change. Added coverage for
+  a failed optional send too. After fixing argument wrapping, 309 tests
+  passed and targeted lint left one existing line-length warning.
+  The 20 partition cases, 84 elections and both groups of 17 passed.
+- 6c74350a tightened both file size limits after the startup fixes.
+  The architecture checker passed at the new limits. Latest gameplay
+  commit f4920055. No interrupted Git saves.
+
+On b57ca6e7 or earlier, both mixed-version directions passed again.
+1,000 disposable rooms completed 2,000 rounds, 6,000 views, 1,000 host
+promotions and 2,000 disconnects without a retained timer or frame.
+Heap sampled after forced GC was 14.97 MB at 50 rooms and 15.95 MB at
+1,000. The post-settling replay of wifi link 2704 matched the earlier
+candidate's timing, traffic and state report byte for byte. Of 7,528
+rejected envelopes in 38,644 validations, 7,492 were old full snapshots,
+32 were pings or replies, and four were old READYs.
+
+In the first 20-link comparison, 840/840 views agreed per build.
+Recovery chunk bytes fell from 153,877,052 to 34,422,439. Active waits
+over one second fell from 92 to 67. The new result notice can change
+subsequent simulated losses. Repeat with the final code before drawing
+conclusions. Next complete those runs, the mode matrix, clean full
+suite, visual checks, quiet CPU trials and production verification.
+
+```bash
+taskset -c 4 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{online-session-placement,online-session-round-recovery,ffa-resync-compression}.test.js
+node scripts/ts-ratchet-check.mjs
+node scripts/architecture-fitness-check.mjs
+taskset -c 1 node_modules/.bin/vitest run --maxWorkers=1 --no-cache tests/unit/{online-session-{round-delivery,lost-majority,timeout-results,round-recovery,final-boards},*host-migration*,frag-tracker*,*result-*}.test.js
+QA_CPU=4 CASES=4 LINK=2704 EXTRA=reasons bash "$qa/observe.sh" final2704 candidate
+bash "$qa/cross-verify.sh" candidate Release 4
+ad="$qa/review-admission"
+taskset -c 4 node --expose-gc --import="$ad/load-env.mjs" "$ad/endurance.mjs" 1000
+bash "$qa/coverage-matrix.sh" candidate Finish 4
+```
