@@ -144,6 +144,46 @@ describe('recovering one board while another player clears', () => {
         },
     );
 
+    it('keeps sending decodable deltas to both peers after repairing only one board', async () => {
+        const {
+            host, peer, wire, other,
+        } = await room();
+        const { network } = host;
+        network.forceNextSnapshotKeyframe('P1');
+        host.broadcastGameState();
+        wire.drain();
+        const baseline = network.lastKeyframeSnapshot;
+        expect(baseline).toBeTruthy();
+        const { keyframesSent, deltasSent } = network.packetStats;
+        const clients = session.peers;
+        const received = clients.map((client) => client.network.packetStats.deltasReceived);
+
+        const apply = vi.spyOn(peer, '_applyResyncState');
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain();
+        await advance(64);
+        expect(apply).toHaveBeenCalledWith(expect.anything(), true);
+        expectRetired(host);
+        expectRetired(peer);
+        expect(network.lastKeyframeSnapshot).toBe(baseline);
+
+        other.isProcessingPhysics = false;
+        host.getLocalPlayer().gameState.score = 1234;
+        host.broadcastGameState();
+        wire.drain();
+        expect(network.packetStats).toMatchObject({ keyframesSent, deltasSent: deltasSent + 2 });
+        clients.forEach((client, i) => {
+            expect(client.network.packetStats.deltasReceived).toBe(received[i] + 1);
+            expect(client.players.get('H0').gameState.score).toBe(1234);
+            expect(client.network.packetStats.decodeFailures).toBe(0);
+        });
+
+        await advance(network.fullSnapshotIntervalMs);
+        host.broadcastGameState();
+        wire.drain();
+        expect(network.packetStats.keyframesSent).toBe(keyframesSent + 2);
+    });
+
     it('waits for the last command and applies a duplicated transfer just once', async () => {
         const {
             host, peer, remote, wire, other,

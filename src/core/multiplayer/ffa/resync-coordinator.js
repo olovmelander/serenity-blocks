@@ -82,6 +82,7 @@ const inboundDownloads = new WeakMap();
  * @property {number|null} awaitingFinalSince
  * @property {boolean} slowHandshake
  * @property {boolean} singleCompressed
+ * @property {boolean} boardOnly
  * @property {Record<string, any>|null} inputBarrier
  */
 
@@ -377,6 +378,7 @@ export function startResyncTransfer(context, steamId, options = {}) {
         timer: null,
         awaitingFinalSince: null,
         singleCompressed: bytes !== plain && chunks.length === 1 && owner.resyncMaxRetries >= 4,
+        boardOnly: payload.encoding === 'binary-board-v1',
         // Leave 50% headroom for jitter on the PREPARE/READY round trip.
         slowHandshake: inputBarrier != null && owner.resyncMaxRetries >= 3
             && (options.handshakeMs ?? 0) * 1.5 >= owner.resyncTimeoutMs,
@@ -560,7 +562,10 @@ export function handleResyncAck(context, msg) {
             && owner.downloadJoinPeers.get(msg.from)?.resyncId === resyncId) {
             owner.downloadJoinPeers.delete(msg.from);
         }
-        context.forceNextKeyframe?.(msg.from);
+        // A one-board repair leaves the receiver's full-roster delta
+        // baseline intact. Forcing a keyframe here makes every peer wait
+        // for an extra reliable snapshot before decoding further deltas.
+        if (!transfer.boardOnly) context.forceNextKeyframe?.(msg.from);
         context.recordEvent('resync_completed', {
             steamId: msg.from,
             resyncId,

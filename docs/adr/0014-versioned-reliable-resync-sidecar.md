@@ -35,7 +35,9 @@ rejecting the transfer.
   retain the global idle requirement.
 - The peer checks the same authority, round, seed, life, owner and exact input acknowledgement before
   restoring that board. It keeps the other players and match history, reconciles newer live garbage,
-  and never installs a one-player delta baseline. The final ACK still requests a full keyframe.
+  and never installs a one-player delta baseline. Since the regular full-roster baseline is
+  unchanged, its final ACK leaves the stream on the normal keyframe schedule for every player.
+  This choice is based on the payload the host sent, never a flag in the incoming ACK.
 - If a newer live frame from this host has already knocked out that same life, the validated
   repair is superseded. The peer completes the matching input fence and acknowledges the
   transfer without restoring the old piece. Local top-out prediction alone cannot retire a repair.
@@ -97,8 +99,8 @@ rejecting the transfer.
   success, restart, and disconnect reset the retry budget. Duplicate rejected chunks replay the first
   terminal verdict without rerunning validation or apply.
 - Inbound assembly is byte/chunk/count bounded and exact apply is deferred until the receiver is idle.
-  Older or equal capture fences are rejected, and a successful final ACK invalidates the delta baseline so
-  the next gameplay snapshot is a keyframe.
+  Older or equal capture fences are rejected. A successful final ACK for a full capture
+  invalidates the delta baseline so the next gameplay snapshot is a keyframe.
 - Missing sidecars remain an instrumented, recovery-only compatibility fallback while protocol/simulation
   version gates are still being introduced. Unknown present versions never fall back silently.
 - This source-host capture does not make migration exact by itself. §6A.7 must distribute/cache a canonical
