@@ -9,7 +9,7 @@
 
 import { sessionTimeMs } from '../network/session-time.js';
 import { SteamConfig } from './config.js';
-import { decodeBytes, encodeBytes } from './byte-base64.js';
+import { decodeBytes, encodeBytes } from '../network/byte-base64.js';
 import { readFlag } from '../flags.js';
 import { LOBBY_TYPE_KEY, createdLobbyType } from '../multiplayer/lobby-type.js';
 import { getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.js';

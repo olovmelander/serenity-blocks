@@ -1,5 +1,6 @@
 // @ts-check
 
+import { decodeBytes, encodeBytes } from '../../network/byte-base64.js';
 import { outgoingResyncFor } from './join-syncpoint.js';
 import { compressRecovery, decompressRecovery } from './resync-compression.js';
 import { JOIN_LIFECYCLE_EVENTS } from './join-lifecycle.js';
@@ -222,18 +223,13 @@ export function decodeUtf8(bytes) {
 /** @param {Uint8Array} bytes */
 export function encodeBase64(bytes) {
     if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
-    let binary = '';
-    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-    return btoa(binary);
+    return encodeBytes(bytes);
 }
 
 /** @param {string} base64 */
 export function decodeBase64(base64) {
     if (typeof Buffer !== 'undefined') return Uint8Array.from(Buffer.from(base64, 'base64'));
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    return bytes;
+    return decodeBytes(base64);
 }
 
 /**
