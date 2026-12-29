@@ -31,6 +31,7 @@ export class OnlineScoreboard {
         this.goalContainer = null;
         this.headerContainer = null;
         this.players = [];
+        this._rows = null;
         this.localPlayerId = null;
         this.goalText = '';
         this.sortBy = 'frags'; // 'frags', 'score', 'lines'
@@ -125,26 +126,76 @@ export class OnlineScoreboard {
         this.render();
     }
 
+    // Keep the row and its live kill highlight with the player. The feed may
+    // mutate a player in place, so compare against the values last displayed.
+    _updateRows(primary, secondary) {
+        const rows = this._rows;
+        const list = this.listContainer;
+        if (!rows || this._renderedPrimary !== primary || rows.size !== this.players.length
+            || list.children?.length !== rows.size) return false;
+
+        // Validate the entire roster before moving anything. New identities,
+        // duplicates and changes to the nameplate go through the escaped markup.
+        const seen = new Set();
+        for (const player of this.players) {
+            const view = rows.get(player.id);
+            if (!view || seen.has(player.id) || view.row.parentElement !== list
+                || view.name !== player.name || view.color !== player.color
+                || view.isLocal !== (player.id === this.localPlayerId)) return false;
+            seen.add(player.id);
+        }
+
+        this.players.forEach((player, index) => {
+            const view = rows.get(player.id);
+            const { row } = view;
+            const next = list.children[index];
+            if (next !== row) list.insertBefore(row, next);
+            const rank = String(index + 1);
+            if (row.dataset.rank !== rank) {
+                row.dataset.rank = rank;
+                row.querySelector('.col-rank').textContent = rank;
+            }
+            if (view.primary !== (player[primary] || 0)) {
+                row.querySelector('.col-primary').textContent = metricValue(player, primary);
+                view.primary = player[primary] || 0;
+            }
+            if (view.secondary !== (player[secondary] || 0)) {
+                row.querySelector('.col-secondary').textContent = metricValue(player, secondary);
+                view.secondary = player[secondary] || 0;
+            }
+            const { label, isDead, isWaiting } = playerStatus(player);
+            if (view.label !== label) {
+                row.classList.toggle('dead', isDead);
+                row.classList.toggle('waiting', isWaiting);
+                row.querySelector('.col-status').textContent = label;
+                view.label = label;
+            }
+        });
+        return true;
+    }
+
     /**
      * Render the scoreboard
      */
     render() {
         if (!this.listContainer) return;
 
-        // Dirty-check: skip the full innerHTML rebuild when nothing that affects the
-        // rendered rows changed (order, displayed values, status, color, local highlight).
-        // The peer feed can fire ~30Hz; rebuilding every time flickers and teleports rows.
-        const sig = this.sortBy + this.players.map((p) => `${p.id}|${p.name}|${p.frags || 0}|${p.score || 0}|`
-            + `${p.lines || 0}|${p.isAlive !== false ? 1 : 0}|${p.awaitingSpawn === true ? 1 : 0}|${p.color || ''}|`
-            + `${p.id === this.localPlayerId ? 1 : 0}`).join('~');
-        if (sig === this._lastRenderSig) return;
-        this._lastRenderSig = sig;
-
         const primary = this.sortBy;
         const secondary = this.secondaryBy;
+        if (this._updateRows(primary, secondary)) return;
+
+        const rows = new Map();
         const html = this.players.map((player, index) => {
             const isLocal = player.id === this.localPlayerId;
             const { label, isDead, isWaiting } = playerStatus(player);
+            rows.set(player.id, {
+                name: player.name,
+                color: player.color,
+                isLocal,
+                label,
+                primary: player[primary] || 0,
+                secondary: player[secondary] || 0,
+            });
 
             const classes = ['scoreboard-row'];
             if (isLocal) classes.push('local-player');
@@ -168,6 +219,13 @@ export class OnlineScoreboard {
         }).join('');
 
         this.listContainer.innerHTML = html;
+        this._renderedPrimary = primary;
+        this._rows = null;
+        const { children } = this.listContainer;
+        if (children?.length === rows.size) {
+            this.players.forEach((player, index) => { rows.get(player.id).row = children[index]; });
+            this._rows = rows;
+        }
     }
 
     /**
@@ -188,7 +246,7 @@ export class OnlineScoreboard {
      */
     destroy() {
         this.players = [];
-        this._lastRenderSig = null;
+        this._rows = null;
         if (this.listContainer) {
             this.listContainer.innerHTML = '';
         }
