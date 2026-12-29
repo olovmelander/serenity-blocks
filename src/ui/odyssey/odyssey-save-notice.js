@@ -14,8 +14,7 @@ export function noticeOdysseyUnreadableSave(state) {
     return showToast({
         message: state.saveBlockedByReadError
             ? 'Your Odyssey save could not be read. Saving is paused to protect it. Restart the game to try again.'
-            : 'Your Odyssey save could not be read, so the journey starts fresh. '
-                + 'The old save was kept as a backup.',
+            : 'Some or all of your Odyssey save could not be read. The original was kept as a backup.',
         type: 'warning',
         timeoutMs: 10000,
     }) !== null;

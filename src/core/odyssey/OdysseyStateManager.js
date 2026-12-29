@@ -211,6 +211,14 @@ export class OdysseyStateManager {
             }
             this.unsupportedSaveVersion = false;
 
+            // Migrations can move a clear into the archive. Count both sides
+            // before any in-place repair can discard an unreadable record.
+            const malformed = (data.completedLevels !== undefined && !isRecord(data.completedLevels))
+                || (data.retiredCompletions !== undefined && !isRecord(data.retiredCompletions))
+                || (data.unlockedLevels !== undefined && !Array.isArray(data.unlockedLevels));
+            const savedClears = malformed ? 0 : Object.keys(data.completedLevels ?? {}).length
+                + Object.keys(data.retiredCompletions ?? {}).length;
+
             // Version migration if needed
             if (data.version !== ODYSSEY_SAVE_VERSION) {
                 console.log(`[OdysseyState] Migrating save from v${data.version} to v${ODYSSEY_SAVE_VERSION}`);
@@ -222,7 +230,7 @@ export class OdysseyStateManager {
             this.currentLevel = data.currentLevel || 1;
             this.unlockedLevels = new Set(Array.isArray(data.unlockedLevels) ? data.unlockedLevels : [1]);
             this.completedLevels = new Map(Object.entries(isRecord(data.completedLevels) ? data.completedLevels : {}));
-            this.retiredCompletions = { ...data.retiredCompletions };
+            this.retiredCompletions = isRecord(data.retiredCompletions) ? { ...data.retiredCompletions } : {};
             this.journeyStartedAt = typeof data.journeyStartedAt === 'string' ? data.journeyStartedAt : null;
             this.statistics = { ...this.statistics, ...data.statistics };
             Object.entries(this.statistics).forEach(([key, value]) => {
@@ -231,6 +239,9 @@ export class OdysseyStateManager {
             this.onboarding = { arrivalSeen: data.onboarding?.arrivalSeen === true };
             this.charms = normalizeOdysseyCharmState(data.charms);
             this._normalizeProgressState();
+            if (malformed || this.completedLevels.size + Object.keys(this.retiredCompletions).length < savedClears) {
+                this._keepUnreadableSave(savedData);
+            }
             this.hasUnsavedProgress = false;
 
             console.log('[OdysseyState] Progress loaded successfully');
@@ -242,27 +253,33 @@ export class OdysseyStateManager {
         } catch (error) {
             console.error('[OdysseyState] Failed to load progress:', error);
             this._keepUnreadableSave(savedData);
-            // Reading can fail even when writing works. Never let autosave replace the
-            // only copy with an empty journey if we couldn't read or back it up.
-            this.saveBlockedByReadError = !this.unreadableSaveKey;
             this.readUnavailable = savedData === null;
             return false;
         }
     }
 
     /**
-     * A save that cannot be read starts the journey fresh, and the next save overwrote it with
-     * no trace (audit 2026-10-18). Keep the raw text beside it, and say so once (the mode shows
-     * `unreadableSaveKey` to the player).
+     * Protect the original before autosave can replace it with a fresh or
+     * partially recovered journey. Re-entry can encounter the same bytes again.
      * @param {string|null} savedData
      * @private
      */
     _keepUnreadableSave(savedData) {
-        if (typeof savedData !== 'string' || savedData.length === 0) return;
-        const key = `${STORAGE_KEY}.unreadable-${new Date().toISOString()}`;
+        this.saveBlockedByReadError = true;
+        if (typeof savedData !== 'string') return;
         try {
-            localStorage.setItem(key, savedData);
+            // Numbered slots survive clock changes and repeated loads in one millisecond.
+            let slot = 1;
+            let key;
+            let previous;
+            do {
+                key = `${STORAGE_KEY}.unreadable-${slot}`;
+                previous = localStorage.getItem(key);
+                slot += 1;
+            } while (previous != null && previous !== savedData);
+            if (previous == null) localStorage.setItem(key, savedData);
             this.unreadableSaveKey = key;
+            this.saveBlockedByReadError = false;
         } catch (error) {
             console.error('[OdysseyState] Could not keep the unreadable save:', error);
         }
