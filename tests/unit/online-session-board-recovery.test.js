@@ -255,16 +255,18 @@ describe('recovering one board while another player clears', () => {
     // The host processes an in-flight command after issuing PREPARE. The
     // peer gets PREPARE before the first full frame acknowledging it, so
     // the same command is replayed just ahead of both copies of READY.
-    async function holdReady() {
+    async function holdReady(replayLength = 1) {
         const state = await room(['P1', 'P2', 'P3']);
         const {
             host, peer, remote, wire,
         } = state;
-        expect(peer.sendInput('move', { direction: -1 })).toBe(true);
+        for (let i = 0; i < replayLength; i++) {
+            expect(peer.sendInput('move', { direction: i % 2 === 0 ? -1 : 1 })).toBe(true);
+        }
         peer.flushInputBatch();
         expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
         wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_PREPARE);
-        expect(remote.lastInputSeq).toBe(1);
+        expect(remote.lastInputSeq).toBe(replayLength);
 
         await vi.advanceTimersByTimeAsync(83);
         host.network.forceNextSnapshotKeyframe('P1');
@@ -273,6 +275,7 @@ describe('recovering one board while another player clears', () => {
         wire.drain(5000, MessageTypes.GAME_INPUT_BATCH);
         expect(peer.resyncInputFrozen).toBe(true);
         const replay = JSON.parse(wire.pending[0].serialized).payload;
+        expect(replay.inputs).toHaveLength(replayLength);
         expect(replay.inputs[0].seq).toBe(1);
         await vi.advanceTimersByTimeAsync(127);
         wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
@@ -284,6 +287,112 @@ describe('recovering one board while another player clears', () => {
         expect(host.resyncTransfers.size).toBe(0);
         return { ...state, replies, replay };
     }
+
+    // Keep both reliable replies in flight and lose the first two no-delay
+    // packets. The actual host timer requests another READY after 500 ms.
+    async function holdRepeatedReply(replayLength = 6) {
+        const state = await holdReady(replayLength);
+        const {
+            host, peer, wire, replies,
+        } = state;
+        const first = replies.map(({ serialized }) => JSON.parse(serialized));
+        expect(first.map((packet) => packet.channel)).toEqual([0, 1]);
+        peer.syncFromHost(host.buildStateSnapshot());
+        await vi.advanceTimersByTimeAsync(350);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
+        const repeated = wire.pending.splice(0).map(({ serialized }) => JSON.parse(serialized));
+        expect(repeated.map((packet) => packet.channel)).toEqual([0, 1]);
+        expect(repeated[0].payload).toEqual(first[0].payload);
+        expect(peer.resyncInputFrozen).toBe(true);
+        const confirm = () => peer.syncFromHost(host.buildStateSnapshot());
+        return { ...state, confirm, reliable: [first[0], repeated[0]] };
+    }
+
+    it('recovers after three lost fast replies before the ordered originals arrive', async () => {
+        const {
+            host, peer, wire, remote, confirm, reliable,
+        } = await holdRepeatedReply();
+        const apply = vi.spyOn(peer, '_applyResyncState');
+        const fast = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+        await vi.advanceTimersByTimeAsync(124);
+        confirm();
+        expect(fast).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(4);
+        confirm();
+        confirm();
+        expect(fast).toHaveBeenCalledTimes(1);
+        // The third packet in the loss burst also misses the host.
+        const lost = JSON.parse(wire.pending.shift().serialized);
+        expect(lost.channel).toBe(1);
+        expect(lost.payload).toEqual(reliable[0].payload);
+        expect(lost.payload).not.toHaveProperty('dropHint');
+        await vi.advanceTimersByTimeAsync(64);
+        confirm();
+        expect(fast).toHaveBeenCalledTimes(2);
+        expect(fast).toHaveBeenLastCalledWith(host.localPlayerId, MessageTypes.GAME_STATE_RESYNC_READY, lost.payload);
+        await vi.advanceTimersByTimeAsync(50);
+        confirm();
+        expect(fast).toHaveBeenCalledTimes(2);
+        expect(peer.resyncInputFrozen).toBe(true);
+        wire.drain();
+        await advance(128);
+        expect(peer.resyncInputFrozen).toBe(false);
+        for (const packet of reliable) host.network.handleMockP2PMessage(packet);
+        await advance(128);
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(remote.lastInputSeq).toBe(6);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(remote.gameState.currentPiece.x);
+        expectRetired(peer);
+        expectRetired(host);
+    });
+
+    it.each(['other host', 'incoming repair', 'expired', 'partial', 'fixed tick', 'restart', 'short replay'])(
+        'suppresses extra fast replies after a repeated request with %s',
+        async (scenario) => {
+            const {
+                peer, host, confirm, remote,
+            } = await holdRepeatedReply(scenario === 'short replay' ? 5 : 6);
+            const fast = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+            await vi.advanceTimersByTimeAsync(scenario === 'expired' ? 250 : 128);
+            if (scenario === 'other host') peer.network.hostSteamId = 'new-host';
+            if (scenario === 'incoming repair') peer.resyncBuffers.set('receiving', {});
+            if (scenario === 'partial') remote.lastInputSeq = 0;
+            if (scenario === 'fixed tick') peer._fixedTickEnabled = true;
+            if (scenario === 'restart') peer.roundGeneration++;
+            confirm();
+            expect(fast).not.toHaveBeenCalled();
+            expect(host.hostResyncInputBarriers.get('P1').status).toBe('prepare');
+        },
+    );
+
+    it('never renews the extra reply budget for a third PREPARE', async () => {
+        const { peer, wire, confirm } = await holdRepeatedReply();
+        await vi.advanceTimersByTimeAsync(500);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
+        const third = wire.pending.splice(0).map(({ serialized }) => JSON.parse(serialized));
+        expect(third.map((packet) => packet.channel)).toEqual([0, 1]);
+        const fast = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+        await vi.advanceTimersByTimeAsync(128);
+        confirm();
+        expect(fast).not.toHaveBeenCalled();
+    });
+
+    it('keeps the original reply valid if a paced copy fails', async () => {
+        const {
+            host, peer, reliable, confirm, wire,
+        } = await holdRepeatedReply();
+        const fast = vi.spyOn(peer.network, 'sendUnreliableNoDelay')
+            .mockImplementationOnce(() => { throw new Error('unavailable'); });
+        await vi.advanceTimersByTimeAsync(128);
+        confirm();
+        expect(fast).toHaveBeenCalledOnce();
+        expect(peer.resyncInputFrozen).toBe(true);
+        host.network.handleMockP2PMessage(reliable[0]);
+        wire.drain();
+        await advance(128);
+        expectRetired(peer);
+        expectRetired(host);
+    });
 
     it('sends live deltas before READY and queues the repair before the next periodic keyframe', async () => {
         const {

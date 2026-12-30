@@ -83,6 +83,14 @@ rejecting the transfer.
   first acknowledges the exact fence 250–499 ms after READY, the peer may repeat the
   bare reply once before the ordinary PREPARE retry. A host change, a retry or an
   inbound repair suppresses it. Reliable delivery and all capture checks still apply.
+  If the first PREPARE stages a full hint window of commands or more, the replay
+  and READY share a busy ordered lane. Only then, if the host repeats PREPARE after
+  acknowledging the exact fence, a predicting player may echo the bare READY twice
+  more on the no-delay lane. Only the first repeated reliable reply can open this
+  window. Each copy needs an exact live acknowledgement at
+  least 500 ms after the original READY and 125 to under 250 ms after the repeat. Copies
+  must be at least 50 ms apart. A later repeat closes the window. No timer, input hint
+  or new message type is involved. The original READY and its reliable retries remain valid.
   After the host sends the entire matching capture, a new hard drop can overtake
   the final ACK. Its whole suffix must follow the captured input sequence. This
   neither changes the fence nor retires the transfer. The final ACK is still required.
