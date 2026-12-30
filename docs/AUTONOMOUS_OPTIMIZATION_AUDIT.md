@@ -1,5 +1,132 @@
 # Autonomous optimization audit
 
+## 30 December 2026 · One incoming row already cleared when the host still showed both
+
+- Targeted phone follow-up, started 2026-12-30T19:20:39+01:00 in Europe/Stockholm. No new overnight window.
+- Clean start on `codex/serenity-smoothness-2026-12-30` at `eada58c0057d8ded3c3f0c4c0394270b7af92333`. Local main and origin/main both `a99af958`.
+- Last verified code commit `a4fdd9c1`. Verified offline at 2026-12-30T20:36:27+01:00. No pending implementation. Use the latest Git entry for the report. Next investigate a rotation in flight on link 374521680.
+
+### Finding and decision
+
+| ID | Subsystem and ownership | Evidence and impact | Tier and risk | Correction and verification | Status |
+|---|---|---|---|---|---|
+| G3 | Four-player FFA. `src/core/multiplayer/ffa/garbage-insert.js`, `insertLocalGarbagePrediction` and `late-garbage.js`, `rememberSpawnRow`, `rememberLateAttack`, `predictAfterCascade` | P3 had already cleared the first row. The second row changed the settle and its points. By the time the later host frame arrived the next drop was underway. Exact recovery removed control for 1376 ms. | A, moderate. Reapplying damage or credit to the live board could change the next clear. | Check both possible clears on copies of the pre-insertion board. Require the host's queue, previous clear, matching counterattack and reproducible inputs. Compare credit, body connectivity, colors and the next lock with the actual host. | Verified in simulation, a4fdd9c1 |
+
+### Reproduction and correction
+
+I verified the prior archive's checksums and used its unchanged network fixture. The original follow-up record and metrics reproduced byte for byte on the starting revision. Four simulated endpoints, link 6243204, player P3 in round 2, at 149616 ms. Of 1440 ms elapsed, 64 ms were occupied by physics and 1376 ms were playable time lost. The first board send took 892 ms to start and 533 ms to deliver with one retry. It had zero wait behind earlier traffic.
+
+- P3 locked I number 17 and cleared three lines, reaching 5 lines and 2500 points. At spawn 18, the player spent P2's attack 57, mask 112. Settling the row cleared one more line and gave 275 points. The host spent 57 and H0's 58, mask 1, together. Two clears in sequence gave the host 7 lines and 3270 points. Adding the missing row on top of the player's already credited single would lose the chain.
+- At −832 ms the client received the reliable notice of their own one-row response, attack 59 with mask 112. At −816 ms delayed snapshot 3764 still showed the prior I clear with the settled well `120,126,255,767`, both attacks pending and last input 64. The captured first-wave digests both read `8841fc30`. The client had already rotated right and moved twice, commands 65 to 67. Its J was at x=6, y=2, rotation 1 with generator state 170239. By −704 ms the J had dropped and the next clear was busy. The original client requested recovery at −672 ms.
+- The first 206 recorded observations of this seat matched through the pre-snapshot sample in the original window. The first differing post-snapshot at −816 ms corrected `112,78,255,767` to `112,78,255,255`, 6 lines to 7, 2775 points to 3270 and the remaining level counter from 9 to 8. Snapshot 3765 on the same step caused no second credit. Exactly one insertion event reported one additional row. Pose, active piece, clock, input history, preview and generator were preserved.
+- At equivalent placements 19, 20 and 21 both endpoints respectively showed 8 lines / 3595 points / `112,590,767`, 9 / 3920 / `240,974` and 9 / 3970 / `768,1008,974`. No hold began for P3 within 1500 ms on either side of the original incident.
+
+### Scope and fallback
+
+A weak map keyed by the per-lock combo keeps a copy of the settled pieces and scoring counters for an eligible single incoming row following a multiple clear. The standard fixed-level rules, default attack minimum, disabled cancellation, ordinary rows, live player and existing queue protections are required. No extra packet, handshake, timer or game setting. No host routing, gravity, RNG, scoring formula or rendering changes.
+
+The reliable host response is evidence only. A conflicting response invalidates the saved case. Check the same host, epoch, round, life, turn, pre-insertion board and counters. Match the already spent row and pending row to the two consecutive complete bursts on the host. Replay the first alone against live credit and connected cells. Replay both from the same earlier well with the normal solver and reject overflow, top-out, a perfect-clear bonus, a wrong line count or a different counterattack mask. Prove the preview, random cursor, free path and each pending move or rotation on a detached spawn. Only then replace the locked well and credit, consume the missing key and leave the falling piece alone. Without proof, the usual host comparison and exact recovery remain active.
+
+- Added 23 cases to `tests/unit/online-session-crossed-garbage.test.js`. An actual host and peer start with an O double, different incoming holes and delayed delivery. The host produces the counter itself. The test checks repeated notices and snapshots, conservation of credit and inputs, the next real drop and no sync request. The 22 rejection cases check stale, conflicting and missing evidence, unsupported rules, buffered actions and changed boards, ownership, counters and queue state. On the old source the new positive test failed at board equality, with the other 43 passing. All 44 passed on the patch. All 246 tests in the ten related files passed.
+- A private counted copy on links 6243204, 9443919, 7434684, 6054883, 3800087 and 8353876 produced identical per-link metrics to the uninstrumented patch. Across these 18 games the new capture ran 126 times, copying 1527 locked pieces and 2331 shape rows at capture, at most 29 pieces in one copy. The game tried the first row alone twice and both rows together twice, producing two repairs. Counts exclude the detached trial copies. No wall-clock speed, retained-memory or FPS inference.
+
+### Simulation conditions
+
+V1 timed level 1 FFA with 16 ms steps. Each of 128 connections carried three two-minute games with seeds 517564, 525483 and 533402, two rematches and four independent simulated players. Same decision policy. Each endpoint's random link starts at the link seed plus the endpoint index times 541. Upload budget 2 Mbps per sender, 80–240 ms one-way delay, 8% loss, 5% chance of a three-packet burst, 2% duplication and 15% reordering. Linux x86-64, Node 24.22.3. Single CPU affinity per replay. Durations for input interruptions are simulated playable milliseconds, excluding physics, death and intervals without a piece. These runs measure loss of control in this network model. Desktop frame stalls require hardware testing.
+
+All 112 saved control metrics matched the previous archive byte for byte. Sixteen additional seeds were selected before the trial with Python `random.Random(301220261920).sample(range(610000000,900000000),16)`. The new seed file's SHA-256 is `704010f6da74706335d5e7f7dc9982d962e2d54b0013d54b7d9007cb97b5fe5e`. Descriptive 95% intervals resample paired links 10000 times, keeping peers and matches together.
+
+### Paired results and attribution
+
+I rechecked all three changed V1 profiles with an observer installed only in the temporary fixture. Each correction matched the independent host insertion including the one-to-one mapping between connected bodies, garbage colors, level, speed, line progress, clear counters and points. Each reported one missing row and left both spent keys, an empty incoming queue and the original controls. No extra correction was necessary in these runs.
+
+For a separate causal check I started the trace 8500 ms before each correction, centering the sampling window on the correction instead of the original freeze. This accounts for the different sample count on 6243204. Every pre-change observation matched through the relevant snapshot. In each pair the next real placement matched between the host and peer. All three original holds started within 1500 ms of this decision and none did in that window on the patch. Instrumented and unrestricted per-link metrics matched byte for byte.
+
+| Link, seat, round | Correction at ms | Matching samples | Original hold removed | Affected player's total / worst ms before → after | All seats' total / worst ms before → after |
+|---|---:|---:|---:|---|---|
+| 6243204 P3 R2 | 148800 | 226 | 1376 | 6736 / 1376 → 5072 / 880 | 19360 / 1376 → 19072 / 1248 |
+| 93367344 P2 R3 | 362440 | 218 | 1216 | 6928 / 1216 → 5984 / 640 | 20256 / 1216 → 18288 / 688 |
+| 9443919 P3 R2 | 149136 | 205 | 432 | 5808 / 656 → 5024 / 656 | 14768 / 672 → 16032 / 976 |
+
+On the reported player's link their cumulative time without control fell by 1664 ms (24.7%) and their peak by 496 ms (36.0%). On 9443919 P3 spent 784 ms less waiting, while the link as a whole spent 1264 ms more. Earlier input changes later moves, attack timing and which packets encounter loss. Only the matching lead-up supports attributing a particular avoided pause to this decision.
+
+| Primary four-player group | Holds | Active ms | p95 / p99 ms | Maximum ms | Over 1000 ms | Stale placement | Different predicted final rows |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Saved 112 before | 4628 | 2004016 | 752 / 1008 | 1376 | 48 | 110 | 429 |
+| Saved 112 after | 4621 | 2003024 | 752 / 1008 | 1328 | 47 | 110 | 429 |
+| Fresh 16, both | 643 | 287440 | 784 / 1072 | 1312 | 10 | 23 | 61 |
+| Combined 128 before | 5271 | 2291456 | 752 / 1024 | 1376 | 58 | 133 | 490 |
+| Combined 128 after | 5264 | 2290464 | 752 / 1024 | 1328 | 57 | 133 | 490 |
+
+- 125 of 128 links had identical metrics, including all new ones. The total difference of −992 ms (−0.04%, paired interval −6192 to +3504 ms) is noise. Two profiles improved, one worsened. Holds fell by 7 (−0.13%, interval −17 to 0). Holds at least 750 ms rose from 284 to 285. No evidence of generally faster delivery.
+- V1 primary profiles sent 3308432950 → 3308568103 host bytes, a change of +135153 (interval −496456 to +1142055). Recovery chunks waited 196093 → 196801 ms for earlier reliable traffic. Time waiting for full snapshots went from 86029 to 87672 ms. Of 57 remaining long holds, the reply's own delivery was the largest component for 26, time until send for 19 and waiting behind traffic for 12.
+- Stale placement rejections stayed at 133 in 53 groups. In 120 cases the intended placement was current at first send and in 13 it was already one behind. All were one behind when rejected. No rejections during an active hold. None of the three changed profiles had stale placement rejections. Placement expiry went from 104 to 100. Legacy progression rejections went from 3843 to 3837. The patched primary runs recorded 1041350 inputs and 248138 drops.
+- Another ten pairs had identical metrics. Both V1 and V2 ran two level-9 duels (1217 and 855436) and an eight-player level-5 link (7434684). V2 also ran four level-1 four-player links (7434684, 6054883, 9443919 and 6243204). Three games and two rematches per link. The additional cases still rejected 720 stale placements per version. The 1120 ms peak on 6243204 under V2 stayed unchanged.
+- In total per version, 414 matches, 276 rematches and 1656 of 1656 published player views in agreement. No stuck players, failed rematches, send or decode failures. In 524 views each version the final pre-result predicted rows differed from the host, including 34 in the extra pairs. Result agreement covers the published outcome. It does not prove perfect prediction during play. At disposal the transient callback count was 198 → 202 with zero remaining after 20 simulated seconds.
+
+**Packet validation.** Across both sets the aggregate rejection counter rose from 1027324 to 1027457. All per-link endpoint and timing summaries stayed byte-identical outside the three changed profiles. For those three I observed the sequence check inside the original envelope validator, preserving its return value. The observer matched the original endpoint counters and per-link metrics exactly. Rejections after an already newer sequence rose from 21307 to 21424. Equal sequence rejections went from 967 to 983. That accounts for the complete increase of 133. Other rejections were four pings and one pong per revision. The check does not classify the unchanged profiles.
+
+### Match compatibility decision
+
+The first full run had 34041 passes, three existing skips and one failure in `tests/unit/match-compatibility.test.js`. It hashes the source of `garbage-insert.js`, including prediction bookkeeping. Its instruction requires a conscious mixed-build decision whenever a listed file changes. The only changes in that file are an import and the peer's capture before insertion. The host returns before the call. The capture leaves the live queue and insertion algorithm unchanged and sends no data. The existing peer can still use exact recovery.
+
+I used both actual source trees in the temporary session harness, with the old host and three updated guests, then the updated host and three old guests. Each endpoint used the corresponding game implementation, loop and transport. The fixture asserted the class origins. Both directions exercised links 6243204, 93367344 and 9443919 on V1 plus 6243204 on V2. All eight groups completed three games each. Across 24 additional mixed-version matches, 16 rematches and 96 published views there were no disagreements. The metrics, endpoint counters and timing summaries matched the guest revision byte for byte in all eight groups. As expected, the old guest still took the 1376 ms hold with the new host. The new guest avoided it with the old host.
+
+**Version 19 remains compatible.** As directed by the pin test, I changed only its source fingerprint for the watched versus files from `f45e076ed11be157` to `3c9ab29584f7d9f1` and recorded the reason. No rule fixture, compatibility number, wire field, watched file list, digest implementation, assertion or error allowance changed. The 84 compatibility, golden fixture and crossing tests passed together. From the extracted offline kit, reproduce the mixed runs with `bash mixed.sh "$BEFORE" "$AFTER" "$KIT/results"`.
+
+### Remaining cases saved for follow-up
+
+1. **1328 ms, link 374521680, P1 at 188800 ms.** Attack 78 arrived in the queue 16 ms after P1 spawned J number 88. At −480 ms the host had 36 lines and 14640 points. The peer had 35 lines and 14365 points, the queued row (mask 512) and one unacknowledged rotation, 359 versus 358. The single-row credit path in `tryPeerBoardRepair` requires all taps acknowledged. At −384 ms the queue was gone. The first board send took 112 ms to start and 1204 ms to deliver with three retries. Next test a detached replay of one unobstructed rotation with identical authoritative credit and board. Reject a kick, obstruction, missing input, changed queue or second action. This is a hypothesis.
+2. **1312 ms, link 888754938, P2 at 78920 ms.** 832 ms until first send. Of 472 ms to deliver, 313 ms were behind a full snapshot. Other preserved peaks include 1296 ms on link 525138935 P2 at 303816 ms (688 until send, 372 behind a line-clear message) and 1296 ms on 762255663 P3 at 218944 ms (128 until send, three retries).
+3. **1248 ms, link 6243204, P1 at 235872 ms after the patch.** 416 ms to first send, 832 ms delivery including 651 ms behind a full snapshot sent at 236259 ms. At that send both P1 and P3 were preparing recovery. `preferDeltaDuringReplay` in `resync-input-barrier.js` explicitly protects the shared baseline during concurrent recoveries. The first full snapshot for P3 and P1's existing retry limit must be respected. Measure alternatives before any protocol changes.
+
+### Verification and limitations
+
+- Simulated partitions agreed on a single winner in all 20 cases. Migration checks passed 84 cases and refresh passed one case on each of V1 and V2. These checks ran on the patch. The paired outcomes include only the primary profiles and the ten extra pairs. Observer runs, tests, repeated controls and isolated checks do not inflate those counts.
+- Standard and Infinity at seed 8088 over 10800 ticks plus the cascade fixture produced byte-identical verification output. Typecheck, TypeScript ratchet (257), architecture fitness, theme lifecycle, import boundaries (2687 modules and 10212 dependencies), release gates and CI lint passed. Lint reported 31 errors at its existing baseline, 2773 warnings and no fatal errors. The four touched files had zero errors and the pre-existing line-length warning in `garbage-insert.js`. The performance gate passed self-checks but skipped the Odyssey idle comparison for missing steady-state captures.
+- The clean full rerun had 34042 passes, three existing skips and zero failures. The three disjoint groups had 2, 3 and 1760 test files, with 2, 39 and 34001 passes in 136.42, 60.50 and 1006.22 s respectively. The union matched all 1765 tracked test files exactly. The skips cover two optional precompile cases and one shader case. No test threshold changed.
+- Vite 7.3.8 transformed 2489 modules in 70 s. Static entry dependencies were 3 chunks / 12 KB and main dependencies were 4 chunks / 1249 KB. Eleven mixed-import warnings remained. Shifting Sands (1971.19 kB) and Odyssey gameplay reveal (2295.30 kB) exceed the 1700 kB warning threshold. Startup, IP string and Pages artifact checks passed. To stay within the sparse checkout's disk space I built a disposable copy of available tracked files with the existing dependencies. The four changed file hashes matched. The playtest artifact matched Git blob `65d6422da2e49408ee776355b5fb0f13dbcf2b76`.
+- Research tooling only. Editing a temporary runner while two shells were reading it caused a follow-up run and the first extra-profiles wrapper to exit with shell errors after writing their results. Reran both with the runner frozen and checked its hash. The selected incident record and all 20 extra-profile metrics matched byte for byte. The original freeze comparison also reproduced a second time. An initial prefix comparison lacked a link to the timing data. A local variable in the first rejection observer shadowed the counters, serializing an empty set. Both harness issues were fixed and those checks rerun in full. Only successful runs are counted. No game code was changed to accommodate any of these checks.
+- No GPU, display, controller, packaged Electron or live Steam verification. This local work left the host simulation, authorization checks, visuals, assets, dependencies, lockfile, saves and settings alone. No reversions, remote updates, merges or deployments.
+
+### Timeline and reproduction
+
+- 19:20 CET. Started on clean `eada58c0`. Verified prior evidence and reran the original case.
+- 19:30. Froze the implementation for the controlled comparisons. Captured the original test failure, then verified the correction and rejection cases.
+- 19:39–19:53. Checked winner partitions, migrations, rematches, the three independent host comparisons, packet traces and extra seat counts. All 128 matched comparisons finished.
+- 19:53. Started the full suite, counted envelope rejections and checked the evidence kit.
+- 20:10–20:14. Diagnosed the pin failure. Verified mixed clients, updated the source pin and began a clean rerun.
+- 20:36 CET. Verified the full rerun and production artifact. Recorded the code in `a4fdd9c1`. The report commit follows it.
+
+The companion `Serenity-Blocks-Partial-Settle-2026-12-30.zip` contains an offline runner, observations and a Git bundle based on `a99af958`. Follow its README to create detached worktrees with existing dependencies. From the extracted kit use `bash evidence.sh` to recheck the measurements. Use `bash run.sh "$BEFORE" "$AFTER" incident` to compare the original freeze, and `bash run.sh "$BEFORE" "$AFTER" follow 374521680 188800 P1` for the longest remaining case. The runner also supports `verify`, `count`, `panel`, `cross` and `recovery`. Its scripts retain the starting seeds and network conditions. The archive excludes binary packet recordings and build output.
+
+Commands from the repository root, using the existing installation. The sparse cloud build ran in a disposable copy. The normal Pages playtest file was restored there from a copy with the matching Git blob.
+
+```bash
+node_modules/.bin/eslint src/core/multiplayer/ffa/{late-garbage,garbage-insert}.js tests/unit/{match-compatibility,online-session-crossed-garbage}.test.js
+node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{match-compatibility,golden-rule-fixtures,online-session-crossed-garbage}.test.js
+node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa-peer-board-agreement,ffa-net-event-log,online-session-attack-parity,online-session-gravity-recovery,online-session-board-recovery,online-session-crossed-garbage,garbage-settle-clears,garbage-settle-grid,versus-rules,ffa-resync-input-barrier-integration}.test.js
+npm run typecheck
+node scripts/ts-ratchet-check.mjs
+node scripts/architecture-fitness-check.mjs
+npm run audit:theme-lifecycle
+npm run check:boundaries
+npm run check:release-gates
+npm run perf:budgets:gate
+node --single-threaded scripts/bench-offline-simulation.mjs --verify-only
+npm run lint:ci
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/high-coast-prepared-session.test.js tests/unit/painted-ages-prepared-session.test.js
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/rainbark-bake.test.js tests/unit/protocol-wire-source-contract.test.js tests/unit/session-geometry.test.js
+npm test -- --maxWorkers=3 --no-cache --reporter=verbose --exclude='tests/unit/high-coast-prepared-session.test.js' --exclude='tests/unit/painted-ages-prepared-session.test.js' --exclude='tests/unit/rainbark-bake.test.js' --exclude='tests/unit/protocol-wire-source-contract.test.js' --exclude='tests/unit/session-geometry.test.js'
+GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=4096 npm run build
+npm run check:boot-closure
+install -D -m 644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+---
+
 ## 30 December 2026 · Incoming rows crossing a drop or a cascade
 
 - Targeted phone follow-up, started 2026-12-30T18:15:56+01:00 in Europe/Stockholm. No new deadline.

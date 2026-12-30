@@ -1,5 +1,67 @@
 # Overnight handoff
 
+## 30 December 2026 · Correcting two incoming rows when the player already cleared one
+
+### Summary
+
+- The reported **1,376 ms loss of control disappeared** in the saved four-player replay. P3's longest pause across those three games fell from 1,376 to 880 ms.
+- The player kept the J piece and all three inputs. Their board and 3,270 points matched the host before the next drop. The next three placements also matched.
+- Two other pauses of 1,216 and 432 ms disappeared at the same decision. One link had more waiting later. Across 128 network profiles, the total difference was within noise.
+- All 1,656 published player results agreed per version. Live Steam, physical controls and GPU performance still need a real PC.
+- 34,042 tests passed, with three existing skips and no failures. The production build and post-build checks passed.
+- Local code commit `a4fdd9c1` on `codex/serenity-smoothness-2026-12-30` from `eada58c0`. No push or deployment.
+
+### Before versus after
+
+The four-player comparison used three two-minute games per link, two rematches, the same starting seeds and a common player policy that reacts to the board. Simulated upload was 2 Mbps, one-way delay 80–240 ms, loss 8% plus bursts, duplication 2% and reordering 15%. Input holds exclude time occupied by physics, death or a missing piece.
+
+| Measure | Before | After |
+|---|---:|---:|
+| P3 on 6243204, total / worst time without control | 6,736 / 1,376 ms | 5,072 / 880 ms |
+| All four players on 6243204, total / worst | 19,360 / 1,376 ms | 19,072 / 1,248 ms |
+| P2 on 93367344, total / worst | 6,928 / 1,216 ms | 5,984 / 640 ms |
+| P3 on 9443919, total / worst | 5,808 / 656 ms | 5,024 / 656 ms |
+| All four players on 9443919, total / worst | 14,768 / 672 ms | 16,032 / 976 ms |
+| 128 profiles, cumulative time without control | 2,291,456 ms | 2,290,464 ms |
+| Holds / over one second | 5,271 / 58 | 5,264 / 57 |
+| 95th / 99th percentile | 752 / 1,024 ms | 752 / 1,024 ms |
+| Longest hold | 1,376 ms | 1,328 ms |
+| Commands rejected on an old placement | 133 | 133 |
+| Local final boards different from host before results | 490 | 490 |
+| Published outcomes agreed, including extra checks | 1,656 of 1,656 | 1,656 of 1,656 |
+
+The first 206 observations matched in the saved case. At the correction, the host had two incoming rows in an earlier snapshot. P3 had already cleared the first. Resolving both together on the host awarded a different chain. Correcting just the missing row on top of the live board could award the wrong points.
+
+### Completed improvement
+
+**Tier A, multiplayer prediction, `a4fdd9c1`.** For one eligible spawn, the game keeps the well and score from before insertion. It replays the single row and both rows separately. It requires the host's queue, previous clear, counterattack and matching inputs before correcting the well and credit. It preserves current movement and normal host recovery if proof is incomplete. No changes to the rules, visual settings or network protocol.
+
+- All three observed corrections matched the host's board, connected pieces, garbage colors and score. There were 125 unchanged profiles, including all 16 new ones. The total difference of −992 ms (−0.04%) fell within the estimated range of variation. Once controls return, the next moves and network losses can differ.
+- An initial full run flagged the changed source fingerprint in the compatibility test. The original host and three updated guests, then the reverse, completed 24 mixed-version matches with 96 agreeing views across both protocols. The metrics matched each guest version exactly. Updated the fingerprint for the prediction hook and retained compatibility version 19. Existing guests can still play but need the updated client for the fix.
+- 23 regression cases added. The new positive test failed on the original code. All 44 tests in the file and 246 targeted tests passed. Twenty winner partition cases passed, plus 84 migrations and one refresh per protocol. All ten extra two-, four- and eight-player profiles had unchanged metrics.
+- Across 414 matches and 276 rematches per revision, no stuck players, failed rematches, send failures or decode failures. No callbacks remained 20 simulated seconds after teardown. All 133 additional packet validation rejections were older or equal sequence numbers. No increase in stale placement rejections.
+- On six profiles, 126 temporary board captures and two combined replays in 18 games. A capture held at most 29 locked pieces. No general speedup or desktop FPS claim.
+- Type checking, release checks, architecture and lifecycle checks passed. Lint stayed at 31 existing errors and 2,773 warnings. The four touched files had zero errors and one existing warning. Standard, Infinity and cascade replay output matched the original byte for byte. The Odyssey performance check still lacks steady-state baselines.
+- Production build passed in 70 seconds, followed by startup, IP string and Pages artifact checks. Static entry dependencies total 12 KB and main dependencies 1,249 KB. Eleven mixed-import warnings remain. Shifting Sands and Odyssey gameplay reveal exceed the 1,700 kB warning threshold.
+
+### First checks on a gaming PC · 12 minutes
+
+1. **2 minutes.** Use four Steam clients in timed free-for-all with standard attacks, starting level 1, fixed level and cancellation disabled. Leave the normal theme and effects enabled. Record the host and one guest.
+2. **6 minutes.** Play three two-minute rounds with two rematches. Have two players send one row each close together while the guest clears a double or triple. Rotate and move the guest's next piece immediately. Look for uninterrupted controls, one insertion per row, the correct holes and colors, matching scores at the next lock and no second credit. Exact packet timing is reproducible with the offline kit.
+3. **4 minutes.** Repeat with a host departure and a fresh round. Check authority, winner and queue reset on all screens. A missing or contradictory notice should allow normal recovery. If a repeatable regression appears, save the link conditions, round, seat and video, then revert only the code with `git revert a4fdd9c1` on a clean test branch.
+
+### Remaining priorities
+
+1. **1,328 ms on link 374521680, P1 at 188800 ms.** The player rotated once before the host's single-row credit arrived. In `late-garbage.js`, investigate replaying one demonstrably safe rotation on a copy. Require exact board and score agreement and reject wall kicks. The original reply needed three retries.
+2. **1,312 ms on 888754938, P2 at 78920 ms.** Separate 832 ms before the send from 313 ms behind a full board update. Replay the pre-send decision and count unavailable frames.
+3. **1,248 ms on 6243204, P1 at 235872 ms.** A reply waited 651 ms behind a full board update while two players needed recovery. Preserve the shared baseline and the input safeguards in `resync-input-barrier.js`.
+4. The extra profiles still had 720 stale placement rejections. Compare the host and player at the first send in the level-9 duel cases before considering delivery changes. Never replay a command on the following piece.
+5. Check the real Steam session on separate computers. The local fixture cannot measure relay behavior, controller latency or the GPU.
+
+No reversions or incomplete changes. The audit contains the exact commands, test conditions and validation limits. The accompanying local QA kit contains the paired observations, repeatable scenarios and a Git bundle.
+
+---
+
 ## 30 December 2026 · Keeping control when incoming rows cross a drop or a cascade
 
 ### TL;DR
