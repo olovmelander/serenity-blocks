@@ -179,6 +179,57 @@ describe('a pad direction across the end of a run', () => {
         expect(actions.hardDrop).toHaveBeenCalledOnce();
     });
 
+    it.each(['poll', 'late event', 'rescan'])('rearms the same pad model on index reuse via %s', (route) => {
+        const { controller, actions, pad, hold } = harness();
+        controller.enable();
+        hold(DPAD_LEFT);
+        expect(controller.dasState[0].left.active).toBe(true);
+        pad.connected = false;
+        const next = {
+            ...pad, connected: true, buttons: pad.buttons.map(() => ({ pressed: false, value: 0 })),
+        };
+        next.buttons[1].pressed = true;
+        vi.stubGlobal('navigator', { getGamepads: () => [next] });
+        if (route === 'rescan') controller.checkConnectedGamepads();
+        if (route === 'late event') {
+            controller.onGamepadConnected({ gamepad: next });
+            controller.onGamepadDisconnected({ gamepad: pad });
+        }
+        controller.poll();
+        controller.poll();
+        expect(actions.hardDrop).not.toHaveBeenCalled();
+        expect(controller.connected[0]).toBe(true);
+        expect(controller.pollInterval).not.toBeNull();
+        expect(controller.gamepads[0]).toBe(next);
+        expect(controller.dasState[0].left.active).toBe(false);
+        next.buttons[1].pressed = false;
+        controller.poll();
+        next.buttons[1].pressed = true;
+        controller.poll();
+        expect(actions.hardDrop).toHaveBeenCalledOnce();
+        controller.destroy();
+    });
+
+    it('keeps player two in their seat through 500 reconnects with player one absent', () => {
+        const { controller, pad } = harness();
+        let other = { ...pad, index: 1, connected: true };
+        vi.stubGlobal('navigator', { getGamepads: () => [null, other] });
+        controller.assignGamepadToSlot(other);
+        controller.handleSlotDisconnect(0);
+        for (let i = 0; i < 500; i++) {
+            const previous = other;
+            previous.connected = false;
+            other = { ...previous, connected: true };
+            if (i % 2 === 0) controller.onGamepadConnected({ gamepad: other });
+            else controller.poll();
+            controller.onGamepadDisconnected({ gamepad: previous });
+            expect(controller.gamepads[0]).toBeNull();
+            expect(controller.gamepads[1]).toBe(other);
+            expect(controller.connected).toEqual([false, true, false, false]);
+        }
+        controller.destroy();
+    });
+
     it('never applies pre-poll stall time to a newly discovered press', () => {
         const { controller, hold, actions } = harness();
         controller.dasDelay = 80;
