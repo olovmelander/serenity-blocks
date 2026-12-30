@@ -77,6 +77,12 @@ describe('the menu boot path (src/main.js static imports)', () => {
         expect(reached).toEqual([]);
     });
 
+    it('can show Stillfall progress without importing puzzle boards and solutions', () => {
+        expect(graph.modules).toContain('src/core/stillfall/stillfall-progress.js');
+        const bank = 'src/core/stillfall/puzzle-bank.js';
+        expect(graph.modules.filter((name) => name === bank).map(graph.chainTo)).toEqual([]);
+    });
+
     it('can show collection requirements and campaign progress without assembling playable levels', () => {
         const campaign = /^src\/core\/odyssey\/(LevelRegistry|OdysseyStateManager|data\/levels)\.js$/;
         const reached = graph.modules.filter((module) => campaign.test(module)).map(graph.chainTo);

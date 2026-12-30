@@ -6,7 +6,7 @@
  * solve, so the mode itself never touches storage.
  */
 
-import { STILLFALL_PUZZLES, openPuzzleIds } from './puzzle-bank.js';
+import { STILLFALL_CATALOG, openPuzzleIds } from './puzzle-catalog.js';
 
 /** @type {Set<string>} */
 const solved = new Set();
@@ -14,7 +14,7 @@ const solved = new Set();
 let chosen = null;
 
 const known = (/** @type {unknown} */ id) => typeof id === 'string'
-    && STILLFALL_PUZZLES.some((puzzle) => puzzle.id === id);
+    && STILLFALL_CATALOG.some((puzzle) => puzzle.id === id);
 
 export const stillfallProgress = {
     /**
@@ -57,8 +57,8 @@ export const stillfallProgress = {
     current() {
         const open = openPuzzleIds(solved);
         if (chosen && open.has(chosen)) return chosen;
-        return STILLFALL_PUZZLES.find((p) => open.has(p.id) && !solved.has(p.id))?.id
-            ?? STILLFALL_PUZZLES[0].id;
+        return STILLFALL_CATALOG.find((p) => open.has(p.id) && !solved.has(p.id))?.id
+            ?? STILLFALL_CATALOG[0].id;
     },
 
     /**
@@ -69,15 +69,15 @@ export const stillfallProgress = {
      */
     after(id) {
         const open = openPuzzleIds(solved);
-        const index = STILLFALL_PUZZLES.findIndex((p) => p.id === id);
-        const later = STILLFALL_PUZZLES.slice(index + 1).filter((p) => open.has(p.id));
-        const earlier = STILLFALL_PUZZLES.slice(0, Math.max(0, index)).filter((p) => open.has(p.id));
+        const index = STILLFALL_CATALOG.findIndex((p) => p.id === id);
+        const later = STILLFALL_CATALOG.slice(index + 1).filter((p) => open.has(p.id));
+        const earlier = STILLFALL_CATALOG.slice(0, Math.max(0, index)).filter((p) => open.has(p.id));
         const unsolved = (/** @type {{ id: string }} */ p) => !solved.has(p.id);
         return (later.find(unsolved) || earlier.find(unsolved) || later[0])?.id ?? null;
     },
 
     /** @returns {boolean} whether every puzzle in the bank is solved */
     allSolved() {
-        return STILLFALL_PUZZLES.every((p) => solved.has(p.id));
+        return STILLFALL_CATALOG.every((p) => solved.has(p.id));
     },
 };

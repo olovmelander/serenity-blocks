@@ -105,6 +105,7 @@
     "src/core/steam/relay-network.js",
     "src/core/steam/steam-networking.js",
     "src/core/stillfall/puzzle-bank.js",
+    "src/core/stillfall/puzzle-catalog.js",
     "src/core/stillfall/stillfall-cascade.js",
     "src/core/stillfall/stillfall-progress.js",
     "src/core/stillfall/stillfall-puzzle.js",

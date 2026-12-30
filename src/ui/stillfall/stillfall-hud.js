@@ -19,7 +19,7 @@
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { mergeStillfallSolves, readStillfallSolves } from '../../core/progression/stillfall-storage.js';
 import { stillfallProgress } from '../../core/stillfall/stillfall-progress.js';
-import { tierName } from '../../core/stillfall/puzzle-bank.js';
+import { tierName } from '../../core/stillfall/puzzle-catalog.js';
 import { escapeHtml } from '../../utils/dom-safety.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import {
