@@ -10,6 +10,7 @@ import { isHotPotatoConfig, potatoRoute } from '../hot-potato.js';
 import { clearBlind, takeSpawnBlinds } from '../../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { VERSUS_GARBAGE_OPTIONS } from '../versus-rules.js';
+import { rememberSpawnRow } from './late-garbage.js';
 import { cancelIncomingLines, drainAllLineBursts, garbageBurstKey } from './garbage-helpers.js';
 
 /**
@@ -197,6 +198,7 @@ export function insertLocalGarbagePrediction(game, steamId) {
             ? drainAllLineBursts(garbageQueue)
             : garbageQueue.dequeueLineBurst();
         if (burst && burst.length > 0) {
+            rememberSpawnRow(game, player, burst);
             // Idempotent-adopt: remember these bursts so the next host snapshot (which
             // still lists them until the host consumes them ~½RTT later) does NOT re-add
             // them in _applySnapshotState → no double-insert / meter rebound.

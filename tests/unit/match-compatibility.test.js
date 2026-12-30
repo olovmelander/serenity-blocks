@@ -110,7 +110,8 @@ const PINNED = {
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    versusRules: 'f45e076ed11be157',
+    // Version 19 peers can keep predicting the old way. The spawn snapshot is local to the peer.
+    versusRules: '3c9ab29584f7d9f1',
     ruleFixtures: '9b08f8be44d04a50',
 };
 

@@ -2,13 +2,13 @@
 
 import { replaceActivePiece } from '../../active-piece.js';
 import { hasBlindCells } from '../../blind.js';
-import { markBoardDirty } from '../../board.js';
+import { markBoardDirty, rebuildBoardGridFromPieces } from '../../board.js';
 import { COLS } from '../../constants.js';
 import { computeBoardDigest } from '../../demo/demo-state.js';
 import {
     GameState, applyGarbage, canPlacePiece, move, restoreBoardState, rotate, spawnPiece,
 } from '../../game.js';
-import { bitsToColumns } from '../../garbage.js';
+import { bitsToColumns, MIN_ATTACK_LINES_DEFAULT, maskArrayToBits } from '../../garbage.js';
 import { isHotPotatoConfig } from '../hot-potato.js';
 import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
@@ -29,6 +29,46 @@ const unconfirmed = new WeakMap();
 // The host can lock through gravity first and spend a queue both sides
 // had already seen. Keep only the displaced burst for this one spawn.
 const consumedAhead = new WeakMap();
+// Each lock owns a new combo. Keep its pre-insertion well for this one spawn only.
+const partialSettles = new WeakMap();
+
+/** @param {Record<string, any>} board */
+function copyPieces(board) {
+    return board.lockedPieces.map((piece) => ({ ...piece, shape: piece.shape.map((row) => row.slice()) }));
+}
+
+/**
+ * The peer can spend one row while the host is still clearing the preceding
+ * piece. A later row can change the settle itself, including its score.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} player
+ * @param {any[]} rows
+ */
+export function rememberSpawnRow(game, player, rows) {
+    const board = player.gameState;
+    if (rows.length !== 1 || !(board.comboState?.depth >= 2)
+        || game.isHost || player.steamId !== game.localPlayerId || !game._garbageIdempotentEnabled
+        || game._peerConsumedBursts?.size !== 0 || !board.disableLevelProgression
+        || game.matchConfig?.minAttackLines !== MIN_ATTACK_LINES_DEFAULT || game.matchConfig.attackRules
+        || game.matchConfig?.garbageCancellation !== 'disabled' || game.matchConfig?.attackStyle !== 'standard'
+        || game._fixedTickEnabled || isHotPotatoConfig(game.matchConfig) || player.crowdStamps
+        || !isCompleteBurst(game, { attackSeq: game._attackSeq }, rows) || hasBlindCells(board)) return;
+    partialSettles.set(board.comboState, {
+        host: game.network.hostSteamId,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        life: player._respawnSeq,
+        placement: board.piecesPlaced,
+        row: { ...rows[0] },
+        lockedPieces: copyPieces(board),
+        lines: board.lines,
+        score: board.score,
+        level: board.level,
+        linesUntilNextLevel: board.linesUntilNextLevel,
+        disableLevelProgression: board.disableLevelProgression,
+        lineClearCounts: { ...board.lineClearCounts },
+    });
+}
 
 /**
  * An agreement or an exact repair ends this run of differing comparisons.
@@ -57,15 +97,24 @@ export function rememberLateAttack(game, msg) {
     const color = game.players.get(data.from)?.color;
     if (!player?.isAlive || !board?.currentPiece || !color) return;
     if (data.from === game.localPlayerId) {
-        // Our own clear increments the same global counter. It can account
-        // for exactly one following sequence number, never any incoming rows.
+        // The host can report our counter before we see its next spawn.
+        // Keep the mask for comparison only. Never enqueue a self attack.
+        if (!data.targets.length || data.targetCount !== data.targets.length
+            || !data.targets.every((id) => id !== game.localPlayerId && game.players.has(id))) return;
+        const saved = partialSettles.get(board.comboState);
+        if (saved && data.attackSeq === saved.row.attackSeq + 2 && data.attackSeq === game._attackSeq + 1) {
+            if (data.cancelledLines !== 0 || data.rawLines !== 1 || masks.length !== 1
+                || (saved.response && saved.response !== masks[0])) {
+                partialSettles.delete(board.comboState);
+            } else {
+                saved.response = masks[0];
+            }
+        }
         const prior = announcements.get(player);
         if (prior && prior.first === prior.sequence && prior.sequence + 1 === data.attackSeq
             && prior.host === msg.from && prior.round === game.roundGeneration && prior.epoch === game.migrationEpoch
             && prior.life === player._respawnSeq && prior.placement === board.piecesPlaced
-            && prior.piece === board.currentPiece && prior.input === game.inputSequence
-            && data.targets.length && data.targetCount === data.targets.length
-            && data.targets.every((id) => id !== game.localPlayerId && game.players.has(id))) {
+            && prior.piece === board.currentPiece && prior.input === game.inputSequence) {
             prior.followedBySelf = data.attackSeq;
         }
         return;
@@ -348,16 +397,20 @@ function isCompleteBurst(game, state, rows) {
             && row.variant === 'normal' && row.holeMask > 0 && row.holeMask < (1 << COLS) - 1);
 }
 
-/** @param {Record<string, any>} board @param {any[]} rows @param {boolean} settle */
-function replayGarbage(board, rows, settle, liftOnly = false) {
+/**
+ * @param {Record<string, any>} board
+ * @param {any[]} rows
+ * @param {{clears?: number, liftOnly?: boolean, response?: number}} options
+ */
+function replayGarbage(board, rows, { clears = 0, liftOnly = false, response } = {}) {
     if (!rows?.length || rows.length > board.boardGrid.length
         || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
             || !Number.isInteger(e.holeMask) || !e.color)) return null;
     const trial = new GameState();
     restoreBoardState(trial, {
-        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
+        lockedPieces: copyPieces(board),
     }, { adoptBoard: true });
-    if (settle) {
+    if (clears) {
         trial.level = board.level;
         trial.score = board.score;
         trial.lines = board.lines;
@@ -365,9 +418,11 @@ function replayGarbage(board, rows, settle, liftOnly = false) {
         trial.disableLevelProgression = board.disableLevelProgression;
         trial.lineClearCounts = { ...board.lineClearCounts };
     }
-    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: settle });
+    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: clears > 0 });
     if (!result?.success || result.topOut || result.overflowCells
-        || (liftOnly && result.settledSteps) || result.settleClearedRows.length !== (settle ? 1 : 0)) return null;
+        || (liftOnly && result.settledSteps) || result.settleClearedRows.length !== clears) return null;
+    if (response !== undefined && (!result.settleSummary || result.settleSummary.sendForPerfectClear
+        || maskArrayToBits(result.settleSummary.holeMask[0]) !== response)) return null;
     return trial;
 }
 
@@ -439,6 +494,38 @@ function sameSpawnQueue(game, view, rows) {
 }
 
 /**
+ * Prove the original single and the combined clear from the same settled
+ * position. Never apply the remaining row on top of a credited clear.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ * @param {any[]} rows
+ */
+function replayPartialSettle(game, player, view, rows) {
+    const board = player.gameState;
+    const saved = partialSettles.get(board.comboState);
+    if (!saved?.response || rows?.length !== 1 || game.matchConfig?.attackStyle !== 'standard'
+        || !board.disableLevelProgression || player.crowdStamps || saved.host !== game.network.hostSteamId
+        || game.matchConfig.minAttackLines !== MIN_ATTACK_LINES_DEFAULT || game.matchConfig.attackRules
+        || saved.round !== game.roundGeneration || saved.epoch !== game.migrationEpoch
+        || saved.life !== player._respawnSeq || saved.placement !== view.piecesPlaced
+        || !game._peerConsumedBursts.has(garbageBurstKey(saved.row))
+        || view.score !== saved.score || view.lines !== saved.lines || view.level !== saved.level
+        || view.linesUntilNextLevel !== saved.linesUntilNextLevel || board.lines !== saved.lines + 1) return null;
+    const both = [saved.row, rows[0]];
+    if (!sameSpawnQueue(game, view, both)) return null;
+    const start = { ...saved, boardGrid: rebuildBoardGridFromPieces(saved.lockedPieces) };
+    if (!sameWell(start.boardGrid, view.grid)) return null;
+    const first = replayGarbage(start, [saved.row], { clears: 1 });
+    if (!first || !sameWell(first.boardGrid, board.boardGrid) || first.score !== board.score
+        || first.linesUntilNextLevel !== board.linesUntilNextLevel
+        || Object.keys(first.lineClearCounts).some((n) => first.lineClearCounts[n] !== board.lineClearCounts[n])) {
+        return null;
+    }
+    return replayGarbage(start, both, { clears: 2, response: saved.response });
+}
+
+/**
  * The peer already spawned while the host was animating the same clear.
  * Catch up the missed spawn prediction only at the identical settled well.
  * Re-deal and replay the pending taps on a detached board and RNG.
@@ -451,23 +538,31 @@ function predictAfterCascade(game, state, player, view) {
     const board = player.gameState;
     const turn = view.interruptedClear;
     const combo = board.comboState;
+    const spent = game._peerConsumedBursts?.size;
     const rows = player.garbageQueue?.entries;
     if (!turn || view.currentPiece || view.piecesPlaced + 1 !== board.piecesPlaced
-        || !game._garbageDrainAll || !game._garbageIdempotentEnabled || game._peerConsumedBursts?.size !== 0
+        || !game._garbageDrainAll || !game._garbageIdempotentEnabled || (spent !== 0 && spent !== 1)
         || game.matchConfig?.garbageCancellation !== 'disabled' || game._desyncCount
         || state.attackSeq !== game._attackSeq || turn.hardDrop !== false || turn.actions?.length !== 0
-        || !combo || combo.complexity < 2 || turn.sequence !== combo.sequence || turn.sourcePiece !== combo.sourcePiece
+        || !combo || turn.sequence !== combo.sequence || turn.sourcePiece !== combo.sourcePiece
         || turn.twist !== combo.twist || turn.blind?.cells?.length
         || board._deferredHardDrop || board.inputQueue?.length
-        || view.score !== board.score || view.level !== board.level || view.lines !== board.lines
-        || view.linesUntilNextLevel !== board.linesUntilNextLevel || view.dropInterval !== board.dropInterval
+        || view.level !== board.level || view.dropInterval !== board.dropInterval
         || board.pieceRandomizer !== 'random' || !Number.isSafeInteger(view.pieceCursor) || view.pieceCursor < 0
         || !Array.isArray(view.nextPieces) || view.nextPieces.length !== board.nextPieces.length
-        || view.nextPieces[0] !== board.currentPiece.type || !sameSpawnQueue(game, view, rows)
-        || !sameWell(board.boardGrid, view.grid)
-        || predictedWaveDigest(board, combo) !== computeBoardDigest(turn.grid)) return false;
-    const trial = replayGarbage(board, rows, false, true);
+        || view.nextPieces[0] !== board.currentPiece.type) return false;
+    let trial;
+    if (spent) {
+        trial = replayPartialSettle(game, player, view, rows);
+    } else {
+        if (combo.complexity < 2 || view.score !== board.score || view.lines !== board.lines
+            || view.linesUntilNextLevel !== board.linesUntilNextLevel || !sameSpawnQueue(game, view, rows)
+            || !sameWell(board.boardGrid, view.grid)) return false;
+        trial = replayGarbage(board, rows, { liftOnly: true });
+    }
     if (!trial) return false;
+    const digest = predictedWaveDigest(board, combo);
+    if (!digest || digest !== computeBoardDigest(turn.grid)) return false;
     const rng = seededRandom(view.pieceCursor);
     trial.randomGenerator = rng;
     trial.pieceRandomizer = board.pieceRandomizer;
@@ -492,7 +587,8 @@ function predictAfterCascade(game, state, player, view) {
 
     // Normal snapshot adoption forgets these keys when the host spawns.
     for (const row of rows) game._peerConsumedBursts.add(garbageBurstKey(row));
-    applyRepair(game, player, trial, { rows, attack: state.attackSeq });
+    partialSettles.delete(combo);
+    applyRepair(game, player, trial, { rows, settle: spent === 1, attack: state.attackSeq });
     return true;
 }
 
@@ -582,7 +678,7 @@ export function tryPeerBoardRepair(game, state, view) {
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
     const lock = !rows?.length && queued?.length === 0 && Number.isSafeInteger(state.attackSeq)
         && state.attackSeq === game._attackSeq ? replayGravityLock(game, board, view.lastInputSeq) : null;
-    const trial = lock?.trial ?? replayGarbage(board, rows, settle);
+    const trial = lock?.trial ?? replayGarbage(board, rows, { clears: settle ? 1 : 0 });
     if (!trial) return false;
     if (settle && (trial.score !== view.score || trial.lines !== view.lines
         || trial.level !== view.level || trial.linesUntilNextLevel !== view.linesUntilNextLevel)) return false;
