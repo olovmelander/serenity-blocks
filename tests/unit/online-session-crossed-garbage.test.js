@@ -1,0 +1,228 @@
+import {
+    afterEach, beforeEach, expect, it, vi,
+} from 'vitest';
+import { applyGarbage } from '../../src/core/game.js';
+import { VERSUS_GARBAGE_OPTIONS } from '../../src/core/multiplayer/versus-rules.js';
+import { rememberLateAttack } from '../../src/core/multiplayer/ffa/late-garbage.js';
+import { checkPeerBoardAgreement } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
+import { MessageTypes } from '../../src/core/network/message-types.js';
+import { piecePool } from '../../src/utils/object-pool.js';
+import { advanceFrames, dropAtColumn, startPlaying } from './helpers/session-play.js';
+import { buildSession, disposeSession, installSessionDom } from './helpers/session-wire.js';
+
+let session;
+let host;
+let peer;
+let seat;
+let local;
+let remote;
+
+beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    installSessionDom(vi);
+    vi.stubGlobal('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+    ({ host, peers: [peer] } = session);
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' });
+    seat = host.players.get('P1');
+    remote = seat.gameState;
+    local = peer.getLocalPlayer().gameState;
+});
+
+afterEach(() => {
+    if (session) disposeSession(session);
+    session = null;
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+function rows(attackerId, attackSeq, holeMasks) {
+    return holeMasks.map((holeMask, lineIndex) => ({
+        type: 'line',
+        attackId: `r1-a${attackSeq}`,
+        attackSeq,
+        attackerId,
+        lineIndex,
+        holeMask,
+        variant: 'normal',
+        color: host.players.get(attackerId).color,
+        isLastInBurst: lineIndex === holeMasks.length - 1,
+    }));
+}
+
+function frame() {
+    const state = structuredClone(host.buildStateSnapshot());
+    state.snapshotSeq = Math.max(state.snapshotSeq, peer.snapshotSeq) + 1;
+    return state;
+}
+
+const view = (state) => state.players.find((player) => player.steamId === 'P1');
+
+function notice(from, targets, attackSeq, mask) {
+    return {
+        from: host.localPlayerId,
+        data: {
+            from,
+            targets,
+            targetCount: targets.length,
+            attackSeq,
+            attackId: `r1-a${attackSeq}`,
+            roundGeneration: 1,
+            migrationEpoch: 0,
+            lineMasks: [mask],
+            totalLines: 1,
+        },
+    };
+}
+
+async function crossedDrop(change, echoFirst) {
+    // The host spends an incoming row before receiving our drop. Our
+    // own outgoing burst is the next global sequence, not a second row.
+    session.wire.dropOutgoing = host.localPlayerId;
+    dropAtColumn(peer, 0);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local.piecesPlaced).toBe(2);
+    applyGarbage(remote, rows('P2', 1, [16]), VERSUS_GARBAGE_OPTIONS);
+    host._attackSeq = 2;
+    const early = frame();
+    const echo = notice('P1', ['H0', 'P2', 'P3'], 2, 512);
+    change?.(echo, early);
+    rememberLateAttack(peer, notice('P2', ['P1'], 1, 16));
+    if (echoFirst) rememberLateAttack(peer, echo);
+    peer.syncFromHost(early);
+    if (!echoFirst) rememberLateAttack(peer, echo);
+    expect(local.boardGrid.at(-1)[0].type).toBe('O');
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(remote.piecesPlaced).toBe(2);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    return frame();
+}
+
+it.each([true, false])('keeps only the incoming row across a hard drop, self echo first %s', async (first) => {
+    const state = await crossedDrop(null, first);
+    const { currentPiece, dropCounter } = local;
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    for (let i = 0; i < 2; i++) {
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('agree');
+        expect(local.boardGrid).toEqual(remote.boardGrid);
+        expect(local.currentPiece).toBe(currentPiece);
+        expect(local.dropCounter).toBe(dropCounter);
+    }
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+});
+
+it.each([
+    ['a missing echo', (echo) => { delete echo.data; }],
+    ['wrong sequence', (echo) => { echo.data.attackSeq = 3; echo.data.attackId = 'r1-a3'; }],
+    ['wrong sender', (echo) => { echo.from = 'P3'; }],
+    ['wrong epoch', (echo) => { echo.data.migrationEpoch++; }],
+    ['other attack', (echo) => { echo.data.from = 'P3'; }],
+    ['self targeted', (echo) => { echo.data.targets[0] = 'P1'; }],
+    ['conflicting lift', (_, early) => { view(early).grid.at(-1)[0].color = '#123456'; }],
+])('keeps the normal resync path for a crossed drop with %s', async (_, change) => {
+    const state = await crossedDrop(change);
+    const before = structuredClone(local.boardGrid);
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(local.boardGrid).toEqual(before);
+    expect(peer.network.packetStats.resyncRequestsSent).toBe(1);
+    session.wire.dropOutgoing = null;
+    session.wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
+    expect(peer.resyncInputFrozen).toBe(true);
+    session.wire.drain();
+    expect(peer.resyncInputFrozen).toBe(false);
+});
+
+async function crossedCascade() {
+    const columns = [8, 8, 6, 2, 0, 8, 5, 1, 6, 4, 4];
+    await columns.reduce((before, x) => before.then(() => {
+        dropAtColumn(peer, x);
+        return advanceFrames(vi, session.wire, 400);
+    }), Promise.resolve());
+    session.wire.dropOutgoing = host.localPlayerId;
+    dropAtColumn(peer, 0);
+    await vi.advanceTimersByTimeAsync(660);
+    session.wire.drain();
+    expect(remote.isProcessingPhysics).toBe(true);
+    host._attackSeq += 2;
+    seat.garbageQueue.enqueue([
+        ...rows('P2', host._attackSeq - 1, [1, 1, 1]),
+        ...rows('P3', host._attackSeq, [1, 1, 1]),
+    ]);
+    // Advance to the tail of the second wave without delivering snapshots.
+    await vi.advanceTimersByTimeAsync(384);
+    expect(local.piecesPlaced).toBe(13);
+    expect(remote.piecesPlaced).toBe(12);
+    expect(remote.lines).toBe(2);
+    expect(remote.boardGrid).toEqual(local.boardGrid);
+    peer.sendInput('rotate', { direction: 'right' });
+    peer.sendInput('move', { direction: 1 });
+    peer.syncFromHost(frame());
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(6);
+    return frame();
+}
+
+it('predicts a missed lift before the next drop and spends the queue once', async () => {
+    const state = await crossedCascade();
+    const { currentPiece, dropCounter } = local;
+    const cursor = local.randomGenerator.getState();
+    const pool = piecePool.active.size;
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    peer.syncFromHost(state);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+    expect(peer._peerConsumedBursts.size).toBe(6);
+    peer.syncFromHost(frame());
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+    expect(piecePool.active.size).toBe(pool);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.randomGenerator.getState()).toBe(cursor);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(224);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    peer.syncFromHost(frame());
+    expect(peer._peerConsumedBursts.size).toBe(0);
+    dropAtColumn(peer, 5);
+    session.wire.drain();
+    await advanceFrames(vi, session.wire, 720);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(remote.piecesPlaced).toBe(14);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.lines).toBe(remote.lines);
+    expect(local.score).toBe(remote.score);
+});
+
+it.each([
+    ['a newer authority', (_, state) => { state.migrationEpoch++; }],
+    ['a changed hole', (v) => { v.garbageEntries[0].holeMask = 16; }],
+    ['a partial burst', (v) => { v.garbageEntries.at(-1).isLastInBurst = false; }],
+    ['a pending drop', (v) => { v.interruptedClear.hardDrop = true; }],
+    ['a different first wave', (v) => { v.interruptedClear.grid.at(-1).fill(null); }],
+    ['a different final body', (v) => { v.grid.at(-1).fill(null); }],
+    ['a different cursor', (v) => { v.pieceCursor++; }],
+    ['a different preview', (v) => { v.nextPieces[2] = 'other'; }],
+    ['an unaccounted tap', (v) => { v.lastInputSeq--; }],
+    ['a busy local board', () => { local.isProcessingPhysics = true; }],
+    ['full cancellation', () => { peer.matchConfig.garbageCancellation = 'full'; }],
+])('defers a possible missed lift with %s', async (_, change) => {
+    const state = await crossedCascade();
+    change(view(state), state);
+    const before = structuredClone(local.boardGrid);
+    const history = structuredClone(peer.inputHistory);
+    const pool = piecePool.active.size;
+    const cursor = local.randomGenerator.getState();
+    expect(checkPeerBoardAgreement(peer, state, Date.now())).toBeNull();
+    expect(local.boardGrid).toEqual(before);
+    expect(peer._peerConsumedBursts.size).toBe(0);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(6);
+    expect(local.randomGenerator.getState()).toBe(cursor);
+    expect(piecePool.active.size).toBe(pool);
+    expect(peer.inputHistory).toEqual(history);
+});

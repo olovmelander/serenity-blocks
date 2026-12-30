@@ -231,7 +231,9 @@ export function checkPeerBoardAgreement(game, state, now) {
         && !hostView.awaitingSpawn && hostView.currentPiece && !hostView.interruptedClear
         && hostView.piecesPlaced >= own.piecesPlaced && hostView.lastInputSeq >= (game.inputSequence || 0);
     let verdict = falseTopOut ? 'differ' : history.compare(hostView, own);
-    if (verdict === 'differ' && tryPeerBoardRepair(game, state, hostView)) {
+    const missedSpawn = hostView?.interruptedClear && !hostView.currentPiece
+        && hostView.piecesPlaced + 1 === own?.piecesPlaced && hostView.garbageEntries?.length;
+    if ((verdict === 'differ' || missedSpawn) && tryPeerBoardRepair(game, state, hostView)) {
         history.record(own, generation);
         verdict = history.compare(hostView);
     }

@@ -16,7 +16,7 @@ export function random(min, max) {
  * Seeded random number generator for deterministic randomness
  * Used for theme generation to ensure consistent visual output
  * @param {number} seed - Seed value for random generator
- * @returns {Function} Function that returns pseudo-random numbers
+ * @returns {(() => number) & { getState(): number, setState(next: number): void, seed: number }}
  */
 export function seededRandom(seed) {
     let state = Number.isFinite(Number(seed)) ? Number(seed) : 1;
