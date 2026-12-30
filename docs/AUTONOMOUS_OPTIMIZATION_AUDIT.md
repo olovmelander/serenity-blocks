@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 00:32 CET, 7 h 28 min remaining. Last verified code commit `1cb4571d`. N2 is tested except the full suite in progress. Before committing check `N2-ci/time`, `python3 "$N/checksuite.py" N2`, `N2.sha`, `N2.patch` and staged changes. The N6 experiment is in `$N/lift` only.
+- Phase 2, 00:50 CET, 7 h 10 min remaining. Last verified code commit `1cb4571d`. N2 is tested except the full suite in progress. Before committing check `N2-ci/time`, `python3 "$N/checksuite.py" N2`, `N2.sha`, `N2.patch` and staged changes. The N6 experiment is in `$N/lift` only.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -22,7 +22,9 @@
 | N6 | Self echo, ffa/late-garbage.js | New N2 tail of 1584 ms, 727 ms queued behind a full state | A, moderate | Test both snapshot orders and a contradictory queue | Trial only |
 | N5 | Recovery, ffa/resync-input-barrier-adapter.js and transfer path | 63 of 69 long holds involved retries or earlier traffic | A, moderate | Test delivery and readiness separately under loss, never relax the fence | Inspect next |
 | N3 | Late input, ffa input batching | Previous 868 stale placements across configurations | A, high | Compare send and consumption on equivalent pieces, include duels and eight players | Pending |
-| N4 | CPU, allocations and lifecycle | Hypotheses only | A, low | Profile repeated boards, rematches, timers and cleanup | Pending |
+| N4 | CPU, ffa/peer-board-agreement.js | 12168 record writes for 13634 calls on a live trace | A, low | Reuse unchanged masks and skip redundant writes. Verify all cells, short grids, recency and round changes | Trial passed 200000 seeded checks |
+| N7 | Ordinary hard drop, ffa/late-garbage.js | P1 on 449434957 at 46840 ms held for 1120 ms when a row crossed the previous lock | A, high | Require both event orders, known queue, full board, counters, preview and landing | Pilot only |
+| N8 | Split attack with one settle, ffa/garbage-insert.js | P2 on 888754938 at 78920 ms held for 1312 ms. Only 36 spent locally, both 36 and 37 spent remotely | A, high | Check the surviving garbage colour and verify a single settle on both orders | Investigate |
 
 ### Session history
 
@@ -43,6 +45,10 @@
 - 00:16–00:25. Verified `9fb2c404`. Reproduced the 1584 ms N2 tail on the same connection. N2 passed 414 focused tests, including 17 new ones. Clean scoped lint, unchanged CI lint, type, deterministic, static and budget checks. Production build 56.81 s Vite time, 2489 modules and unchanged boot sizes. Artifact, boot and IP checks passed. Started the full suite at 00:25:51.
 - 00:26–00:31. A second trial, N6, initially missed an intervening queue. Stopped the prototype comparison, preserved the negative fixture and added explicit invalidation. Corrected a test that changed a cell already empty. All 14 new cases passed in isolation and the corrected 160-link comparison is running. No changes to the checkout from this trial. Completed N2 measurements below.
 
+- 00:32–00:35. Verified log `5cdfcdeb`. One isolated N6 worker encountered an incomplete fixture directory left by the abandoned draft. Moved that partial directory aside and restarted its remaining inputs from 3032405 in a fresh directory. Reconcile the full union with `python3 "$N/merge.py" pass6 n6 n6e`. No lost, substituted or rerolled links.
+- 00:34–00:44. The first history capture shadowed a local variable, then the decision check exposed missing initial spawns. Moved capture ahead of setup. The corrected trace matched the original link counters and every recorded verdict. N7 is isolated in `$N/ordinary`. The prototype passes 135 focused cases. A malformed preview was correctly classified as incomparable. Added separate tests for this and a mismatched preview tail on a comparable piece. The earlier red fixture requested a full resync.
+- 00:49–00:50. Checked the current N2 patch and both source hashes. The entire suite and N6 panel are still running. The N4 write-count test saw 16 calls instead of one on unchanged code. All 21 history tests passed in the prototype. Next verify the N2 suite, time N4 on a quiet machine and review N6 before any further changes to the checkout.
+
 ### N1 · The guest already dropped when the host inserted two bursts
 
 At −912 ms relative to the 1376 ms interruption, the guest had spent the four rows of attack 63 after dropping the L. The host had spent 63 and 64 together before receiving that drop. Both credited the same two lines. Attack 65 was the host's notice of that player's outgoing row. At snapshot 3993 the guest was on piece 30 at sequence 122, the host still on 29 at 118. Three differences triggered full recovery. Another incoming row, 66, crossed the next lock. Equal scores hid two missing rows.
@@ -62,6 +68,11 @@ The guest was dropping before the host received its commands. The host had alrea
 - Against the start across 160 paired profiles, 6547 → 5875 active holds and 6778 → 6054 repair packets. 2853088 → 2568672 ms aggregate wait (−9.97%, treat this time delta as noise under the 10% convention). p95 752 → 768 ms, p99 1008 → 992 ms. Peak 1376 → 1584 ms, holds over one second 69 → 57. 10000 paired bootstrap resamples of links, seed 301220262321, gave intervals of −373136 to −198336 ms total and −33 to +9 over one second. Stale 148 → 144, expired 115 → 151. 609 vs 585 predicted final row differences before publication, all 1920 published views agreed in each build.
 - Extra event instrumentation on 123 links found no late or expired commands within three seconds after a correction on that same guest in the same round. This does not rule out downstream effects. 12 cross profiles had 360 → 330 holds, 155760 → 137936 ms active, 720 stale both versions. All 17 additional completed flashes matched. 12 mixed games, eight rematches, 48 views across both protocols matched their guest versions on all recorded counters. See `stats.py`, `verify-flashes.py`, `breakdown.py` and `delays.py` under the working directory.
 - N6 lead. Link 1764256, third round P3 at 340856 ms. Of 1872 ms elapsed, 1584 ms were active. The first reply left after 924 ms, then took 934 ms including 727 ms behind a full state. The earlier lift was visible at snapshot 8976, sequence 163. A later host echo for the same player's attack advanced it to 164. The strict sequence equality lost the two existing rows. A controlled trial restored the same grouped cells, colour, score, pose, preview, counts and RNG at 8979 with all 42 previous samples unchanged. Internal garbage body labels can differ across insertions. Verify grouping, attack and hole patterns separately.
+
+### N4 and N7 · Trial evidence only
+
+- N4. `history-capture.sh "$N/control" 5397347 baseline` captured 27473 calls with three actual guest histories. SHA-256 of the decompressed trace `4af88674e03e702ed6baf364cce09ff8c4344b8c3d777e9e78de81cf5cade00a`. `history-bench.mjs` reproduced 11306 agreements, 520 differences and 1808 unknowns. Across those games, map writes 12168 → 1675, deletes 12638 → 644, encoded rows 571992 → 42803 and preview slices 24121 → 0. No grid identity shortcut. `history-fuzz.mjs "$N/control" "$N/hot"` checked 200000 generated cases with 20 seeds against the original class, including direct grid mutations and record order. No timing or FPS claim yet.
+- N7. On P1's original trace at 1166 the guest played a rotation, tap and drop on 65, then dealt 66 before the host received them. It lost exposure to attack 16. The trial retained all 43 previous observations. At 46104 the guest reached the host's eventual board, score and deal at input 272. 1120 → 0 ms at 46840. Across three games active wait was 19216 → 14448 ms and maximum 1120 → 800 ms. Wider validation pending.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 

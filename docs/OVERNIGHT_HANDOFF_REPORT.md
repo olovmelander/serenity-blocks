@@ -6,7 +6,9 @@
 
 **Verified in `1cb4571d`.** The saved 1376 ms interruption reproduced exactly. The host started replying after 160 ms, then the reply took 1215 ms with three retries. A local correction now reproduces the host’s order. The exact pause disappeared and the longest hold across these three games was 752 ms. The same link had one more stale command. 397 targeted tests passed. Type checking, deterministic simulation, CI lint, architecture, lifecycle and the production build passed. All 34097 tests passed with three existing skips. All 20 partition cases, 168 migrations and two refresh checks passed. In 480 simulated games the peak fell from 1376 to 1312 ms. Only one of the 160 connections changed, so the overall reduction in waiting was within noise. The second change is awaiting the complete test suite. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and recent commits for recovery.
 
-**Under verification at 00:32 CET.** The second change preserved the line flash and removed 672 active waits across the paired 480 games. The 512 completed host locks matched. Over-one-second holds fell from 69 to 57, but the peak rose to 1584 ms, p95 rose by one 16 ms tick and expired commands rose from 115 to 151. A separate trial targets that peak. Mixed versions passed 12 games. Live hardware checks are still needed.
+**Under verification at 00:50 CET.** The second change preserved the line flash and removed 672 active waits across the paired 480 games. The 512 completed host locks matched. Over-one-second holds fell from 69 to 57, but the peak rose to 1584 ms, p95 rose by one 16 ms tick and expired commands rose from 115 to 151. A separate trial targets that peak. Mixed versions passed 12 games. Live hardware checks are still needed.
+
+CPU trial, still outside the checkout. The same 13634 board comparisons reduced row encodings from 571992 to 42803. All verdicts matched, including after 200000 randomized checks. No desktop FPS claim. The audit lists the pending recovery and history work.
 
 ---
 
