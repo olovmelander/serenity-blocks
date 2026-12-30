@@ -3,9 +3,9 @@
 ## 30 December 2026 · Post-merge performance and stability
 
 - Session start 2026-12-30T11:40:30+01:00, Europe/Stockholm. The proposed ten-hour schedule is a planning estimate. No new fixed end time requested.
-- Phase one, reproductions and measurement. Current item is the CPU cost of cascade landings.
+- Implementation. Last verified code e7c8b7f7. Checking mode ownership, gamepad, audio and Stillfall as a single working tree, with separate staged path groups.
 - Verified starting point a99af9580f805cb36baadeb42f4e5b5a525fda1c, both main and origin/main. Previous branch ca5ec677 had the identical tree and no staged, unstaged or untracked work.
-- Local task branch `codex/serenity-smoothness-2026-12-30`. No changes to either published branch. Next compare event traces and stress repeated modes.
+- Local task branch `codex/serenity-smoothness-2026-12-30`. No changes to either published branch. Next verify the multiplayer packet comparison and lint cleanup.
 - Use Git history for subsequent checkpoints. Keep the two older reports below intact.
 
 ### Priorities and controls
@@ -23,6 +23,12 @@ The release verification for this exact tree passed 33,920 tests with three exis
 - 11:41 CET. Read AGENTS.md, architecture index, ADRs 0011/0016, handoff and multiplayer fence results. Source reference copied before editing. Baseline replays in progress. Original deadlines and publishing instructions belonged to completed sessions.
 - 11:58 CET. Verified 5a704adf. First ten-minute inspection and implementation pass. A1 staged for full verification. Typecheck, ratchet, architecture, lifecycle, boundaries, budget and release scripts, CI lint and Vite including boot closure, IP strings and Pages validation passed. Full Vitest running. Scratch candidates tested separately under /dev/shm/sb-20261230/dev, outside the release build. Next verify board ownership, gamepad focus, audio and Stillfall boot separately.
 
+- 12:08 CET. Verified 130d37d7 and e7c8b7f7. First full check passed 33,922 with three skips in 1,222.84 s. Vite took 69 s. Main 1,305.95 kB, gzip 388.33 kB. A2, A3, A4 and B1 staged, integrated suite and build started. Separate, disposable multiplayer candidate under test.
+- 12:11 CET. A1 commands were `npm run typecheck`, `node scripts/ts-ratchet-check.mjs`, `node scripts/architecture-fitness-check.mjs`, `npm run audit:theme-lifecycle`, `npm run check:boundaries`, `npm run check:release-gates`, `npm run perf:budgets:gate`, `node --single-threaded scripts/bench-offline-simulation.mjs --verify-only`, `npm run lint:ci`, `npm run build`, boot closure, IP strings and Pages validation plus `npm test -- --maxWorkers=2 --no-cache --reporter=verbose`. Vite runs on an isolated copy of the indexed paths with the local dependencies and the Git-verified playtest page. Omitted private MCP configuration and unshipped old music. Budget declaration check passed. The budget tool skips steady-state comparison without a committed idle capture.
+
+- 12:25 CET. A2–A4 and B1 integrated build passed in 67 s. B1 deferred a 57.64 kB chunk (14.77 kB gzip). Main measured 1,255.47 kB (375.98 kB gzip), 50.48 kB smaller than A1. Closure 1,298 → 1,248 KB. TS coverage 255 → 256 files. CI lint unchanged. Full suite in progress. Disposable A5–A11 not committed yet. Stage each group from the scratch source only after the integrated pass. The second group has its own complete gate.
+- Input and profile repeat pass included controller hotplug, corrupt and unreadable settings, Odyssey, Stillfall, local scores, replay writes, Steam preference coalescing and Breathwork. 264 passes across 21 files. No user profiles accessed. Rechecked stale Vite failure handling in src/utils/release-observability.js and importer retry in src/themes/theme-manager.js. Preserve the current live game when preload fails.
+
 ### Measured findings
 
 | ID | Subsystem and files | Evidence and impact | Class and risk | Action and evidence |
@@ -32,6 +38,14 @@ The release verification for this exact tree passed 33,920 tests with three exis
 | A3 | GamepadController.enableMenuNavigation, destroy | Four failures. Earlier sheets could take focus, even after teardown. 500 openings left 500 callbacks. | A, low | Retire the previous timer, preserve 100 ms delay and clear the Settings cooldown on destroy. 500 → 1 pending → 0 on close. 236 targeted passes. |
 | A4 | SoundManager.startOneShotBuffer, createTone and createRichTone | A failed start retained the sound, and partial layered setups escaped cleanup. | A, low | Disconnect only failed voice nodes. 2,000 fault injections retained 2,000 → 0 voices. Disconnections 0 → 4,000. Four red tests fixed, 136 related passes after including index.html in the disposable fixture. |
 | B1 | Stillfall, main menu and Records | Static import graph reached the full 92,439-byte puzzle source before selecting the mode. | B, medium | Separate tier and save IDs with parity guards. New static import assertion failed before the split. 39 focused tests passed after. Production sizes and first-play handoff pending. |
+| A5 | FFA snapshot-codec, host broadcast and SteamNetworking | The default binary broadcast discarded 1,835,351 per-piece record copies across 42,573 broadcasts. | A, medium | Build the second representation only if needed. A v2-only prototype did not reduce work on v1. Default v1 and opt-in v2 need separate fallback checks. |
+| M1 | FFA host recovery, reliable queue | 992 ms active wait in the four-seat fixture. A reliable keyframe already in flight blocked the repair. | C, high | No wire changes. Protect the shared baseline and exact ACK. A physical transport priority change needs independent testing on live clients. |
+| A6 | src/utils/cache and performance-utils | Cache module had no users. The only consumers of performance-utils imported throttle. | A, low | Remove unused caches and three eager batching or monitoring singletons with their classes. Preserve the active performance-monitor and throttle. Checked module, symbol, dynamic and glob references across 5,140 tracked source, test, tool and configuration files. |
+| A7 | SpatialNavigation, formatTime, texture cleanup, warp transition, playground vegetation setup | Existing lint debt includes coercion, switch defaults and ambiguous JS grouping. | A, low | Make each explicit. No TSL edits. Compare 18 timer inputs, 6,000 scores, 10,001 camera and iris states, 312 scene objects and 273 geometries. CPU output matched. No shader or GPU validation implied. |
+| A8 | GamepadController poll, checkConnectedGamepads, onGamepadDisconnected | Same model on the same index triggered an unintended hard drop, or stopped polling after a late disconnect. Three failed cases. | A, medium | Reset the old input in its own seat and latch held buttons. Three fixed cases and 500 player-two reconnects with an open player-one seat. 202 focused tests. |
+| A9 | BoardJuice frame ownership | A wrapped RAF ID of zero escaped destruction. Consumed IDs could be cancelled again. | A, low | Track pending handles only. Isolate unchanged spring math from the DOM driver. Six original motion hashes retained. |
+| A10 | CustomCursor.scheduleAnimationFrame | Zero scheduled twice. 241 distinct callbacks for 240 pointer samples. | A, low | Reuse callbacks and check explicitly for null. One callback, same request count and final CSS. 300 focused tests including A9. |
+| A11 | repeated-resource-lifecycle.test.js | Scratch stress lacked permanent repeat coverage. | A, low | Real Three objects with a simulated renderer, scene event emitter and audio graph. Two passing tests enforce balanced 1,000 scene starts and 2,000 failed sound starts. |
 
 ### A1 measurement
 
@@ -44,6 +58,23 @@ Node 24.22.3, CPU 1, same harness on the merge and the working revision. Seven a
 | 1,000 rows, 1,920 pieces, 200 clears | 1,996.47 (1,859.23–2,225.81) → 378.17 (363.14–424.58) | 4,472.57 → 1,474.90 | 22 → 18 |
 
 These CPU costs cover snapshot capture and two observations only. Sparse p99 ranges overlap. The original source and the candidate have identical 10,800-tick simulation digests. The extra stress probe alternated two BaseTheme instances with the heavy GPU ownership profile over 1,000 starts, using real Three meshes and a stub renderer. Each category counted 1,000 releases for 1,000 starts across texture, geometry, material, renderer and unsubscribe callbacks. No pending timers or recorded listeners. A probe that assigned an owned renderer to the default light profile instead left its two final renderers and subscriptions outstanding. Check any real light theme's ownership before treating that as a product defect. No theme changes.
+
+### Multiplayer trace controls
+
+Used the existing offline session-wire lab from the preceding multiplayer work. Three 120-second rounds per case, round seeds offset by 7,919, 16 ms steps, per-link impairment seeds offset by 541, 2 Mbps, 80–240 ms, 8% loss, 2% duplication, 15% reordering, 5% burst loss of length three. All actors are simulated in one process. No Steam or LAN verification. Observed result agreement on 48/48 player views, eight rematches, zero decoder and send failures and zero remaining timers after disposal.
+
+| Players, level | First seed, link seed | Max active recovery ms | Late move / rotate / drop | Host past the placement at send |
+| --- | --- | --- | --- | --- |
+| 2, 9 | 7938, 1217 | 1,008 | 62 / 14 / 26 | 47 / 102 |
+| 2, 9 | 7938, 855436 | 720 | 81 / 20 / 32 | 58 / 133 |
+| 4, 1 | 517564, 7434684 | 992 | 8 / 0 / 3 | 1 / 11 |
+| 8, 5 | 11953, 7434684 | 752 | 71 / 17 / 35 | 26 / 123 |
+
+At rejection the host was already one to three placements beyond the requested one in every case. Replaying a late move on the next piece would change gameplay. Four-seat P2 started waiting at 192,816 ms. READY arrived 208 ms later. A keyframe sent at 192,963 ms took 841 ms including retries. The repair and line clear were blocked behind it. The keyframe predated READY. Skipping future snapshots cannot recall it, and independently suppressing a keyframe can invalidate every subsequent delta on that peer. The longest duel wait includes 144 ms more when counting its own cascade. This is separate from the CPU cost of creating packets.
+
+### A5 packet comparison
+
+V1 control and revised, 42,573 broadcasts across four cases. 1,835,351 per-piece copies → 0. All 42,682 framed bodies (9,356,113 payload bytes including repairs) identical. V2 control and revised, 42,551 broadcasts. 1,708,214 copies → 0. 42,664 bodies, 9,114,777 payload bytes identical. Full JSON, debug, first broadcasts and repairs retained. A forced v1 encoding error exercised the complete JSON fallback. No change in simulated stall times, packet sizes, input traces or late rejection totals. Only randomly assigned handshake and record IDs differed in diagnostic metadata. The first V2 fixture selected a fixed eight-player seed in a four-player test and failed the seed assertion before play. Generated the same controlled rounds as v1 before selecting the transport. Assertions intact. 204 focused tests, 20 partition cases without conflicting awards and 84 migration/election checks on each protocol passed.
 
 ---
 

@@ -4,7 +4,7 @@
 
 The local follow-up starts from a99af958 on `codex/serenity-smoothness-2026-12-30`. CPU profiling and deterministic stress tests are in progress. The production version is unchanged. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and Git history for checkpoints.
 
-The first candidate reduced the dense Infinity landing probe from 1.996 ms to 0.378 ms across seven paired Node runs. Rapid reselection, focus, failed Web Audio starts and menu imports have separate reproductions. Check the newest commit before relying on any candidate. The first complete suite is still running.
+The first candidate reduced the dense Infinity landing probe from 1.996 ms to 0.378 ms across seven paired Node runs. Rapid reselection, focus, failed Web Audio starts and menu imports have separate reproductions. Check the newest commit before relying on any candidate. The first complete suite passed 33,922 tests with three existing skips. The landing change is committed as e7c8b7f7. A four-player replay reproduced 992 ms of recovery delay. All 48 result views agreed across twelve impaired matches. The queue issue remains open.
 
 ---
 
