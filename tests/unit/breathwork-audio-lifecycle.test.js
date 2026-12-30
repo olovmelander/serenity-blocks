@@ -194,6 +194,73 @@ describe('BreathworkAudioManager ownership', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('keeps a new buffering deadline if play settles after playing and waiting', async () => {
+        const manager = new BreathworkAudioManager();
+        const done = vi.fn();
+        manager.playVoiceWithCallback('intro', done);
+        manager.voiceAudio.onplaying();
+        manager.voiceAudio.onwaiting();
+        await flushMicrotasks();
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(done).toHaveBeenCalledWith(expect.any(Error));
+        expect(manager.isVoicePlaying).toBe(false);
+        expect(manager.finishVoice).toBeNull();
+        manager.destroy();
+    });
+
+    it('ignores a waiting callback from before Pause even when the element is reused', async () => {
+        const manager = new BreathworkAudioManager();
+        const done = vi.fn();
+        manager.playVoiceWithCallback('intro', done);
+        const staleWait = manager.voiceAudio.onwaiting;
+        manager.pauseAll();
+        manager.resumeAll();
+        await flushMicrotasks();
+        manager.voiceAudio.pause.mockClear();
+        staleWait();
+        await vi.advanceTimersByTimeAsync(4100);
+        expect(manager.voiceAudio.pause).not.toHaveBeenCalled();
+        expect(done).not.toHaveBeenCalled();
+        manager.voiceAudio.onended();
+        expect(done).toHaveBeenCalledOnce();
+        expect(manager.finishVoice).toBeNull();
+        manager.destroy();
+        staleWait();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('treats a synchronous media exception on resume as a failed voice, then accepts the next line', async () => {
+        const manager = new BreathworkAudioManager();
+        const failed = vi.fn();
+        const error = new Error('device unavailable');
+        manager.playVoiceWithCallback('intro', failed);
+        manager.pauseAll();
+        manager.voiceAudio.play.mockImplementationOnce(() => { throw error; });
+        manager.resumeAll();
+        await flushMicrotasks();
+        expect(failed).toHaveBeenCalledExactlyOnceWith(error);
+        expect(manager.isVoicePlaying).toBe(false);
+        expect(manager.finishVoice).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+        manager.playVoice('next');
+        await flushMicrotasks();
+        expect(manager.isVoicePlaying).toBe(true);
+        manager.destroy();
+    });
+
+    it('clears the failed cue and its volume subscription after play throws', async () => {
+        const unsubscribe = vi.fn();
+        const sound = { onVolumeChange: () => unsubscribe };
+        const manager = new BreathworkAudioManager({ getSound: () => sound });
+        manager.cueAudio.play.mockImplementationOnce(() => { throw new Error('cannot play'); });
+        manager.playCue('in');
+        await flushMicrotasks();
+        expect(manager.cuePlaying).toBe(false);
+        expect(unsubscribe).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+        manager.destroy();
+    });
+
     it('drops a late breath cue and cancels its pending play before the next breath', async () => {
         const manager = new BreathworkAudioManager();
         manager.cueAudio.play.mockImplementationOnce(() => new Promise(() => {}));

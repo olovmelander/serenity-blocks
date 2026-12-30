@@ -327,6 +327,7 @@ export class BreathworkAudioManager {
             if (completed || !isCurrent()) return;
             completed = true;
             this.cancelPlaybackWatch?.();
+            this.finishVoice = null;
             audio.onended = null;
             audio.onerror = null;
             this.isVoicePlaying = false;
@@ -349,7 +350,9 @@ export class BreathworkAudioManager {
     _startPlayback(audio, waitMs, fail) {
         this.cancelPlaybackWatch?.();
         let timeout;
+        let started = false;
         const ready = () => {
+            started = true;
             clearTimeout(timeout);
             timeout = null;
         };
@@ -361,7 +364,9 @@ export class BreathworkAudioManager {
         };
         this.cancelPlaybackWatch = cancel;
         const waiting = () => {
+            if (this.cancelPlaybackWatch !== cancel) return;
             timeout ??= setTimeout(() => {
+                if (this.cancelPlaybackWatch !== cancel) return;
                 audio.pause();
                 fail(new Error('Audio timed out'));
             }, waitMs);
@@ -369,7 +374,17 @@ export class BreathworkAudioManager {
         audio.onwaiting = waiting;
         audio.onplaying = ready;
         waiting();
-        Promise.resolve(audio.play()).then(ready, (error) => {
+        let playback;
+        try {
+            playback = audio.play();
+        } catch (error) {
+            playback = Promise.reject(error);
+        }
+        Promise.resolve(playback).then(() => {
+            // A playing event may already have cleared the initial deadline.
+            // A subsequent waiting event then owns a separate stall deadline.
+            if (!started) ready();
+        }, (error) => {
             // Pausing while play() is starting rejects the old attempt, even after a resume.
             if (this.cancelPlaybackWatch === cancel) fail(error);
         });
