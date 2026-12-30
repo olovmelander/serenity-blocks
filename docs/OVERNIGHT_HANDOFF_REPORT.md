@@ -1,5 +1,63 @@
 # Overnight handoff
 
+## 30 December 2026 · Recovering during a burst of lost replies
+
+### TL;DR
+
+- The reported four-player pause fell from 1440 to 1200 ms with identical board delivery time. The ordinary simulation measured 1184 ms.
+- The player can now repeat a small acknowledgement during a long recovery after replaying at least six inputs. It never repeats the moves themselves.
+- Overall interruption time was essentially flat. Across 80 four-player connections the number of pauses over one second went from 29 to 30. The longest on the 16 additional links was 1536 ms in both versions.
+- All 1068 player views agreed on the published results across 267 rounds per version. All 33983 executed tests passed. Three existing skips remain.
+- Verify on real Steam relays before release. Local change `999e02fc` on `codex/serenity-smoothness-2026-12-30`. No push or deployment.
+
+### Before versus after
+
+The clock below measures time without control while the player was alive and had a playable piece. The four-player tests used three two-minute games per connection with two rematches. Same game and network seeds, 2 Mbps upload, 80–240 ms one-way delays, loss bursts, duplication and reordering. These are simulated sessions running in one process.
+
+| Measure | Starting commit 7110c66a | After |
+|---|---:|---:|
+| Reported pause, same repair delay | 1440 ms | 1200 ms |
+| Reported pause in ordinary simulation | 1440 ms | 1184 ms |
+| Original 64 links, p95 / p99 / maximum | 752 / 976 / 1440 ms | 752 / 976 / 1392 ms |
+| Original 64 links, total active hold time | 1212320 ms | 1218960 ms |
+| Original 64 links, holds over one second | 19 | 21 |
+| Additional 16 links, p95 / p99 / maximum | 768 / 1088 / 1536 ms | 768 / 1088 / 1536 ms |
+| Additional 16 links, holds over one second | 10 | 9 |
+| All 80 links, stale placements rejected | 81 | 70 |
+| All 80 links, predictions with different final rows | 315 | 308 |
+| All 80 links, published result views agreed | 960 / 960 | 960 / 960 |
+| Nine other player-count and protocol checks | 108 / 108 | 108 / 108 |
+
+Changed traffic can alter which later packets the simulator loses. With the new replies using a separate copy of the loss pattern, only the reported connection changed. The 16.7% gain is specific to the matched incident. The aggregate change in interruption time across all 80 links was +0.44%, within variation. No general improvement in latency or stale inputs has been established.
+
+### Completed improvement
+
+- **Multiplayer recovery** · `999e02fc` · Tier B. In round two on link 9443919 the first two fast replies disappeared and the ordered reply took three retransmissions. The host received the answer 240 ms sooner. The original delivery path remains available.
+- The broader prototype added 56 packets and produced 28 pauses over a second on the 64 links. It was discarded. The final version added five packets totaling 1838 bytes. No change to movement timing, board rules, graphics, Steam settings or packet formats.
+- Ten new regression cases. All 131 focused checks passed. In 288 paired fixed-loss cases across both protocols, 12 pauses shortened by 208–304 ms, 276 stayed equal and none lengthened. All 20 partition cases, 168 election and migration checks and two snapshot refresh checks passed.
+
+The full offline suite passed in three groups, covering every tracked test file once. An earlier parallel run exceeded three time limits. Rainbark, Spring geometry and the protocol source check all passed in isolation without changing their limits. Type, import, architecture, lifecycle and release gates passed. CI lint matched the existing 31-error baseline. Changed JavaScript files were clean. Deterministic Standard, Infinity and cascade outputs matched. Production Vite build 76 s. Main script 1256.73 kB, gzip 376.33 kB. Entry and main static closures 12 and 1249 KB. Eleven mixed-import warnings and two chunks above 1700 kB remain (Shifting Sands and Odyssey reveal). Boot closure, IP scan and local Pages artifact checks passed. The budget gate had no idle baseline. The release checker still warns about the Steam AppID and privacy contact.
+
+| Trend | Passed / failed / skipped | Matched incident | Original 64 links, p99 / maximum |
+|---|---|---|---|
+| 30 December, burst recovery | 33983 / 0 / 3 | 1440 → 1200 ms | 976 / 1392 ms |
+
+### Morning verification checklist
+
+1. **3 minutes.** Use four Steam clients on the same build. Start online FFA at level 1, two-minute timer, default theme and unchanged High settings. Capture host and one guest's network events.
+2. **7 minutes.** Play three rounds with two rematches. On the guest, move, rotate and hard drop through successive line clears. If a link simulator is available, reproduce 80–240 ms one-way delay and bursts of three losses on the guest. Compare winner, scores and boards after each round. Verify that controls resume and a late reply never applies a repair twice.
+3. **4 minutes.** Compare request IDs in the traces. After six or more replayed commands, only the first repeated request can enable up to two extra bare replies at least 50 ms apart. A shorter replay should add none. A clean connection may never need recovery. If control sticks or repairs repeat, save both traces and test `git revert 999e02fc` on a separate local branch.
+
+### Remaining work and recommendations
+
+1. Inspect returning board transfers in `src/core/multiplayer/ffa/resync-coordinator.js` and `resync-payload.js`. Links 77681761 and 6388077 each needed two retransmissions. Measure the effect of loss on small repairs while preserving a single authoritative application.
+2. Confirm actual relay delays, packet sizes and upload contention before changing transport policy. The 1536 ms case also waited 460 ms between host acceptance and sending the board while the recovering player's own physics finished.
+3. Trace rejection reasons in `src/core/steam/steam-networking.js`. Send and decode failures were zero, but the simulated validator continued rejecting traffic.
+4. Compare predicted and authoritative boards at matching simulation ticks. Keep the guard that prevents late commands from moving the next piece.
+5. Test controller response and high-refresh frame pacing on a gaming PC. Live Steam, GPU behavior and packaged Electron were unavailable. No committed reverts or remaining implementation work in this change.
+
+---
+
 ## 30 December 2026 · Giving a slow recovery reply time to arrive
 
 ### TL;DR

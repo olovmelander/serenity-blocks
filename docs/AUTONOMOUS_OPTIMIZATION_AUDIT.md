@@ -1,5 +1,107 @@
 # Autonomous optimization audit
 
+## 30 December 2026 · Burst loss during four-player recovery
+
+- Targeted phone follow-up, started 2026-12-30T15:54:41+01:00 in Europe/Stockholm. No new deadline.
+- Clean start on `codex/serenity-smoothness-2026-12-30` at `7110c66a805d3dcb9206810dddd10e2733c95269`. Both main refs were `a99af958`.
+- Last verified code commit `999e02fc`. B1 verified offline. Verified at 2026-12-30T17:07:58+01:00. No timed work remaining. Next inspect retransmitted board transfers and confirm the behavior on Steam.
+
+### Finding and decision
+
+| ID | Subsystem and file | Evidence and impact | Tier and risk | Decision, verification and status |
+|---|---|---|---|---|
+| B1 | FFA board recovery, `src/core/multiplayer/ffa/resync-input-barrier-adapter.js` | On link 9443919, two fast replies fell into a burst. The ordered reply required three retransmissions. P1 could not control a playable piece for 1440 ms. | B, small traffic and timing change | Pace up to two additional copies on live host confirmations. The matched pause fell by 240 ms. Regression, fixed loss, simulated multiplayer and offline checks below. Live relays unverified. |
+| B2 | Ordered host traffic, `src/core/multiplayer/ffa/presence.js` and `src/core/network/network-impairment.js` | A discarded prototype on 2749139 reached 1472 ms. A heartbeat blocked P2's repair for 867 ms. The final implementation matched all 38 original holds on this link. | C, loss of a heartbeat can affect host migration | Investigate preserving host contact without blocking a repair. Keep current delivery guarantees until partition, migration and live relay tests establish safety. No heartbeat changes. |
+
+### How the reported case was reproduced
+
+The game ran four independent in-process sessions on the existing test wire, with live gameplay, binary snapshots and simulated time in 16 ms steps. Each link played three two-minute level 1 FFA rounds with seeds 517564, 525483 and 533402, including two rematches. Protocol 1. Each actor has a 2 Mbps upload queue, with each packet charged before loss. Impairment uses 80–240 ms one-way delay, 8% loss, 2% duplication, 15% reordering and 5% chance of three consecutive unreliable losses. Control and updated code use identical policies. The resulting commands can differ once players see different boards. All durations in this replay are simulated. Active pauses exclude dead players, absent pieces and ongoing physics.
+
+On 9443919 in round two, P1 froze at 204016 ms for request `rib_4d40_p`. The request named sequence 469. The peer replayed six commands in a 1162-byte batch. Host and player already had sequence 475 when control froze. The peer saw a live acknowledgement at +112 ms. That did not mean the host had received the peer's reply.
+
+| Offset | Observed event |
+|---|---|
+| +43 ms | First ordered READY took 2 ms of upload and 1158 ms of independent delay with three retransmissions. Its fast copy started a loss burst. |
+| +528 ms | The repeated request prompted another ordered READY. Its 675 ms delay included 558 ms behind the first. Its fast copy was lost too. |
+| +656 ms | The first paced copy was the last packet lost in the burst. In the control, that loss affected a later ping. |
+| +720 ms | The next paced copy took 247 ms. The host accepted the reply at +976 ms instead of +1216 ms. |
+| Repair | The returning board did not wait behind another message. To separate the reply gain from its new random delay, a third run used the original impairment draw for this repair alone. |
+
+| Link 9443919 | Active hold | Including 48 ms of physics | Repair upload + independent + ordered delay | All active holds on this link |
+|---|---:|---:|---|---:|
+| Unchanged | 1440 ms | 1488 ms | 31 + 230 + 0 ms | 22336 ms |
+| Revised, native draws | 1184 ms | 1232 ms | 31 + 220 + 0 ms | 21456 ms |
+| Revised, matched repair | 1200 ms | 1248 ms | 31 + 230 + 0 ms | 21712 ms |
+
+The matched change is 240 ms (16.7%). The native change was 256 ms (17.8%). The matched draw also influences later traffic, so it only isolates the identified event. That run had two holds over one second compared with one in the original. The earlier cases on 6054883 (P1, 359960 ms), 7434684 (P2, 192816 ms) and 94828 (P3, 159232 ms) stayed at 896, 432 and 1216 ms respectively.
+
+### Implementation and rejected alternatives
+
+- The original PREPARE must stage a replay of at least one full command window. The threshold reuses the existing six-command bound from `ffa/drop-hint.js`. The first repeated PREPARE can then open one window only after a successful ordered reply on a live predicting board with the exact input already acknowledged. A fresh confirmation can trigger a bare copy at least 500 ms after the original and 125 to under 250 ms after the repeat. At most two, spaced by at least 50 ms. The state belongs to this barrier via a WeakMap. Another repeat retires the window.
+- Host, round, active session, pending repair and prediction guards apply. No commands in the extra packets. The existing ordered path, host validation and input checks still determine the repair. No added timer, wire format, gameplay, graphics, save or dependency changes. See ADR-0014.
+- In disposable trials one extra copy was lost and the 1440 ms freeze remained. Sending sooner reduced this case to 1072 ms but a previous incident reached 1568 ms. The retained window allows the normal reply to arrive first and limits traffic. No trial code entered Git.
+- The regression initially failed on the unchanged code because no fast copy arrived on the first eligible snapshot. Ten new cases in `tests/unit/online-session-board-recovery.test.js` cover three lost fast copies, a shorter replay that must send nothing extra, late originals, exact sequence, migration, inbound repair, round change, expiry, fixed ticks, bounded repeats and send failure.
+- The controlled sweep used one acknowledged move followed by zero or six unacknowledged moves, four players, 80/160/240 ms fixed one-way delay, 0/320/640/960 ms extra ordered delay and 0–5 successive fast losses. Each protocol had 6 shorter and 138 equal holds, none longer. No replay meant no differences. With a full replay and 960 ms of extra delay, two losses saved 272–304 ms and three losses saved 208–240 ms at all three one-way delays. Each run required a single repair, board equality and cleanup. An early scratch runner was edited while active, causing shell errors after the checks. The frozen runner reproduced the earlier prototype results byte for byte. The expanded final sweep passed all 576 runs.
+
+### Why the retry is limited
+
+The initial design allowed small or empty replays. The 64 original network seeds produced 56 additional fast packets costing 20586 bytes, including 51 sent after the host had already received a valid reply. Holds above one second worsened from 19 to 28. A paired bootstrap of 10000 samples by link gave a 95% change interval of +2 to +17. One prototype hold lasted 1472 ms behind a heartbeat. Repeating the 32 affected links with separate random draws for just the extra traffic reproduced all 38 baseline holds on that connection. A new small-replay regression failed on the prototype.
+
+A full window must compete with READY on the same ordered connection. Restricting the extra copies to that backlog cut them from 56 to 5 (91% fewer), totaling 1838 bytes. The affected replays had six, six, six and seven commands. Three copies went out after host acceptance. The other two were the reported case. The first affected hold was shorter on one link and unchanged on three. Sixty of 64 links matched the original measurements exactly. The prototype was discarded before commit.
+
+### Matched runs
+
+| Protocol 1, three rounds per link | Original 64 | Final 64 | Original 16 additional | Final 16 additional |
+|---|---:|---:|---:|---:|
+| Cumulative active hold, ms | 1212320 | 1218960 | 285872 | 285824 |
+| Holds / over 1000 ms | 2781 / 19 | 2802 / 21 | 649 / 10 | 650 / 9 |
+| p95 / p99 / maximum, ms | 752 / 976 / 1440 | 752 / 976 / 1392 | 768 / 1088 / 1536 | 768 / 1088 / 1536 |
+| Board chunks / queued chunks | 2843 / 743 | 2867 / 749 | 678 / 181 | 691 / 180 |
+| Ordered wait, ms | 96088 | 96119 | 24013 | 24317 |
+| Host bytes | 1654344633 | 1655423660 | 414230330 | 413696496 |
+| Late placement rejections | 63 | 55 | 18 | 15 |
+| Predicted boards differing from the final host row capture | 251 | 248 | 64 | 60 |
+| Published result views agreed | 768 / 768 | 768 / 768 | 192 / 192 | 192 / 192 |
+
+Total active interruption changed by +0.55% on the original links (95% paired interval −7152 to +26816 ms) and −0.02% on the 16 additional links. The former had two more holds above a second (interval 0 to +5), the latter one fewer. Across all 80 links that count was 29 → 30. The changes do not establish a general improvement. Use the matched event and fixed-loss sweep for the specific benefit. The 16 new links were drawn before validation using Python Random(14403012) and sample(range(10000000,99999999),16). They added one paced reply, after acceptance.
+
+The impairment planner consumes a shared random stream per sender. Sending even one extra packet can change later packet losses and inputs. A diagnostic forked only the new copies' random and burst state at the first new packet per request. It preserved upload time and normal delivery. Four of five affected links then matched all original metrics. Only 9443919 changed, with a 1184 ms active hold and four fewer stale movement rejections. This sensitivity check cannot replace ordinary simulations.
+
+All 240 rounds and 160 rematches per version completed. No stuck end state, send or decoding failures. After 20 simulated seconds no callbacks remained. On the 64-link set, the validation failure counter was 473596 → 473320. It includes rejected packets. The runs did not break it down by rejection reason. All 55 final stale placement rejections occurred one placement after the target, 13 already behind at first send. Do not relax that check. The independently predicted end boards are a separate measurement from agreement on published results.
+
+Nine more scenarios including level 9 duels, level 5 eight-player games and protocol 2 four-player games matched all original metrics, with 108/108 published views agreed per version. The revised code passed 20 winner partition cases, 84 migration and recovery cases per protocol and both snapshot refresh checks on the simulated wire.
+
+### Next investigations
+
+1. On link 77681761 P2 in round two at 164192 ms, both versions reached 1536 ms of active hold (1616 ms including physics). The host accepted sequence 141 at +240 ms, observed the player's physics still running at +512 ms, and started the board at +700 ms. It spent 36 ms uploading and 866 ms in transit with two retransmissions. On 6388077 P3 at 328920 ms the 1392 ms hold included a 33 + 864 ms repair, also with two retransmissions. Neither waited behind another packet. Inspect `ffa/resync-coordinator.js` and `ffa/resync-payload.js` before considering a bounded retry for small board transfers. Check for duplicate application, extra bytes and older hosts. Keep authoritative capture and sequence checks.
+2. Repeat the controlled losses over real Steam relays before changing transport policy. Confirm that duplicate no-delay packets do not crowd out inputs.
+3. Align prediction and host state by round, piece and tick before treating end-board differences as gameplay divergence. Compare validation counters by rejection reason without adding production logging.
+
+### Verification and reproduction
+
+- Linux, Node 24.22.3 and Vitest 4.1.12 in the CPU-limited cloud environment. Control files were copied from the original checkout before edits. The revised game-only replay copy differed in the two intended source files. Both and the regression test were byte-checked against the working tree. Test profiles were disposable.
+- All 131 tests in the focused files passed. `npm run typecheck`, `node scripts/ts-ratchet-check.mjs` (257), `node scripts/architecture-fitness-check.mjs`, `npm run audit:theme-lifecycle`, `npm run check:boundaries` (2687 modules), `npm run check:release-gates` and `npm run lint:ci` passed. Existing lint baseline 31 errors, 2773 warnings and no fatal errors. ESLint on all three changed JavaScript files was clean. `npm run perf:budgets:gate` passed with no committed idle baseline to compare. Release warnings remain for the Steam AppID and privacy contact.
+- `node --single-threaded scripts/bench-offline-simulation.mjs --verify-only` matched the untouched checkout byte for byte for seed 8088, 10800 ticks each of Standard and Infinity and the deep cascade [995, 0]. No changes to deterministic gameplay or visuals.
+- With simulations running in parallel, the first suite hit the 250 ms Rainbark timing guard and the timeouts for the protocol source scan and Spring geometry. The suite also overlapped the refinement, so a clean rerun covered every file again after the simulation runs. All three passed unchanged in a separate worker (88, 13155 and 32498 ms for those tests). The full final run passed 33983 tests with three existing skips and zero failures. The union of the three shards matched all 1764 tracked test files exactly. Shard durations 111.43 s, 52.21 s and 1012.59 s. No thresholds, skip lists or timeout settings changed.
+- Production Vite build 76 s. Main script 1256.73 kB, gzip 376.33 kB. Entry and main static closures 12 and 1249 KB. Eleven mixed-import warnings and two chunks above 1700 kB remain (Shifting Sands and Odyssey reveal). Boot closure, IP scan and local Pages artifact checks passed. The isolated build used the tracked sparse checkout in temporary memory because the workspace disk was nearly full. The CI playtest page matched its Git blob. No deployment.
+
+```bash
+node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{online-session-board-recovery,online-session-drop-hint,ffa-resync-input-barrier,ffa-resync-input-barrier-integration}.test.js
+node_modules/.bin/eslint src/core/multiplayer/ffa/{drop-hint,resync-input-barrier-adapter}.js tests/unit/online-session-board-recovery.test.js
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/high-coast-prepared-session.test.js tests/unit/painted-ages-prepared-session.test.js
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/rainbark-bake.test.js tests/unit/protocol-wire-source-contract.test.js tests/unit/session-geometry.test.js
+npm test -- --maxWorkers=3 --no-cache --reporter=verbose --exclude='tests/unit/high-coast-prepared-session.test.js' --exclude='tests/unit/painted-ages-prepared-session.test.js' --exclude='tests/unit/rainbark-bake.test.js' --exclude='tests/unit/protocol-wire-source-contract.test.js' --exclude='tests/unit/session-geometry.test.js'
+npm run build
+npm run check:boot-closure
+install -D -m 644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+The accompanying `Serenity-Blocks-Burst-Ready-2026-12-30.zip` contains the offline reproduction scripts, seeds, summaries, checksums and incremental Git bundle. From the extracted kit use `bash run.sh "$BEFORE" "$AFTER" incident` with the original and updated checkout paths, then replace `incident` with `matrix`, `recovery`, `cross`, `panel`, `extra` or `coupled`. The latter runs just the affected links by default. See the kit README for setup. No live Steam, packaged Electron, graphics or high-refresh measurements. The Electron binary was unavailable offline.
+
+---
+
 ## 30 December 2026 · Slow four-player recovery replies
 
 - Session start 2026-12-30T14:57:52+01:00, Europe/Stockholm. Targeted phone follow-up, no new deadline.
