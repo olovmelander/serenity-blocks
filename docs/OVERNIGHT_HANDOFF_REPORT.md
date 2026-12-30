@@ -1,5 +1,62 @@
 # Overnight handoff
 
+## 30 December 2026 · Keeping control when incoming rows cross a drop or a cascade
+
+### TL;DR
+
+- Both reported 1,408 ms pauses disappeared when replaying the same lead-up. In each isolated test the affected player's worst remaining pause was 752 ms across three matches.
+- With all changes enabled from the start, those players' longest pauses were 752 and 800 ms. The second player spent 480 ms more waiting overall.
+- Across 112 four-player links, holds over one second fell from 51 to 48. Total time without control was effectively flat. Late placement rejections rose from 98 to 110.
+- All 49 observed corrections matched the host. Published results agreed in 1,452 of 1,452 player views per version. Real Steam relay testing is still needed.
+- 34,019 tests passed with three existing skips. Production build and artifact checks passed.
+- Local change `52d1a7db` on `codex/serenity-smoothness-2026-12-30` from `681e976c`. No push or deployment.
+
+### Before versus after
+
+The simulation ran three two-minute games with two rematches per connection. It used the same starting seeds and player policy, 2 Mbps upload, 80–240 ms one-way delay, loss, bursts, duplicates and reordering. With both fixes enabled the second replay changes earlier. An additional isolated run delayed activation until just before each incident to compare the same lead-up.
+
+| Measure | Before | After |
+|---|---:|---:|
+| P3 on 3800087, total / worst time without control | 7,456 / 1,408 ms | 3,552 / 752 ms |
+| P1 on 8353876, total / worst time without control | 8,576 / 1,408 ms | 9,056 / 800 ms |
+| Original 96 links, pauses over one second | 36 | 35 |
+| Fresh 16 links, pauses over one second | 15 | 13 |
+| Combined 112, total time without control | 1,999.824 s | 2,004.016 s |
+| Combined 112, p95 / p99 / maximum pause | 752 / 1,024 / 1,408 ms | 752 / 1,008 / 1,376 ms |
+| Combined 112, predicted final boards with different rows | 421 | 429 |
+| Late commands rejected on those links | 98 | 110 |
+| New regression file | 3 failed, 18 passed | 21 passed |
+
+Trend for the same 96 connections, 30 December. Peak pause 1,408 → 1,376 ms, p99 unchanged at 992 ms, total time without control 1,713.488 → 1,717.792 s (+0.25%). The wider results are too variable to claim a general speedup. The targeted benefit is avoiding an unnecessary stop for a board download at two verified points in play.
+
+### Completed improvement
+
+Both changes are in `52d1a7db`, Tier A, four-player recovery. No game rules, network packet formats, input timing, visual effects, dependencies or stored settings changed.
+
+- **Hard drop.** The host used two consecutive attack numbers for one incoming row and the player's own outgoing attack. The peer now recognizes the outgoing confirmation and restores only the verified incoming row. The next piece matched on both sides at 23 lines and 9,730 points.
+- **Cascade.** The player had already spawned the next piece when the client learned of six incoming rows. The client can now check the settled well, replay the insertion and outstanding controls on a copy, then apply those rows once before the next drop. Both sides reached 82 lines and 36,940 points. Ambiguous cases still request a board.
+- **Checks.** All 223 focused tests, 20 partition cases, 168 migration cases and two refresh tests passed. The wider comparison covered 363 games per revision. Eight of nine extra player-count and protocol comparisons had identical metrics. One four-player V2 test added 1,440 ms of total interruption across three games. No send or decode failures. Validation rejections remain under simulated impairment.
+- **Engineering.** Type checking, CI lint and architecture gates passed. The repository retains its 31 existing lint errors. Standard, Infinity and cascade verification matched the original byte for byte. Vite built in 71 seconds. Entry and main startup dependencies were 12 KB and 1,249 KB respectively. Existing mixed-import and large-chunk warnings remain.
+
+### First 15 minutes on a gaming PC
+
+- **0–3 min.** Set up four machines on the same revision with Steam relay networking, FFA, two-minute timer, level 1 and garbage cancellation off. Keep the existing theme and graphics settings. Start recording each player's screen.
+- **3–8 min.** Trade attacks as a player finishes a clear and immediately hard drops. Repeat with two opponents sending successive bursts during a multi-wave clear. Rotate and move before dropping. Check that the rows, colors and holes appear once, the new piece keeps its position and input continues. Compare line totals and the next settled board with the host.
+- **8–12 min.** Play two rematches. Leave as host during a clear on the last one. Check that nobody inherits a previous burst, all peers agree on results, controls unlock and only the new host can restart.
+- **12–15 min.** Compare recordings and note which player, attack, piece and input preceded any pause. If a new duplicate row or an incorrect board appears, isolate with `git revert 52d1a7db` on a test branch and repeat the same sequence.
+
+### Remaining work in priority order
+
+1. Reproduce the separate 1,376 ms pause on link 6243204, P3 in round 2. The peer had spent attack 57 but the host still showed both 57 and 58. Test whether both can be replayed safely from an earlier board in `src/core/multiplayer/ffa/late-garbage.js`. Replaying already counted damage would corrupt the score.
+2. Trace the 100 of 110 late commands sent on the intended piece before the host advanced. Compare input send and receive times with gravity locks in `src/core/multiplayer/ffa/input-defer.js`. Keep rejection of commands for old pieces.
+3. Investigate three retries on each of links 374521680 and 7101887. Compare delivery time and bandwidth in `src/core/steam/steam-networking.js` before changing retry behavior.
+4. Compare the last predicted grids with published results in `src/core/multiplayer/ffa/result-boards.js`. The two can still differ before the final board arrives.
+5. Check on real relays under effects load. CPU simulations cannot measure desktop frame pacing, independent machines or Steam routing. No code change was reverted. No gameplay or visual tuning was attempted.
+
+See `docs/AUTONOMOUS_OPTIMIZATION_AUDIT.md` for evidence. The local archive `Serenity-Blocks-Crossed-Rows-2026-12-30.zip` contains both reports, a Git bundle, the fixture, exact reproduction commands and compact results.
+
+---
+
 ## 30 December 2026 · Keeping control when late garbage clears a line
 
 ### TL;DR
