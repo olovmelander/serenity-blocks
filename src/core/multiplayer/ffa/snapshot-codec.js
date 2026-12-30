@@ -16,6 +16,7 @@
 
 import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
+import { preferDeltaDuringReplay } from './resync-input-barrier.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { captureBlindSnapshot } from '../../blind.js';
@@ -220,6 +221,9 @@ export function broadcastStateSnapshot(game) {
     const state = gridOnly ? buildStateSnapshot(game, true) : game.buildStateSnapshot();
     rememberBroadcastState(game, state);
     const skipPeers = game._getDownloadJoinBlockedPeers();
+    const options = {};
+    if (skipPeers.size) options.skipPeers = skipPeers;
+    if (preferDeltaDuringReplay(game)) options.preferDelta = true;
     const prepareJson = gridOnly ? () => ({
         ...state,
         players: state.players.map((player) => ({
@@ -230,7 +234,7 @@ export function broadcastStateSnapshot(game) {
     game.network.broadcastSnapshot(
         MessageTypes.GAME_STATE_FULL,
         state,
-        skipPeers.size > 0 ? { skipPeers } : {},
+        options,
         prepareJson,
     );
 }

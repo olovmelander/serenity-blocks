@@ -47,8 +47,8 @@ function expectRetired(game) {
 }
 
 describe('recovering one board while another player clears', () => {
-    async function room() {
-        session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+    async function room(peerIds = ['P1', 'P2']) {
+        session = await buildSession(vi, { peerIds });
         const { host, peers: [peer], wire } = session;
         await startSessionMatch(vi, session);
         const remote = host.players.get('P1');
@@ -250,6 +250,108 @@ describe('recovering one board while another player clears', () => {
         host.broadcastGameState();
         wire.drain();
         expect(network.packetStats.keyframesSent).toBe(keyframesSent + 2);
+    });
+
+    // The host processes an in-flight command after issuing PREPARE. The
+    // peer gets PREPARE before the first full frame acknowledging it, so
+    // the same command is replayed just ahead of both copies of READY.
+    async function holdReady() {
+        const state = await room(['P1', 'P2', 'P3']);
+        const {
+            host, peer, remote, wire,
+        } = state;
+        expect(peer.sendInput('move', { direction: -1 })).toBe(true);
+        peer.flushInputBatch();
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_PREPARE);
+        expect(remote.lastInputSeq).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(83);
+        host.network.forceNextSnapshotKeyframe('P1');
+        host.broadcastGameState();
+        await vi.advanceTimersByTimeAsync(125);
+        wire.drain(5000, MessageTypes.GAME_INPUT_BATCH);
+        expect(peer.resyncInputFrozen).toBe(true);
+        const replay = JSON.parse(wire.pending[0].serialized).payload;
+        expect(replay.inputs[0].seq).toBe(1);
+        await vi.advanceTimersByTimeAsync(127);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_READY);
+        const replies = wire.pending.splice(0);
+        expect(replies.map((item) => JSON.parse(item.serialized).msgType)).toEqual([
+            MessageTypes.GAME_STATE_RESYNC_READY, MessageTypes.GAME_STATE_RESYNC_READY,
+        ]);
+        expect(host.hostResyncInputBarriers.get('P1').status).toBe('prepare');
+        expect(host.resyncTransfers.size).toBe(0);
+        return { ...state, replies, replay };
+    }
+
+    it('sends live deltas before READY and queues the repair before the next periodic keyframe', async () => {
+        const {
+            host, peer, wire, other, remote, replies,
+        } = await holdReady();
+        const { network } = host;
+        const baseline = network.lastKeyframeSnapshot;
+        const { keyframesSent, deltasSent } = network.packetStats;
+        const { x } = remote.gameState.currentPiece;
+
+        await advance(20);
+        host.getLocalPlayer().gameState.score = 1234;
+        host.broadcastGameState();
+        wire.drain();
+        expect(network.lastKeyframeSnapshot).toBe(baseline);
+        expect(network.packetStats).toMatchObject({ keyframesSent, deltasSent: deltasSent + 3 });
+        for (const client of session.peers) {
+            expect(client.players.get('H0').gameState.score).toBe(1234);
+            expect(client.network.packetStats.decodeFailures).toBe(0);
+        }
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(remote.gameState.currentPiece.x).toBe(x);
+        await advance(61);
+        wire.pending.push(...replies);
+        wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+        expect(host.resyncTransfers.size).toBe(1);
+        host.broadcastGameState();
+        expect(network.packetStats.keyframesSent).toBe(keyframesSent + 3);
+        expect(JSON.parse(wire.pending[0].serialized).msgType).toBe(MessageTypes.GAME_STATE_RESYNC);
+        wire.drain();
+        await advance(64);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(x);
+        expectRetired(host);
+        expectRetired(peer);
+        other.isProcessingPhysics = false;
+    });
+
+    it('does not renew the grace period on duplicate input when READY is lost', async () => {
+        const {
+            host, peer, wire, replay, remote,
+        } = await holdReady();
+        const { network } = host;
+        const baseline = network.lastKeyframeSnapshot;
+        await advance(50);
+        host.processInputBatch('P1', replay);
+        await advance(49);
+        host.broadcastGameState();
+        wire.drain();
+        expect(network.lastKeyframeSnapshot).toBe(baseline);
+        await advance(1);
+        host.broadcastGameState();
+        wire.drain();
+        expect(network.lastKeyframeSnapshot).not.toBe(baseline);
+        expect(remote.lastInputSeq).toBe(1);
+        expect(host.resyncTransfers.size).toBe(0);
+        expect(peer.resyncInputFrozen).toBe(true);
+    });
+
+    it('always honors an explicitly forced baseline during the reply window', async () => {
+        const { host, wire } = await holdReady();
+        const { network } = host;
+        const { keyframesSent } = network.packetStats;
+        await advance(20);
+        network.forceNextSnapshotKeyframe('P1');
+        host.broadcastGameState();
+        wire.drain();
+        expect(network.packetStats.keyframesSent).toBe(keyframesSent + 3);
+        expect(host.resyncTransfers.size).toBe(0);
     });
 
     it('waits for the last command and applies a duplicated transfer just once', async () => {

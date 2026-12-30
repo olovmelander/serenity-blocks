@@ -2,7 +2,11 @@ import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
 import { onReliableInputBatch, readDropHint } from './ffa/drop-hint.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
-import { cancelResyncInputBarriers, RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD } from './ffa/resync-input-barrier.js';
+import {
+    cancelResyncInputBarriers,
+    noteResyncReplay,
+    RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD,
+} from './ffa/resync-input-barrier.js';
 import { routeFfaResync } from './ffa/resync-request-handler.js';
 import {
     PLAYER_INPUT_EDGE_CAPACITY,
@@ -955,6 +959,10 @@ export function processFfaInputBatch(game, steamId, packet, timestamp, ready = u
     inputs = trimReceivedInputPrefix(game, steamId, inputs, game._fixedTickEnabled === true);
     if (inputs.length === 0) {
         if (hint || (!game._fixedTickEnabled && receivedDropOriginal(game, steamId, untrimmedInputs))) return;
+        if (Number.isSafeInteger(batchData.fixedTickGroupId) && batchData.fixedTickGroupId >= 0
+            && batchData.fixedTickRoundGeneration === game.roundGeneration) {
+            noteResyncReplay(game, steamId, untrimmedInputs);
+        }
         recordFixedInputRejection(
             game,
             steamId,

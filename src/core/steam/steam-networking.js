@@ -883,7 +883,7 @@ export class SteamNetworking {
     /**
      * @param {string} messageType
      * @param {StateSnapshot} data
-     * @param {{skipPeers?: Set<string>|string[]}} [options]
+     * @param {{skipPeers?: Set<string>|string[], preferDelta?: boolean}} [options]
      * @param {(() => StateSnapshot)|null} [prepareJson] Complete the JSON snapshot synchronously before queuing.
      */
     broadcastSnapshot(messageType, data, options = {}, prepareJson = null) {
@@ -926,7 +926,11 @@ export class SteamNetworking {
                 let binaryBuffer;
                 let usedDelta = false;
                 const now = sessionTimeMs();
-                const forceFullSnapshot = now - this.lastFullSnapshotAt >= this.fullSnapshotIntervalMs;
+                // A recovery reply can briefly delay a periodic refresh. Never
+                // postpone a forced full, a roster change or the hard deadline.
+                const age = now - this.lastFullSnapshotAt;
+                const forceFullSnapshot = age >= this.fullSnapshotIntervalMs
+                    && (!options.preferDelta || age >= this.fullSnapshotIntervalMs * 1.5);
 
                 if (this.lastKeyframeSnapshot && !forceFullSnapshot) {
                     // Delta relative to the last KEYFRAME (not the previous broadcast).

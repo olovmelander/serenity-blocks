@@ -17,6 +17,8 @@ import {
     completePeerResyncBarrier,
     drainPeerResyncBarrier,
     getSatisfiedHostResyncRequirement,
+    noteResyncReplay,
+    preferDeltaDuringReplay,
     prepareHostResyncBarrier,
     validatePeerResyncCompletion,
 } from '../../src/core/multiplayer/ffa/resync-input-barrier.js';
@@ -101,6 +103,84 @@ function beginAndReady(peer, overrides = {}) {
 }
 
 describe('FFA exact-resync input barrier', () => {
+    function preparingHost() {
+        const host = makeHost({
+            network: { lastFullSnapshotAt: 900 },
+            gamePhase: 'playing',
+            _peerLocalSimEnabled: true,
+        });
+        host.game.players.get(PEER).gameState = { currentPiece: {}, isProcessingPhysics: false };
+        const prepare = prepareHostResyncBarrier(host.game, PEER, 'desync_detected', vi.fn());
+        host.advance(340);
+        return { ...host, prepare };
+    }
+
+    it('never postpones the first full frame in PREPARE or a fresh request after cancellation', () => {
+        const { game } = preparingHost();
+        noteResyncReplay(game, PEER, [{ seq: 4 }]);
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+        cancelResyncInputBarriers(game, 'host_changed');
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+        prepareHostResyncBarrier(game, PEER, 'desync_detected', vi.fn());
+        game.network.lastFullSnapshotAt = 1350;
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+    });
+
+    it('only treats a contiguous replay through the applied sequence as a hint, never a fence', () => {
+        const { game, prepare } = preparingHost();
+        game.network.lastFullSnapshotAt = 1080;
+        noteResyncReplay(game, 'other', [{ seq: 4 }]);
+        for (const batch of [[], [3], [2, 4], [4, 4], [4, 5]]) {
+            noteResyncReplay(game, PEER, batch.map((seq) => ({ seq })));
+            expect(preferDeltaDuringReplay(game)).toBe(false);
+        }
+        noteResyncReplay(game, PEER, [{ seq: 3 }, { seq: 4 }]);
+        expect(preferDeltaDuringReplay(game)).toBe(true);
+        expect(getSatisfiedHostResyncRequirement(game, PEER)).toBeNull();
+        expect(acceptHostResyncReady(game, PEER, { ...prepare, inputFence: 4 })).toBeTruthy();
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+    });
+
+    it('ignores a replay during a clear or between pieces even after the board resumes', () => {
+        for (const change of [{ isProcessingPhysics: true }, { currentPiece: null }]) {
+            const { game } = preparingHost();
+            game.network.lastFullSnapshotAt = 1080;
+            const { gameState } = game.players.get(PEER);
+            Object.assign(gameState, change);
+            noteResyncReplay(game, PEER, [{ seq: 4 }]);
+            Object.assign(gameState, { currentPiece: {}, isProcessingPhysics: false });
+            expect(preferDeltaDuringReplay(game)).toBe(false);
+        }
+    });
+
+    it('keeps the normal keyframe schedule when another player starts recovering', () => {
+        const { game } = preparingHost();
+        game.network.lastFullSnapshotAt = 1080;
+        noteResyncReplay(game, PEER, [{ seq: 4 }]);
+        expect(preferDeltaDuringReplay(game)).toBe(true);
+        game.players.set('P2', { lastInputSeq: 5 });
+        const other = prepareHostResyncBarrier(game, 'P2', 'desync_detected', vi.fn());
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+        expect(acceptHostResyncReady(game, 'P2', { ...other, inputFence: 5 })).toBeTruthy();
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+    });
+
+    it('retires the hint at the first retry and excludes fixed ticks, other rounds and stopped play', () => {
+        const { game, advance } = preparingHost();
+        game.network.lastFullSnapshotAt = 1080;
+        advance(120);
+        noteResyncReplay(game, PEER, [{ seq: 4 }]);
+        expect(preferDeltaDuringReplay(game)).toBe(true);
+        for (const change of [
+            { _fixedTickEnabled: true }, { _peerLocalSimEnabled: false },
+            { roundGeneration: 4 }, { gamePhase: 'finished' },
+        ]) {
+            expect(preferDeltaDuringReplay({ ...game, ...change })).toBe(false);
+        }
+        advance(40);
+        expect(preferDeltaDuringReplay(game)).toBe(false);
+    });
+
     it('stores PREPARE before sending and lets only the peer declare its fence', () => {
         const { game } = makeHost();
         const sendPrepare = vi.fn((steamId, payload) => {

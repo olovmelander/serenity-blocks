@@ -57,6 +57,20 @@ rejecting the transfer.
   contiguous acknowledgement through that sequence and the simulation is idle. The reliable payload
   echoes the exact request/fence/ack tuple, which the peer preflights against the sidecar before applying,
   pruning acknowledged history, and unfreezing.
+- A predicting FFA peer can flush an entire input group the host already applied. During
+  `PREPARE`, a contiguous duplicate through that player's applied sequence in the same round
+  is a one-time scheduling hint. It remains a duplicate. It cannot declare the fence, change
+  an acknowledgement, authorize capture or renew a timeout. The affected board must have
+  an active piece and no clear in progress when the replay arrives. Otherwise the player
+  could have flushed early while still waiting for an idle point to send `READY`.
+  Once a reliable keyframe has already been sent during this preparation, the next periodic
+  full can otherwise occupy the ordered queue just ahead of the repair. For less than 100 ms
+  after the hint, only before the first 500 ms retry and only while awaiting `READY`, prefer
+  a live delta against the existing full-roster keyframe. If two players are recovering,
+  keep the normal cadence so neither can delay the other's first full. A broadcast at or
+  beyond 1.5 times the normal interval (375 ms at the default) must refresh regardless
+  of hints. Missing baselines, roster changes and forced keyframes take precedence.
+  The wire format, reliable transport order and repair checks are unchanged.
 - Each reliable `READY` may also send the same fence on the no-delay lane. When a predicting FFA
   player sent a hard drop, move or rotation within 80 ms before freezing, the fast reply can
   include up to six same-placement commands using the existing `dropHint` fields. Only commands
