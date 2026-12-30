@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 1, 23:39 CET, 8 h 21 min remaining. N1 verified on the incident and targeted tests. Next run the full suite and paired panel. Code remains uncommitted pending those gates.
+- Phase 2, 23:58 CET, 8 h 02 min remaining. N1 passed targeted tests, replay, build and static gates. Next check the full suite and the paired 160 links before committing the two working files. N2 is a separate experiment outside the checkout.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -18,7 +18,8 @@
 | ID | Subsystem and file | Evidence and impact | Tier and risk | Proposed action and verification | Status |
 |---|---|---|---|---|---|
 | N1 | Guest prediction, ffa/late-garbage.js | P3 on 5397347, 156688 ms. 1376 ms of suspended input despite matching score | A, high for speculative repair | Verify placement order, exact state and adversarial counterexamples before changing behavior | Reproduced |
-| N2 | Recovery, ffa/resync-input-barrier-adapter.js and transfer path | 63 of 69 long holds involved retries or earlier traffic | A, moderate | Test delivery and readiness separately under loss, never relax the fence | Inspect next |
+| N2 | Single-line flash, ffa/late-garbage.js | A rigid lift during a single-line flash can force an avoidable pause. Red test on N1 | A, high | Require both event orders to agree and check the next input | Trial only |
+| N5 | Recovery, ffa/resync-input-barrier-adapter.js and transfer path | 63 of 69 long holds involved retries or earlier traffic | A, moderate | Test delivery and readiness separately under loss, never relax the fence | Inspect next |
 | N3 | Late input, ffa input batching | Previous 868 stale placements across configurations | A, high | Compare send and consumption on equivalent pieces, include duels and eight players | Pending |
 | N4 | CPU, allocations and lifecycle | Hypotheses only | A, low | Profile repeated boards, rematches, timers and cleanup | Pending |
 
@@ -29,6 +30,10 @@
 - 23:25–23:27. Matched the saved 1312 ms and 1296 ms cases and their three-game counters. First reply after 832 and 688 ms, transfers of 472 and 608 ms including 313 and 372 ms of prior traffic respectively.
 - 23:27–23:35. Fixed a temporary observer name collision. The first broad repair eliminated the target by changing a different seat's earlier action and increased cumulative interruption on the link from 15792 to 17824 ms. A smaller regression fixture exposed different garbage identities. Discarded that draft. The narrower proof below reproduces the original host order and preserves both the incident history and identifiers.
 - 23:36–23:39. Corrected new object layout lint errors and line lengths. All 397 focused checks passed. Static checks and simulation replays passed. The two touched files have no lint findings. CI lint remained at the pre-existing 31 errors, 2773 warnings. Started the two builds. Working patch backup `N1.patch`, hashes `N1.sha`, replay and CI scripts under `/workspace/night-1231`. Recheck Git status and hashes before continuing. Full suite and wider comparison pending.
+
+- 23:39–23:47. Verified checkpoint `66d5706a`. Control and N1 production builds each took 81 s by the harness clock, with 2489 modules, then passed boot closure, IP and Pages artifact checks. Held the existing build directory intact. Both heavy test groups passed. Stopped the first remainder run when its temporary cache left little free disk. Moved only that cache into memory and reran the entire group with `TMPDIR=/dev/shm/sb-night-1231-tests`.
+- 23:45–23:58. Replaying all primary links against N1. Verified the SHA-256 of both modified files against the tested patch. No code checkpoint until the full suite completes. Inspect `N1-ci/time`, run `python3 "$N/checksuite.py" N1` and `python3 "$N/stats.py" all baseline n1` before committing.
+- 23:48–23:58. Separate prototype in `$N/proto` for N2. Single-line test forced a resync without the change. The pilot observer caught a missing counterpart on 4652596 round 3. P3 sent drop 678 at 385848, the round ended at 385912 with acknowledgment 674 and the guest finished flashing at 386068. Even minimum latency was 80 ms. Record unprocessed drops separately from matched or mismatched host locks. Continue checking all published results.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
