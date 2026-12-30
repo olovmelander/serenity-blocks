@@ -297,6 +297,7 @@ export class GamepadController {
 
         // Menu navigation state
         this.menuNavigationEnabled = false;
+        this.menuFocusTimer = null;
         // A direction held in a menu repeats: once on the press, then after this delay at
         // this rate (menuDirectionFires), as on the Odyssey map and the Stillfall atlas.
         // Without it a long list took one press per row.
@@ -1725,8 +1726,11 @@ export class GamepadController {
         this.forgetHeldInput();
         console.log('[Gamepad] Cleared previous button states');
 
-        // Focus first element after a short delay to ensure modal is rendered
-        setTimeout(() => {
+        // A second sheet can open while the first is still rendering. Only
+        // the latest opening owns the delayed focus.
+        clearTimeout(this.menuFocusTimer);
+        this.menuFocusTimer = setTimeout(() => {
+            this.menuFocusTimer = null;
             // Only focus if we're still in menu navigation mode
             if (!this.menuNavigationEnabled) {
                 console.log('[Gamepad] Menu navigation disabled before focus, skipping');
@@ -1760,6 +1764,8 @@ export class GamepadController {
      * Disable menu navigation mode
      */
     disableMenuNavigation() {
+        clearTimeout(this.menuFocusTimer);
+        this.menuFocusTimer = null;
         this.menuNavigationEnabled = false;
         console.log('[Gamepad] Menu navigation disabled');
 
@@ -3201,6 +3207,12 @@ export class GamepadController {
      * Cleanup
      */
     destroy() {
+        clearTimeout(this.menuFocusTimer);
+        this.menuFocusTimer = null;
+        this.menuNavigationEnabled = false;
+        clearTimeout(this._toggleCooldownTimer);
+        this._toggleCooldownTimer = null;
+        this._toggleCooldown = false;
         this.disable();
         this.clearFixedTickInput({ dropPhysicalLatches: true });
         this.fixedTickInputAdapter = null;

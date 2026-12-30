@@ -91,6 +91,54 @@ describe('the main menu showing again', () => {
         vi.restoreAllMocks();
     });
 
+    it('does not pull focus to a replacement sheet on the old sheet’s deadline', () => {
+        const { cards, body } = createMenu();
+        vi.stubGlobal('navigator', { getGamepads: () => [] });
+        const controller = new GamepadController();
+        const focus = vi.spyOn(controller, 'getFirstFocusableElement').mockReturnValue(cards[1]);
+        vi.spyOn(controller, 'getMenuSheet').mockReturnValue({ element: body });
+        controller.enableMenuNavigation();
+        vi.advanceTimersByTime(75);
+        controller.disableMenuNavigation();
+        controller.enableMenuNavigation();
+        vi.advanceTimersByTime(25);
+        expect(document.activeElement).toBe(body);
+        vi.advanceTimersByTime(75);
+        expect(document.activeElement).toBe(cards[1]);
+        expect(focus).toHaveBeenCalledOnce();
+    });
+
+    it('keeps only the latest scheduled focus when a sheet is shown repeatedly', () => {
+        createMenu();
+        const controller = new GamepadController();
+        for (let i = 0; i < 500; i++) controller.enableMenuNavigation();
+        expect(vi.getTimerCount()).toBe(1);
+        controller.disableMenuNavigation();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('cancels the settings cooldown on teardown so another session can use Start', () => {
+        createMenu();
+        const controller = new GamepadController();
+        controller.toggleSettings();
+        expect(controller._toggleCooldown).toBe(true);
+        controller.destroy();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(controller._toggleCooldown).toBe(false);
+    });
+
+    it('does not focus controls after the controller is destroyed', () => {
+        const { body, cards } = createMenu();
+        const controller = new GamepadController();
+        vi.spyOn(controller, 'getMenuSheet').mockReturnValue({ element: body });
+        vi.spyOn(controller, 'getFirstFocusableElement').mockReturnValue(cards[0]);
+        controller.enableMenuNavigation();
+        controller.destroy();
+        vi.advanceTimersByTime(120);
+        expect(document.activeElement).toBe(body);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('keeps the remembered mode focused with no pad connected', () => {
         const { cards } = createMenu();
         vi.stubGlobal('navigator', { getGamepads: () => [] });
