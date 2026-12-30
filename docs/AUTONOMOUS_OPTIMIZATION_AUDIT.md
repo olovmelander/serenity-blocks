@@ -3,10 +3,10 @@
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 3, implementation
-- Current item Checkpoint 2 · startup and long sessions
-- Last verified code commit 369a6f7a
-- Next action Check Stillfall and Serenity persistence, then lifecycle and startup work
-- Remaining time 6h 22m 32s at 2026-12-30T02:37:28+01:00
+- Current item Checkpoint 3 · boot import review
+- Last verified code commit 3c5d27ba
+- Next action Trace large eager imports and check startup resilience and offline Electron coverage
+- Remaining time 5h 17m 20s at 2026-12-30T03:42:40+01:00
 
 ## Night of 29–30 December 2026
 
@@ -39,6 +39,9 @@ No online, Steam networking or matchmaking investigation.
 
 ID | Subsystem | File or symbol | Evidence | Impact | Tier | Risk | Proposed fix | Verification | Status
 ---|---|---|---|---|---|---|---|---|---
+N09 | Serenity Hub | world-favorites.toggleFavorite | 6 red cases including denied reads and stale panel | personal bookmarks silently overwritten | A | low | merge each edit into a fresh validated snapshot | keystone-favorites | verified 3c5d27ba
+N08 | Stillfall | stillfall-hud.writeSolved and readSolvedStillfall | 6 red cases after quota failure | last solve lost if no later win | A | low | remerge unsaved IDs on transitions and page exit | stillfall-save-retry | verified b8edcc18
+N07 | Breathwork | breath-practice.trackStandalonePractice | 4 failures during outages or exit | lost practice credit | A | low | retain eligible counts per world until confirmed persisted | breath-practice-recovery | verified 0e3c25cb
 N06 | Infinity and local versus | LocalVersusCameras.home and InfinityMode._calculatePieceCameraPosition | 241 prefix reads on stable board | repeated board traversal per draw | A | low | reuse only stable versioned summit with weak ownership | camera traces and local-versus-cameras | verified 369a6f7a
 N05 | Core | board.updatePiecePositionInGrid | 3,992 distinct objects for four falling cells | GC and frame pressure on deep cascades | A | moderate | move unchanged cells in overlap-safe order and construct newly visible or changed ones | board-piece-identity, randomized gravity, deterministic replays | verified cebd7c38
 N04 | Infinity | maintainInfinitySimulation | empty prefix cell read twice on 1,000-row boards | linear duplicate scan per tick | A | low | reuse exact top after expansion with empty-board clamp | state replay, deep expansion and tick benchmark | verified 33203336
@@ -142,3 +145,25 @@ A frame loop probe at 240 Hz touched the same empty prefix cell 241 times in one
 #### Checkpoint 2
 
 Verified the six Tier A improvements and baseline comparison. No Tier B or reverts. The known cross-cadence difference remains confined to the forced legacy asynchronous path in this test. No gameplay or timing change proposed without a separate repro and decision. More work is needed on menu storage, Stillfall, startup, Electron ownership, scene shutdown, audio analysis and accessibility.
+
+### 2026-12-30T02:39:07+01:00 · N07
+
+Checkpoint c95482b1 verified. Stillfall already keeps solved IDs in memory when the storage read or merge fails. In contrast trackStandalonePractice discarded the entire stretch on a failed read/write. Four red tests cover both errors, a malformed document repaired during play and pagehide before visibilitychange. Storage can recover before the next change of world or exit. Keep all existing per-stretch thresholds, capping and rules for guided sessions.
+
+- 2026-12-30T02:59:45+01:00 · 0e3c25cb passed v07 with 33,863 tests, three existing skips, 986 s, build 68 s, closure 1,404 KB. All 55 focused tests passed. Added a fifth failing case for partially unreadable values. Leave damaged data intact and retry once it is repaired. A permanent outage through app exit cannot persist pending practice.
+
+### 2026-12-30T03:01:11+01:00 · N08
+
+The Stillfall HUD kept solves in memory but only retried a failed write on another solve. The records panel and mode menu read disk alone. Six failing tests covered missing display, puzzle switch, deactivation, hidden page, pagehide and damaged save restoration. No puzzle content, unlock rules or changes to the storage format.
+
+- 2026-12-30T03:22:46+01:00 · b8edcc18 passed v08. 808/808 Stillfall and records tests, plus 21/21 after removing the variadic spread for very large legacy lists. 33,869 tests passed, three existing skips, 984 s, build 62 s. Pending retry listeners removed on successful recovery. The in-memory fallback cannot survive closing with storage still denied.
+
+### 2026-12-30T03:23:31+01:00 · N09
+
+Six red cases. The Hub filtered bookmarks through the current catalog and then rewrote the whole visible set. A stale panel could resurrect another tab's removal, drop a hidden world or overwrite an unreadable document. Keep the existing visit-only warning and let unsaved edits follow only their own panel.
+
+- 2026-12-30T03:42:40+01:00 · 3c5d27ba passed v09. 32 focused tests, no scoped lint findings. 33,876 passed, three existing skips, 960 s. Build 58 s. Main 1,414.91 kB. Stale panel merges are read-modify-write, without atomicity between simultaneous tabs.
+
+#### Checkpoint 3
+
+All nine Tier A fixes checked. No bypasses, reverts or new production dependencies. Next focus on synchronous menu initialization, native cleanup, inaccessible controls and device error recovery. Include theme manager and scene ownership stress before the final pass.

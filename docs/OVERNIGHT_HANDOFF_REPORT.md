@@ -32,3 +32,11 @@ Checkpoint 01:22 · 33,848 passed with the same three skips, production and post
 - 369a6f7a · A · Solo and four-seat Last Standing cameras reuse stable tower heights. 241 reads → 1 with matching camera position traces. 341 targeted tests passed.
 
 Checkpoint 02:37 · 33,857 passed, three existing skips, release checks and build passed at baseline. All six changes are Tier A. Test the tower view and a deep clear in addition to the earlier checks.
+
+- 0e3c25cb · A · Breathwork retries eligible practice after temporary storage outages, merges the latest saved total and flushes before page exit. 55 focused tests, including no duplicate credit.
+
+- b8edcc18 · A · Stillfall retains pending puzzle solves for Records and retries on puzzle change, mode exit, hiding and page exit. All six failing cases now pass. No second solve required.
+
+- 3c5d27ba · A · Serenity Hub preserves hidden favorites, recent edits from other tabs and unreadable profiles. Six failing cases fixed. 32 focused tests passed.
+
+Checkpoint 03:42 · 33,876 passed with three existing skips, build and post-build checks passed. No Tier B changes or reverts.
