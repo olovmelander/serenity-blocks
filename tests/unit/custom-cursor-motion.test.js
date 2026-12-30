@@ -165,6 +165,32 @@ describe('cosmic cursor tracking and effect ownership', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('coalesces and cancels a valid frame handle of zero', () => {
+        const h = harness();
+        requestAnimationFrame.mockReturnValueOnce(0);
+        h.move(120, 55);
+        h.move(133, 60);
+        expect(requestAnimationFrame).toHaveBeenCalledOnce();
+        document.body.contains = () => false;
+        document.body.classList.remove = vi.fn();
+        h.cursor.destroy();
+        expect(cancelAnimationFrame).toHaveBeenCalledWith(0);
+        requestAnimationFrame.mock.calls[0][0](h.advance(16));
+        expect(requestAnimationFrame).toHaveBeenCalledOnce();
+    });
+
+    it('reuses one frame callback through sustained movement', () => {
+        const h = harness();
+        const element = target();
+        for (let i = 0; i < 240; i++) {
+            h.move(100 + i, 50, element);
+            requestAnimationFrame.mock.calls[i][0](h.advance(1000 / 240));
+        }
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(241);
+        expect(new Set(requestAnimationFrame.mock.calls.map(([callback]) => callback)).size).toBe(1);
+        expect(h.cursor.cursor.style.transform).toBe('translate3d(339px, 50px, 0)');
+    });
+
     it.each(['low', 'standard', 'high'])('tracks the latest pointer before RAF at %s intensity', (intensity) => {
         const h = harness(intensity);
         h.move(103.5, 87.25);
