@@ -64,13 +64,16 @@ export function requestFfaAuthoritativeResync(game, reason = 'desync_detected') 
 export function routeFfaResync(game, steamId, reason = 'resync') {
     const player = game.players?.get?.(steamId);
     if (game.gamePhase === 'playing' && player?.isAlive === true) {
-        return prepareHostResyncBarrier(game, steamId, String(reason), (targetId, payload) => {
-            game.network.sendP2PMessage(
+        return prepareHostResyncBarrier(
+            game,
+            steamId,
+            String(reason),
+            (targetId, payload) => game.network.sendP2PMessage(
                 targetId,
                 MessageTypes.GAME_STATE_RESYNC_PREPARE,
                 { ...payload, appliedSequence: player.lastInputSeq },
-            );
-        }) !== null;
+            ),
+        ) !== null;
     }
     game.queueResync(steamId);
     return true;

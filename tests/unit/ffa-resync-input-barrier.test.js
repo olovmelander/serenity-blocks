@@ -22,6 +22,7 @@ import {
     prepareHostResyncBarrier,
     validatePeerResyncCompletion,
 } from '../../src/core/multiplayer/ffa/resync-input-barrier.js';
+import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
 import { acknowledgeFfaInput } from '../../src/core/multiplayer/ffa-input-batching.js';
 
 const HOST = 'HOST';
@@ -276,6 +277,88 @@ describe('FFA exact-resync input barrier', () => {
         });
         expect(host.game.hostResyncInputBarriers.get(PEER).retryTimer).toBeNull();
         expect(timers).toHaveLength(2);
+    });
+
+    function retryingBoard(overrides = {}) {
+        const player = { isAlive: true, lastInputSeq: 467 };
+        const sendP2PMessage = vi.fn(() => true);
+        const host = makeHost({
+            gamePhase: 'playing',
+            _peerLocalSimEnabled: true,
+            players: new Map([[PEER, player]]),
+            network: { sendP2PMessage },
+            ...overrides,
+        });
+        const timers = installHostTimerHarness(host.game);
+        routeFfaResync(host.game, PEER, 'desync_detected');
+        const prepare = sendP2PMessage.mock.calls[0][2];
+        return {
+            ...host, timers, sendP2PMessage, player, prepare,
+        };
+    }
+
+    it('lets a late READY cancel the next ordered PREPARE after progress on the first retry', () => {
+        // Four seats, link 6054883. The first fast READY was lost. The first
+        // retry's reply reached the host at 1056 ms with the same input fence.
+        const {
+            game, timers, advance, player, prepare, sendP2PMessage,
+        } = retryingBoard();
+        expect(timers[0].delayMs).toBe(500);
+        player.lastInputSeq = 470;
+        advance(500);
+        timers[0].callback();
+        expect(sendP2PMessage.mock.calls[1][2]).toEqual({ ...prepare, appliedSequence: 470 });
+        advance(556);
+        expect(timers[1].delayMs).toBeGreaterThan(556);
+        expect(getSatisfiedHostResyncRequirement(game, PEER)).toBeNull();
+
+        acceptHostResyncReady(game, PEER, { ...prepare, inputFence: 470 });
+        expect(getSatisfiedHostResyncRequirement(game, PEER)).toMatchObject({
+            requestId: prepare.requestId, inputFence: 470, inputAck: 470,
+        });
+        expect(timers[1].cleared).toBe(true);
+        timers[1].callback();
+        expect(sendP2PMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('moves only the second retry and keeps every attempt and the deadline if all replies are lost', () => {
+        const {
+            game, timers, advance, player, prepare, sendP2PMessage,
+        } = retryingBoard();
+        let elapsed = 0;
+        const attempts = [0];
+        for (let i = 0; i < 10; i++) {
+            player.lastInputSeq++;
+            elapsed += timers[i].delayMs;
+            advance(timers[i].delayMs);
+            timers[i].callback();
+            if (sendP2PMessage.mock.calls.length > attempts.length) attempts.push(elapsed);
+        }
+        expect(attempts).toEqual([0, 500, 1100, 1500, 2000, 2500, 3000, 3500, 4000, 4500]);
+        expect(elapsed).toBe(5000);
+        expect(timers).toHaveLength(10);
+        expect(game.hostResyncInputBarriers.has(PEER)).toBe(false);
+        for (const [, , message] of sendP2PMessage.mock.calls) {
+            expect(message.requestId).toBe(prepare.requestId);
+            expect(message.deadlineAt).toBe(prepare.deadlineAt);
+        }
+    });
+
+    it.each([
+        ['silent peer', {}, 467, true],
+        ['rejected retry', {}, 470, false],
+        ['fixed tick', { _fixedTickEnabled: true }, 470, true],
+        ['non-predicting peer', { _peerLocalSimEnabled: false }, 470, true],
+        ['download join', { _downloadJoinEnabled: true }, 470, true],
+    ])('keeps the normal second PREPARE for a %s', (_label, overrides, sequence, accepted) => {
+        const {
+            player, sendP2PMessage, advance, timers,
+        } = retryingBoard(overrides);
+        player.lastInputSeq = sequence;
+        sendP2PMessage.mockReturnValueOnce(accepted);
+        advance(500);
+        timers[0].callback();
+        expect(timers[1].delayMs).toBe(500);
     });
 
     it('retires PREPARE exactly at its deadline without another external read', () => {

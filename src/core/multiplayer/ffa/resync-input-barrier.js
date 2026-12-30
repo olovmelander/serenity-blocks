@@ -1,7 +1,7 @@
 // @ts-check
 
 import { sessionTimeMs } from '../../network/session-time.js';
-import { computeFfaJoinSyncpoint } from './join-syncpoint.js';
+import { computeFfaJoinSyncpoint, supportsBoardRepair } from './join-syncpoint.js';
 import { abortResyncTransfersForPeer, RESYNC_COMPLETION_LIMIT } from './resync-coordinator.js';
 import { createFfaResyncContext } from './resync-context.js';
 
@@ -66,7 +66,7 @@ const recentPrepares = new WeakMap();
  * @property {number|null} readyAt
  * @property {boolean} [acceptsGzip]
  * @property {boolean} [acceptsBoard]
- * @property {((steamId: string, payload: ResyncInputPrepare) => void)} sendPrepare
+ * @property {((steamId: string, payload: ResyncInputPrepare) => boolean | void)} sendPrepare
  * @property {any} retryTimer
  * @property {number} retryGeneration
  */
@@ -246,7 +246,7 @@ function hostPreparePayload(barrier) {
 }
 
 /** Keep one PREPARE token live without allowing an old callback to own its replacement. */
-function scheduleHostPrepareRetry(game, barrier) {
+function scheduleHostPrepareRetry(game, barrier, delayMs = RESYNC_INPUT_BARRIER_RETRY_MS) {
     if (getHostBarriers(game).get(barrier.steamId) !== barrier
         || barrier.status !== 'prepare') return;
     clearHostPrepareRetry(game, barrier);
@@ -257,6 +257,9 @@ function scheduleHostPrepareRetry(game, barrier) {
     }
 
     const { retryGeneration } = barrier;
+    // Only the original timer can borrow time. A refreshed request or a
+    // later retry must never restart the grace period.
+    const initialSeq = retryGeneration === 1 ? game.players?.get(barrier.steamId)?.lastInputSeq : null;
     barrier.retryTimer = scheduleTimeout(game, () => {
         const active = getHostBarriers(game).get(barrier.steamId);
         if (active !== barrier || active.requestId !== barrier.requestId
@@ -271,8 +274,18 @@ function scheduleHostPrepareRetry(game, barrier) {
             steamId: active.steamId,
             requestId: active.requestId,
         });
+        // Give a slow READY one grace period before putting another
+        // PREPARE ahead of its repair on the same ordered connection.
+        // Borrow it from the following wait so the third retry stays put.
+        let nextDelay = RESYNC_INPUT_BARRIER_RETRY_MS;
+        if (delayMs > nextDelay) nextDelay -= REPLAY_GRACE_MS;
         try {
-            active.sendPrepare(active.steamId, hostPreparePayload(active));
+            const sent = active.sendPrepare(active.steamId, hostPreparePayload(active));
+            if (sent === true && isCounter(initialSeq) && active.reason === 'desync_detected'
+                && active.roundGeneration === game.roundGeneration && supportsBoardRepair(game, active.steamId)
+                && game.players.get(active.steamId).lastInputSeq > initialSeq) {
+                nextDelay += REPLAY_GRACE_MS;
+            }
         } catch (error) {
             record(game, 'resync_input_prepare_retry_failed', {
                 steamId: active.steamId,
@@ -280,8 +293,8 @@ function scheduleHostPrepareRetry(game, barrier) {
                 message: String(error?.message || error),
             });
         }
-        scheduleHostPrepareRetry(game, active);
-    }, Math.min(RESYNC_INPUT_BARRIER_RETRY_MS, remainingMs));
+        scheduleHostPrepareRetry(game, active, nextDelay);
+    }, Math.min(delayMs, remainingMs));
 }
 
 /**
@@ -308,7 +321,7 @@ function expireHostBarriers(game, timestamp) {
  * @param {Record<string, any>} game
  * @param {string} steamId
  * @param {string} reason
- * @param {(steamId: string, payload: ResyncInputPrepare) => void} sendPrepare
+ * @param {(steamId: string, payload: ResyncInputPrepare) => boolean | void} sendPrepare
  * @returns {ResyncInputPrepare|null}
  */
 export function prepareHostResyncBarrier(game, steamId, reason, sendPrepare) {

@@ -112,10 +112,15 @@ rejecting the transfer.
   the current request ID in a binary-v1 payload with a sidecar. All existing validation follows.
   Malformed compressed transfers use the same terminal rejection and bounded retry policy.
 - The barrier has separate bounded phases: five seconds to reach `READY`, then twenty seconds to transfer
-  and apply. Until `READY`, the host owns a request-fenced timer that retransmits the identical `PREPARE`
-  every 500 ms and retires it exactly at the deadline. Duplicate `PREPARE` retransmits the identical `READY`
-  without reflushing or changing the fence; cleared callbacks cannot own a replacement request, and timeout,
-  restart, disconnect, and request-specific cancellation retire queued captures and transfers.
+  and apply. Until `READY`, the host normally retries the same `PREPARE` token every 500 ms. Each
+  attempt carries the latest applied sequence. All retries stop at the original deadline.
+  For a live predicted FFA board mismatch, if the host applied more of this peer's inputs and the
+  transport accepted the first timed retry, give its reply 100 ms longer to arrive. This can keep
+  a redundant reliable request from blocking the repair.
+  Only the second retry moves, from 1000 to 1100 ms. The third stays at 1500 ms. Sequence progress
+  is a scheduling hint only. The peer must still declare its fence. Duplicate `PREPARE` retransmits the
+  identical `READY` without reflushing or changing the fence. Cleared callbacks cannot own a replacement
+  request. Timeout, restart, disconnect and request-specific cancellation retire queued captures and transfers.
 - Terminal assembly, payload, sidecar, application-fence, application, and idle-apply failures return a
   closed-reason negative acknowledgement. ACK envelopes are default-denied unless they are exactly one of
   request, chunk ACK, final ACK, or rejection; a rejection is accepted only from the active transfer's bound
