@@ -40,3 +40,13 @@ Checkpoint 02:37 · 33,857 passed, three existing skips, release checks and buil
 - 3c5d27ba · A · Serenity Hub preserves hidden favorites, recent edits from other tabs and unreadable profiles. Six failing cases fixed. 32 focused tests passed.
 
 Checkpoint 03:42 · 33,876 passed with three existing skips, build and post-build checks passed. No Tier B changes or reverts.
+
+- 787d118d · B · Menu uses campaign metadata. Main bundle 1,414.91 → 1,305.96 kB. 206 focused checks. On a cold Forest boot compare Odyssey stage, Records and locked world requirements, then enter the map twice. Check for first-entry hitch or incorrect labels. Rollback with git revert 787d118d.
+
+- 42e5e96b · A · Breathwork releases finished callbacks and recovers when playback throws or stalls. Four failing cases fixed and 105 targeted checks passed.
+
+- a7f47e7b · A · Electron ignores late reload or quit after recovery, replacement or close. Six races reproduced and nine new VM tests passed. Native packaging and dialogs still need a PC.
+
+- c09bc9a3 · A · Phaser burst cleanup now owns every live timer. In 2,000 synthetic scene cleanups 28,000 still-armed timers fell to zero. Live emitter traces matched. No GPU claim.
+
+Checkpoint 05:14 · Full suite 33,896 passed with the original three skips. Main 1,305.01 kB. One independent Tier B change (787d118d), no reverts.

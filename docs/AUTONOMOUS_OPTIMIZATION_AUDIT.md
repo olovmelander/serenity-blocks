@@ -3,10 +3,10 @@
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 3, implementation
-- Current item Checkpoint 3 · boot import review
-- Last verified code commit 3c5d27ba
-- Next action Trace large eager imports and check startup resilience and offline Electron coverage
-- Remaining time 5h 17m 20s at 2026-12-30T03:42:40+01:00
+- Current item Checkpoint 4 · local input and frame loops
+- Last verified code commit c09bc9a3
+- Next action Measure independent local versus frame workloads. Prioritize input recovery, steady allocations and accessibility.
+- Remaining time 3h 45m 32s at 2026-12-30T05:14:28+01:00
 
 ## Night of 29–30 December 2026
 
@@ -39,6 +39,10 @@ No online, Steam networking or matchmaking investigation.
 
 ID | Subsystem | File or symbol | Evidence | Impact | Tier | Risk | Proposed fix | Verification | Status
 ---|---|---|---|---|---|---|---|---|---
+N13 | Phaser | SharedEffects._trackTimer | 14 of 64 real TimerEvent objects still armed after cleanup | delayed effects can escape scene cleanup | A | low | own every outstanding callback until fire or cancel | shared-effects-radial-wave and retained graphics | verified c09bc9a3
+N12 | Desktop | electron/main.js createWindow recovery listeners | six VM races before fix | unwanted reload, quit or blank window | A | medium | invalidate closed and recovered window work | electron-renderer-ownership and desktop guards | verified a7f47e7b
+N11 | Breathwork | BreathworkAudioManager._startPlayback | 4 red buffering and failure cases | blocked or cut-off guidance, retained callbacks | A | low | scope stall and play signals to a single attempt | breathwork-audio-lifecycle | verified 42e5e96b
+N10 | Startup | theme-collection adapter and breath-collection imports | graph reaches registry, campaign and manager before menu | eager construction of 60 playable configurations | B | medium | reuse chapter and orb metadata and isolate existing migration | boot graph, all identities and compiled size | verified 787d118d
 N09 | Serenity Hub | world-favorites.toggleFavorite | 6 red cases including denied reads and stale panel | personal bookmarks silently overwritten | A | low | merge each edit into a fresh validated snapshot | keystone-favorites | verified 3c5d27ba
 N08 | Stillfall | stillfall-hud.writeSolved and readSolvedStillfall | 6 red cases after quota failure | last solve lost if no later win | A | low | remerge unsaved IDs on transitions and page exit | stillfall-save-retry | verified b8edcc18
 N07 | Breathwork | breath-practice.trackStandalonePractice | 4 failures during outages or exit | lost practice credit | A | low | retain eligible counts per world until confirmed persisted | breath-practice-recovery | verified 0e3c25cb
@@ -167,3 +171,33 @@ Six red cases. The Hub filtered bookmarks through the current catalog and then r
 #### Checkpoint 3
 
 All nine Tier A fixes checked. No bypasses, reverts or new production dependencies. Next focus on synchronous menu initialization, native cleanup, inaccessible controls and device error recovery. Include theme manager and scene ownership stress before the final pass.
+
+### 2026-12-30T03:48:20+01:00 · N10
+
+Profiled a production Vite build with a local read-only generateBundle hook on 3b2fd4e4. The filtered main module list includes data/levels.js at 124,768 rendered characters before minification, LevelRegistry at 21,961, OdysseyStateManager at 30,539 and level-design-2026-11 at 37,285. The static boot regression failed with three paths through the collection adapter. Every chapter already enumerates the exact primary themes and level range in final campaign order, and orb-copy supplies names. Preserve the existing migration API, protect catalog parity with a direct comparison, keep idle stage art and Records on these same fields. No generated table, new fetch API, rendering, theme or chapter edits. The Stillfall bank also measured 92,300 characters but supplies synchronous tier access and HUD state. Defer that split.
+
+Classify the change conservatively as Tier B for the first Odyssey launch, though all content and the import graph can be checked offline. No subsequent change may depend on the catalog split.
+
+- 2026-12-30T04:10:56+01:00 · 787d118d passed v10 and v10a. The environment interrupted the driver after build and source checks, so boundaries, full suite and the remaining gates ran again on the same diff. 206 targeted, 33,881 full passed and three existing skips in 1,034 s. Build 63 s. Main 1,414.91 → 1,305.96 kB (−108.95 kB), gzip 407.29 → 388.20 kB. Static main 1,404 → 1,298 KB. 12 → 11 dynamic/static warnings. No claim about boot time. Migration function diff identical. Menu, Records and collection fields match all 60 registry orbs including levels and order, eight chapters, mastery stars and stale exclusions. On a PC cold start with Forest, hover Odyssey, open Records and a locked world, then enter Odyssey twice. Verify chapter, level, stars, reward and no visible stall on first launch. Revert with git revert 787d118d if these regress.
+
+### 2026-12-30T04:11:48+01:00 · N11
+
+Injected four red cases in breathwork-audio-lifecycle.test.js. A play fulfillment after playing then waiting erased the new four-second deadline, leaving a chain pending. A captured waiting handler from before pause could stop the resumed line. Synchronous play exceptions on a cue or resumed voice escaped the normal failure path. This is a fault-injection result, with no claims about frequency on actual devices.
+
+- 2026-12-30T04:31:29+01:00 · 42e5e96b passed v11. 105 targeted, 33,885 full passed with 3 existing skips in 974 s. 62 s build and post-build passed, CI ratchet unchanged. Direct ESLint on the pre-existing lifecycle test has the same 21 errors and 3 warnings as before this change. Stubbed four-second stall completes once, stale handler cannot pause a new line or install a timer after destroy.
+
+### 2026-12-30T04:33:17+01:00 · N12
+
+Six failure cases reproduced by running the actual window listeners in a VM with fake Electron windows. Aborted dialogs can still deliver a response. Pending reload, crash and flush decisions use the mutable global window, allowing late responses to kill healthy work. The ten-second reload exception can mask a real failure after a successful load. Keep the intentional renderer-kill grace period, prompt escalation, crash logging, bounded quit and sender validation.
+
+- 2026-12-30T04:52:30+01:00 · a7f47e7b passed v12 and node --check electron/main.js. 73 targeted checks with 9 new VM tests. 33,894 passed, 3 skipped in 926 s. Build 58 s. Direct lint on electron/main.js unchanged at 27 pre-existing errors and 4 warnings outside the CI ratchet. No packaged runtime or native prompt timing verified.
+
+### 2026-12-30T04:54:11+01:00 · N13
+
+Synthetic burst of 32 combo explosions before advancing the scene clock. Each schedules the current 900 ms particle release and 150 ms follow-up wave. Phaser TimerEvent confirmed 14 of 64 pending timers survived cleanup. Three completed timers still occupied the normal single-burst list before periodic sweep. The size cap forgot active owners rather than canceling events. Preserve the full running effect, retire each event on dispatch and guard late calls after cleanup. No change to render output, budgets, frame settings, or shader paths.
+
+- 2026-12-30T05:14:28+01:00 · c09bc9a3 passed v13. 201 targeted, 33,896 full passed, three existing skips in 985 s. Build 58 s. Direct ESLint on the pre-existing radial-wave test unchanged at eight errors outside the ratchet. Real Phaser TimerEvent instances with stub emitters, 2,000 rounds × 32 combo-8 calls. Alternate 0 and 150 ms before cleanup and invoke still-live callbacks. Pending timers 28,000 → 0, duplicate destroys 21,000 → 0, post-cleanup waves 7,000 → 0. Final 96,000 legitimate emitters created and released. Live emission config/count SHA-256 280f6c5e1d70029d1b9157beb4b64c268c57614bccb84dc15375610b10824499 both versions. Synthetic overload, no GPU measurements.
+
+#### Checkpoint 4
+
+Twelve Tier A improvements and one Tier B. Latest build main 1,305.01 kB. No required check failures, no reverts. Remaining focus in order of impact is offline input, local and solo frame work, resource lifetimes and keyboard navigation. Reserve at least the last 45 minutes for verification. Hardware and packaging gaps persist.
