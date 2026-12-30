@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 0, 23:23, 8 h 37 min remaining. Reproduced the 1376 ms incident. Next run the control panel and inspect attacks 63, 64 and 66.
+- Phase 1, 23:39 CET, 8 h 21 min remaining. N1 verified on the incident and targeted tests. Next run the full suite and paired panel. Code remains uncommitted pending those gates.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -25,6 +25,18 @@
 ### Session history
 
 - 23:21–23:23. Checked instructions, history, status, dependency availability, available disk, architecture decisions and CI. Verified the prior archive manifest and source hashes. From the extracted kit ran `bash run.sh "$ROOT" "$ROOT" follow 5397347 156688 P3`. Both incident JSON and three-game counters matched byte for byte. 160 ms to first reply, transfer 1215 ms with three retries and no earlier packet blocking it.
+- 23:23. Verified the first local log commit `43cd75ed`. Isolated a read-only copy of the baseline core. To limit disk use, collect counters from each disposable three-game simulation before deleting its raw capture. Fixed a file prefix in the temporary summary driver and resumed from the three completed tests. No rerolled links.
+- 23:25–23:27. Matched the saved 1312 ms and 1296 ms cases and their three-game counters. First reply after 832 and 688 ms, transfers of 472 and 608 ms including 313 and 372 ms of prior traffic respectively.
+- 23:27–23:35. Fixed a temporary observer name collision. The first broad repair eliminated the target by changing a different seat's earlier action and increased cumulative interruption on the link from 15792 to 17824 ms. A smaller regression fixture exposed different garbage identities. Discarded that draft. The narrower proof below reproduces the original host order and preserves both the incident history and identifiers.
+- 23:36–23:39. Corrected new object layout lint errors and line lengths. All 397 focused checks passed. Static checks and simulation replays passed. The two touched files have no lint findings. CI lint remained at the pre-existing 31 errors, 2773 warnings. Started the two builds. Working patch backup `N1.patch`, hashes `N1.sha`, replay and CI scripts under `/workspace/night-1231`. Recheck Git status and hashes before continuing. Full suite and wider comparison pending.
+
+### N1 · The guest already dropped when the host inserted two bursts
+
+At −912 ms relative to the 1376 ms interruption, the guest had spent the four rows of attack 63 after dropping the L. The host had spent 63 and 64 together before receiving that drop. Both credited the same two lines. Attack 65 was the host's notice of that player's outgoing row. At snapshot 3993 the guest was on piece 30 at sequence 122, the host still on 29 at 118. Three differences triggered full recovery. Another incoming row, 66, crossed the next lock. Equal scores hid two missing rows.
+
+- Before changing the code, the new split-burst test observed one unnecessary call to `_requestResync`. The normal path remains required in all 20 negative tests.
+- `src/core/multiplayer/ffa/late-garbage.js` saves a detached pre-insertion board only for an eligible incoming notice, possible settle and pending hard drop. Requires the host's queued row, reliable counter, original board, exact score and line counts, both orders of settlement, matching body groups and colours, a legal tap and landing replay, the next piece, preview and RNG. No host, rules, wire, quality, clock or acknowledgment changes.
+- The narrower replay preserved all 40 recorded observations before 3993 and the same inputs through that snapshot. The guest now reaches the host's board at placements 30 and 31, including all body identities, counters, attack state and preview. No active hold occurred at 156688 ms. Three games on this link had 35 → 31 holds and 15792 → 14304 ms active wait, peak 1376 → 752 ms. Stale commands increased 2 → 3 and host uploads 25181353 → 25609109 bytes. No broad performance claim from one connection.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
