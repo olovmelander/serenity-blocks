@@ -37,6 +37,15 @@ export function rememberFirstWave(board, count, prediction = false) {
     });
 }
 
+/**
+ * Also check singles locally without sending extra data on the wire.
+ * @param {Record<string, any>} board
+ */
+export function isPredictedFirstWave(board) {
+    const digest = predictedDigests.get(board.comboState);
+    return digest !== undefined && digest === computeBoardDigest(board.boardGrid);
+}
+
 /** @param {any} board @param {any} summary */
 export function predictedWaveDigest(board, summary) {
     // Singles already await confirmation, so spend no wire bytes on them.

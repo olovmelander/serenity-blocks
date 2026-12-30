@@ -16,7 +16,7 @@ import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multip
 import { seededRandom } from '../../../utils/helpers.js';
 import { garbageBurstKey } from './garbage-helpers.js';
 import { replayGravityLock } from './gravity-lock.js';
-import { predictedWaveDigest } from './interrupted-clear.js';
+import { isPredictedFirstWave, predictedWaveDigest } from './interrupted-clear.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { predatesRespawn } from './respawn.js';
 
@@ -427,7 +427,7 @@ function replayGarbage(board, rows, { clears = 0, liftOnly = false, response } =
     restoreBoardState(trial, {
         lockedPieces: copyPieces(board),
     }, { adoptBoard: true });
-    if (clears) {
+    if (clears || liftOnly) {
         trial.level = board.level;
         trial.score = board.score;
         trial.lines = board.lines;
@@ -759,27 +759,33 @@ function replayCrossedClear(game, state, player, view) {
         || !board.disableLevelProgression || board.lockBonusPolicy !== 'legacy-max' || player.crowdStamps
         || game._desyncCount || board._deferredHardDrop || board.inputQueue?.length
         || state.attackSeq !== game._attackSeq || view.garbagePending !== 0 || view.garbageEntries?.length !== 0
-        || !completeQueue(game, rows) || rows.length < 2 || !sameDeal(board, view)
+        || !completeQueue(game, rows) || !sameDeal(board, view)
         || view.dropInterval !== board.dropInterval || !Number.isSafeInteger(view.pieceCursor)) return false;
 
-    // One incoming row cleared on the host. Require an ordinary multi-line
-    // clear on the peer, before erasure and away from the level rollover.
-    const count = board.lines - view.lines + 1;
-    if (!Number.isInteger(count) || count < 2 || count > 4 || board.linesUntilNextLevel + count > 15
-        || combo.depth !== 0 || combo.complexity !== 0 || combo.twist || combo.lockFootprint?.length !== 4
+    if (combo.depth !== 0 || combo.complexity !== 0 || combo.twist || combo.lockFootprint?.length !== 4
         || !piece || piece.type !== combo.sourcePiece || piece.type !== pose.type
         || piece.pieceId !== board._pieceIdCounter || !Number.isInteger(pose.y) || pose.y < 0 || pose.y >= piece.y
         || drop?.type !== 'drop' || drop.data?.type !== 'hard' || drop.data.placement !== board.piecesPlaced
         || drop.seq !== game.inputSequence || !Number.isSafeInteger(view.lastInputSeq)
         || view.lastInputSeq >= drop.seq || !Number.isSafeInteger(drop.seq)
-        || predictedWaveDigest(board, { depth: count }) !== computeBoardDigest(board.boardGrid)) return false;
+        || !isPredictedFirstWave(board)) return false;
 
     const gap = drop.seq - view.lastInputSeq - 1;
-    if (gap < 1 || gap >= COLS) return false;
+    if (gap < 0 || gap >= COLS) return false;
     const taps = game.inputHistory.slice(-gap - 1, -1);
-    if (taps.length !== gap || taps.some((tap) => tap?.type !== 'move')) return false;
+    if (taps.length !== gap) return false;
     const local = resolveCascade(board.lockedPieces, { comboState: combo, level: board.level });
-    if (local.waves.length !== 1 || local.linesClearedThisTurn !== count || local.perfectClear) return false;
+    const count = local.linesClearedThisTurn;
+    if (local.waves.length !== 1 || local.perfectClear || count < 1 || count > 4
+        || board.linesUntilNextLevel + count > 15) return false;
+
+    // Either the entire incoming burst was a rigid lift, or one row
+    // settled and cleared before the host received our multi-line drop.
+    const credit = view.lines - (board.lines - count);
+    if (credit === 1) {
+        if (count < 2 || rows.length < 2 || !gap || taps.some((tap) => tap?.type !== 'move')) return false;
+    } else if (credit !== 0 || (piece.type === 'T' && taps.at(-1)?.type === 'rotate')) return false;
+    const options = { clears: credit, liftOnly: credit === 0 };
     // The versus lock already credited its fixed bonus and the flashing rows.
     const lockBonus = 50; // lockPiece, legacy-max only
     const lockedPieces = board.lockedPieces.slice(0, -1);
@@ -798,7 +804,7 @@ function replayCrossedClear(game, state, player, view) {
         ...view, grid, score: before.score, lines: before.lines,
     };
     if (game._peerBoardHistory?.compare(original) !== 'agree') return false;
-    const lifted = replayGarbage(before, rows, { clears: 1 });
+    const lifted = replayGarbage(before, rows, options);
     if (!lifted || lifted.score !== view.score || lifted.lines !== view.lines
         || lifted.linesUntilNextLevel !== view.linesUntilNextLevel || !sameWell(lifted.boardGrid, view.grid)) {
         return false;
@@ -808,7 +814,7 @@ function replayCrossedClear(game, state, player, view) {
     // lifted piece has to land exactly as far up as the surviving rows.
     const target = { ...piece, y: pose.y };
     if (!matchesPredictedPose(view, target, lifted, taps, gap)) return false;
-    const shift = rows.length - 1;
+    const shift = rows.length - credit;
     const y = getGhostLandingY(lifted);
     if (y <= pose.y || y !== piece.y - shift) return false;
     const lockFootprint = combo.lockFootprint.map((cell) => ({ x: cell.x, y: cell.y - shift }));
@@ -823,7 +829,7 @@ function replayCrossedClear(game, state, player, view) {
         score: board.score,
         lines: board.lines,
         linesUntilNextLevel: board.linesUntilNextLevel,
-    }, rows, { clears: 1 });
+    }, rows, options);
     if (!final || final.score !== view.score + lockBonus + host.scoreDelta || final.lines !== view.lines + count
         || final.linesUntilNextLevel !== view.linesUntilNextLevel - count
         || !sameWell(final.boardGrid, host.boardAfter)) return false;
@@ -836,6 +842,7 @@ function replayCrossedClear(game, state, player, view) {
         placement: board.piecesPlaced,
         attack: state.attackSeq,
         rows,
+        credit,
         final,
         grid: local.boardAfter,
         liveGrid: board.boardGrid,
@@ -860,11 +867,13 @@ export function finishCrossedClear(game, player) {
         || pending.placement !== board.piecesPlaced || pending.liveGrid !== board.boardGrid
         || board.isGameOver || board.isProcessingPhysics || board.currentPiece || hasBlindCells(board)
         || board.score !== pending.score || board.lines !== pending.lines || board.level !== pending.final.level
-        || board.linesUntilNextLevel !== pending.final.linesUntilNextLevel + 1
+        || board.linesUntilNextLevel !== pending.final.linesUntilNextLevel + pending.credit
         || JSON.stringify(board.comboState.holeMask) !== JSON.stringify(pending.holes)
         || !player.garbageQueue.entries.every((row) => row.attackSeq > pending.attack)
         || !sameWell(board.boardGrid, pending.grid)) return;
-    applyRepair(game, player, pending.final, { rows: pending.rows, settle: true, attack: pending.attack });
+    applyRepair(game, player, pending.final, {
+        rows: pending.rows, settle: pending.credit === 1, attack: pending.attack,
+    });
 }
 
 /**
