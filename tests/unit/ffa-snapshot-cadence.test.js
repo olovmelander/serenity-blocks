@@ -1,6 +1,9 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
+import { PROTOCOL_V1, PROTOCOL_V2 } from '../../src/core/network/protocol-version.js';
+import { BinaryEncoder } from '../../src/core/network/binary-encoding.js';
+import { SteamNetworking } from '../../src/core/steam/steam-networking.js';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
 
 function hostWithStationaryBoard() {
@@ -129,5 +132,86 @@ describe('gravity clock traffic on a quiet link', () => {
         expect(slot()).toBe(5);
         expect(slot()).toBe(6);
         expect(slot()).toBe(6);
+    });
+});
+
+describe('host broadcast representations', () => {
+    function populatedHost() {
+        const { game, player } = hostWithStationaryBoard();
+        const piece = { x: 2, y: 23, shape: [[1]], color: '#123456', shapeKey: 'garbage' };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(null));
+        grid[23][2] = { id: 11, type: piece.shapeKey, color: piece.color };
+        Object.assign(player.gameState, { boardGrid: grid, lockedPieces: [piece], nextPieces: ['L', 'T'] });
+        const network = Object.assign(new SteamNetworking(), {
+            sessionProtocolVersion: PROTOCOL_V2, binaryEncoder: new BinaryEncoder(), broadcastSnapshot: vi.fn(),
+        });
+        game.network = network;
+        const emit = () => {
+            game.broadcastGameState();
+            return network.broadcastSnapshot.mock.lastCall[1];
+        };
+        return { game, player, network, emit, piece };
+    }
+
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('keeps full and delta bytes without projecting pieces for %s', (version) => {
+        const { game, player, network, emit, piece } = populatedHost();
+        network.sessionProtocolVersion = version;
+        const { binaryEncoder } = network;
+        const projection = vi.spyOn(player.gameState.lockedPieces, 'map');
+        const baseline = emit();
+        expect(projection).not.toHaveBeenCalled();
+        const reference = game.getFullState();
+        expect(reference.players[0].lockedPieces).toEqual([piece]);
+        expect(reference.players[0].lockedPieces[0]).not.toBe(piece);
+        expect(new Uint8Array(binaryEncoder.encodeSnapshot(baseline)))
+            .toStrictEqual(new Uint8Array(binaryEncoder.encodeSnapshot(reference)));
+
+        player.gameState.boardGrid = player.gameState.boardGrid.map((row) => row.slice());
+        player.gameState.boardGrid[23][2] = { id: 12, type: 'T' };
+        player.gameState.lockedPieces = [{ ...piece, shapeKey: 'T' }];
+        const delta = binaryEncoder.encodeDeltaSnapshot(emit(), baseline);
+        expect(delta).toBeInstanceOf(ArrayBuffer);
+        expect(new Uint8Array(delta))
+            .toStrictEqual(new Uint8Array(binaryEncoder.encodeDeltaSnapshot(game.buildStateSnapshot(), reference)));
+    });
+
+    it('keeps projected pieces for JSON, debug and uninitialized transports', () => {
+        const { network, emit, piece } = populatedHost();
+        const encoder = network.binaryEncoder;
+        network.binaryEncoder = null;
+        expect(emit().players[0].lockedPieces).toEqual([piece]);
+        network.binaryEncoder = encoder;
+        encoder.debugMode = true;
+        expect(emit().players[0].lockedPieces).toEqual([piece]);
+        encoder.debugMode = false;
+        network.sessionProtocolVersion = PROTOCOL_V1;
+        network.useBinaryEncoding = false;
+        expect(emit().players[0].lockedPieces).toEqual([piece]);
+    });
+
+    it('projects pieces for a failed protocol 1 encode before queuing the JSON fallback', () => {
+        const { game, network, piece } = populatedHost();
+        Object.assign(network, {
+            isHost: true, sessionProtocolVersion: PROTOCOL_V1,
+            broadcastSnapshot: SteamNetworking.prototype.broadcastSnapshot,
+            _queueSnapshot: vi.fn(),
+        });
+        network.connectedPeers.set('peer', {});
+        network.acceptedProtocolPeers.add('peer');
+        const failure = new Error('forced binary failure');
+        vi.spyOn(network.binaryEncoder, 'encodeSnapshot').mockImplementation(() => { throw failure; });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            game.broadcastGameState();
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('falling back to JSON'), failure);
+            const [, , payload, options] = network._queueSnapshot.mock.lastCall;
+            expect(options.isBinary).toBe(false);
+            expect(payload.players[0].lockedPieces).toEqual([piece]);
+            piece.x = 7;
+            expect(payload.players[0].lockedPieces[0].x).toBe(2);
+            expect(network.lastKeyframeSnapshot).toBeNull();
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

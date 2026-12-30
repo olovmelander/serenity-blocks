@@ -129,7 +129,7 @@ import {
     buildStateSnapshot as buildFfaStateSnapshot,
     calculateStateDigest as calculateFfaStateDigest,
     hasSignificantStateChanges as ffaHasSignificantStateChanges,
-    rememberBroadcastState,
+    broadcastStateSnapshot,
 } from './ffa/snapshot-codec.js';
 import {
     queueInputDuringPhysics, applyDeferredHardDrop, inputPlacement, movementBufferBlocked,
@@ -2040,10 +2040,7 @@ export class FFAGameStateP2P {
         this.snapshotSeq += 1;
         this._lastStateBroadcastTime = sessionTimeMs();
 
-        const state = this.buildStateSnapshot();
-        rememberBroadcastState(this, state);
-        const skipPeers = this._getDownloadJoinBlockedPeers();
-        this.network.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state, skipPeers.size > 0 ? { skipPeers } : {});
+        broadcastStateSnapshot(this);
         if (this._netDiagEnabled) {
             this._maybeFlushNetDiag();
         }

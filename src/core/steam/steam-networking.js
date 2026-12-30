@@ -874,12 +874,19 @@ export class SteamNetworking {
         });
     }
 
+    // Both binary protocols reconstruct the settled pieces from the grid.
+    // The first frame, JSON debugging and nonbinary transports stay complete.
+    canDeferLockedPieces() {
+        return this.useBinaryEncoding && this.binaryEncoder?.debugMode === false;
+    }
+
     /**
      * @param {string} messageType
      * @param {StateSnapshot} data
-    * @param {{skipPeers?: Set<string>|string[]}} [options]
+     * @param {{skipPeers?: Set<string>|string[]}} [options]
+     * @param {(() => StateSnapshot)|null} [prepareJson] Complete the JSON snapshot synchronously before queuing.
      */
-    broadcastSnapshot(messageType, data, options = {}) {
+    broadcastSnapshot(messageType, data, options = {}, prepareJson = null) {
         if (!this._isLocalSenderAllowedForMessage(
             messageType,
             data,
@@ -1014,6 +1021,10 @@ export class SteamNetworking {
                 encodedData = data;
             }
         }
+
+        // Never enqueue the callback or let it read a later board. Protocol 2
+        // rejects an encoding failure above and cannot fall back to JSON.
+        if (!isBinary && prepareJson) encodedData = prepareJson();
 
         // A full snapshot (keyframe) is the recovery point for the delta stream, so
         // it MUST arrive: send it RELIABLE + immediately, bypassing backpressure.
