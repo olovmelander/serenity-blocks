@@ -116,7 +116,6 @@ if (gotLock) {
 let mainWindow = null;
 let currentVSyncEnabled = true;
 let rendererCrashes = []; // recent renderer crash times (electron/renderer-recovery.js)
-let rendererReloadRequestedAt = null; // the player chose Reload on the hang prompt
 
 function gameWebContents() {
     return mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
@@ -794,9 +793,34 @@ function createWindow() {
     });
 
     // Crashes, hangs and load failures (audit ELEC-09; electron/renderer-recovery.js).
+    const owner = mainWindow;
+    let quitFlush = 'pending';
+    let rendererReloadRequestedAt = null;
+    let pendingReload = null;
+    let unresponsivePrompt = null;
+    let failurePrompt = null;
+    const ownsWindow = () => mainWindow === owner && !owner.isDestroyed();
+    const canRecover = () => quitFlush === 'pending' && ownsWindow();
+    const cancelHangPrompt = () => {
+        unresponsivePrompt?.abort();
+        unresponsivePrompt = null;
+    };
+    const cancelRecovery = () => {
+        cancelHangPrompt();
+        failurePrompt?.abort();
+        failurePrompt = null;
+        clearTimeout(pendingReload);
+        pendingReload = null;
+        rendererReloadRequestedAt = null;
+    };
+    // A replacement renderer that has loaded is no longer covered by the
+    // intentional kill's grace period, even if its predecessor never reported gone.
+    mainWindow.webContents.on('did-finish-load', cancelRecovery);
     mainWindow.webContents.on('render-process-gone', (_event, details) => {
         console.error(`[Electron] Renderer gone: ${details.reason} (exit code ${details.exitCode})`);
         diagnosticLog({ type: 'render-process-gone', reason: details.reason, exitCode: details.exitCode });
+        if (!canRecover()) return;
+        cancelHangPrompt();
         const decision = decideRendererRecovery({
             reason: details.reason,
             now: Date.now(),
@@ -805,20 +829,23 @@ function createWindow() {
         });
         rendererCrashes = decision.recentCrashes;
         rendererReloadRequestedAt = null;
-        if (!mainWindow || mainWindow.isDestroyed()) return;
         // Reload on the next task: a reload from inside this event crashed the new renderer too.
-        if (decision.action === 'reload') setTimeout(() => mainWindow?.webContents.reload(), 0);
-        else if (decision.action === 'prompt') {
+        if (decision.action === 'reload' && !failurePrompt) {
+            pendingReload = setTimeout(() => {
+                pendingReload = null;
+                if (canRecover()) owner.webContents.reload();
+            }, 0);
+        } else if (decision.action === 'prompt') {
             promptRendererFailure('Serenity Blocks stopped unexpectedly.', `Reason: ${details.reason}.`);
         }
     });
-    let unresponsivePrompt = null;
     mainWindow.on('unresponsive', () => {
         console.warn('[Electron] Renderer is not responding');
         diagnosticLog({ type: 'renderer-unresponsive' });
-        if (unresponsivePrompt || !mainWindow) return;
-        unresponsivePrompt = new AbortController();
-        dialog.showMessageBox(mainWindow, {
+        if (unresponsivePrompt || failurePrompt || pendingReload || !canRecover()) return;
+        const prompt = new AbortController();
+        unresponsivePrompt = prompt;
+        dialog.showMessageBox(owner, {
             type: 'warning',
             title: 'Serenity Blocks',
             message: 'Serenity Blocks is not responding.',
@@ -826,16 +853,18 @@ function createWindow() {
             buttons: ['Wait', 'Reload'],
             defaultId: 0,
             cancelId: 0,
-            signal: unresponsivePrompt.signal,
+            signal: prompt.signal,
         }).then(({ response }) => {
-            if (response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+            if (response === 1 && unresponsivePrompt === prompt && canRecover()) {
                 rendererReloadRequestedAt = Date.now();
-                mainWindow.webContents.forcefullyCrashRenderer();
-                mainWindow.webContents.reload();
+                owner.webContents.forcefullyCrashRenderer();
+                owner.webContents.reload();
             }
-        }).catch(() => {}).finally(() => { unresponsivePrompt = null; });
+        }).catch(() => {}).finally(() => {
+            if (unresponsivePrompt === prompt) unresponsivePrompt = null;
+        });
     });
-    mainWindow.on('responsive', () => unresponsivePrompt?.abort());
+    mainWindow.on('responsive', cancelHangPrompt);
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
         // In development the dev-server load failure is expected and already logged.
         if (!isPackaged || !isFatalLoadFailure({ errorCode, isMainFrame })) return;
@@ -846,40 +875,52 @@ function createWindow() {
 
     // Let the game finish its saves before the window closes (audit LIFE-14; electron/quit-flush.js).
     // app.quit() closes the window too, so this covers the menu's Quit as well.
-    let quitFlush = 'pending';
     mainWindow.on('close', (event) => {
-        if (quitFlush === 'done' || mainWindow.webContents.isCrashed()) return;
+        cancelRecovery();
+        if (!ownsWindow() || quitFlush === 'done' || owner.webContents.isCrashed()) return;
         event.preventDefault();
         if (quitFlush === 'running') return;
         quitFlush = 'running';
-        requestRendererQuitFlush({ ipc: ipcMain, webContents: mainWindow.webContents }).then((outcome) => {
+        requestRendererQuitFlush({ ipc: ipcMain, webContents: owner.webContents }).then((outcome) => {
             console.log(`[Electron] Quit flush: ${outcome}`);
             quitFlush = 'done';
-            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+            if (ownsWindow()) owner.close();
         });
     });
 
     mainWindow.on('closed', () => {
+        cancelRecovery();
+        if (mainWindow !== owner) return;
         pendingDevToolsRequest = null;
         mainWindow = null;
     });
-}
 
-/** Ask the player to reload or quit after a failure the game cannot recover from itself. */
-function promptRendererFailure(message, detail) {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    dialog.showMessageBox(mainWindow, {
-        type: 'error',
-        title: 'Serenity Blocks',
-        message,
-        detail,
-        buttons: ['Reload', 'Quit'],
-        defaultId: 0,
-        cancelId: 1,
-    }).then(({ response }) => {
-        if (response !== 0) app.quit();
-        else if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
-    }).catch(() => app.quit());
+    /** A fatal error supersedes any automatic reload or pending Wait decision. */
+    function promptRendererFailure(message, detail) {
+        if (failurePrompt || !canRecover()) return;
+        cancelRecovery();
+        const prompt = new AbortController();
+        failurePrompt = prompt;
+        dialog.showMessageBox(owner, {
+            type: 'error',
+            title: 'Serenity Blocks',
+            message,
+            detail,
+            buttons: ['Reload', 'Quit'],
+            defaultId: 0,
+            cancelId: 1,
+            signal: prompt.signal,
+        }).then(({ response }) => {
+            if (failurePrompt !== prompt || !canRecover()) return;
+            if (response !== 0) app.quit();
+            else owner.webContents.reload();
+            if (failurePrompt === prompt) failurePrompt = null;
+        }).catch(() => {
+            if (failurePrompt !== prompt || !canRecover()) return;
+            failurePrompt = null;
+            app.quit();
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------
