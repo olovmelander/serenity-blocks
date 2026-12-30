@@ -383,6 +383,35 @@ describe('keyboard fixed-tick input adapter', () => {
         expect(controller.fixedTickHeldKeys.size).toBe(0);
     });
 
+    it('keeps the physical latch without retaining a departed Infinity grid', () => {
+        const state = new GameState({ isInfinityMode: true, initialInfinityRows: 1000, maxRows: 1000 });
+        const { controller } = createHarness({ states: [state, null], enabledPlayers: [0] });
+        controller.handleKeyDown(keyEvent('ArrowLeft'));
+        const [record] = controller.fixedTickHeldKeys.get('ArrowLeft');
+        expect(record.gameState).toBe(state);
+        controller.setFixedTickInputAdapter(null);
+        expect(controller.fixedTickTouchedStates.size).toBe(0);
+        expect(record.cleared).toBe(true);
+        expect(record.gameState === state).toBe(false);
+        expect(controller.fixedTickHeldKeys.size).toBe(1);
+        controller.handleKeyUp(keyEvent('ArrowLeft'));
+        expect(controller.fixedTickHeldKeys.size).toBe(0);
+    });
+
+    it('needs a release target only for accepted holds, including on a shared key', () => {
+        const states = [new GameState(), new GameState()];
+        const { controller } = createHarness({ states, enabledPlayers: [0, 1] });
+        states[0].isPaused = true;
+        controller.handleKeyDown(keyEvent('ArrowLeft'));
+        controller.handleKeyDown(keyEvent('ArrowUp'));
+        const records = [...controller.fixedTickHeldKeys.values()].flat();
+        expect(records).toHaveLength(4);
+        expect(records.filter((record) => record.gameState)).toHaveLength(1);
+        controller.handleKeyUp(keyEvent('ArrowLeft'));
+        controller.handleKeyUp(keyEvent('ArrowUp'));
+        expect(states[1].playerInput.pendingEdges.map((edge) => edge.phase)).toEqual(['down', 'down', 'up']);
+    });
+
     it('keeps a physical latch across adapter replacement until keyup', () => {
         const state = new GameState();
         const { controller, gameActions } = createHarness({

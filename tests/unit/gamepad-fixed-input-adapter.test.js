@@ -137,6 +137,32 @@ describe('gamepad fixed-tick input adapter', () => {
         expect(controller.fixedTickHeldActions[0].get('left').cleared).toBe(true);
     });
 
+    it('severs a stopped board reference before physical release while suppressing another press', () => {
+        const { controller, stateRef } = createHarness();
+        controller.pressFixedTickAction(0, 'left', 'move', -1);
+        const record = controller.fixedTickHeldActions[0].get('left');
+        expect(record.gameState).toBe(stateRef.current);
+        controller.clearFixedTickInput({ slot: 0 });
+        expect(record.gameState === stateRef.current).toBe(false);
+        stateRef.current = createState();
+        expect(controller.pressFixedTickAction(0, 'left', 'move', -1).accepted).toBe(false);
+        expect(controller.releaseFixedTickAction(0, 'left').accepted).toBe(false);
+        expect(controller.pressFixedTickAction(0, 'left', 'move', -1).accepted).toBe(true);
+        expect(stateRef.current.playerInput.pendingEdges.map((edge) => edge.phase)).toEqual(['down']);
+    });
+
+    it('does not pin a paused board or one controlled by a different device', () => {
+        const { controller, stateRef } = createHarness();
+        stateRef.current.isPaused = true;
+        controller.pressFixedTickAction(0, 'left', 'move', -1);
+        stateRef.current.isPaused = false;
+        controller.fixedTickInputAdapter.acceptSource = () => false;
+        controller.pressFixedTickAction(0, 'right', 'move', 1);
+        const records = [...controller.fixedTickHeldActions[0].values()];
+        expect(records).toHaveLength(2);
+        expect(records.filter((record) => record.gameState)).toHaveLength(0);
+    });
+
     it('clears the original owner when a held release crosses a state swap', () => {
         const {
             controller, pad, stateRef,

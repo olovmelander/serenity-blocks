@@ -649,18 +649,11 @@ export class GamepadController {
             || gameState.isReplay
             || gameState.isSeeking
             || gameState.suppressExternalInput
+            || !this.acceptFixedTickSource(gameState, slot)
         ) {
             if (holdKey) {
                 held.set(holdKey, {
-                    gameState, action, value, cleared: true,
-                });
-            }
-            return { handled: true, accepted: false };
-        }
-        if (!this.acceptFixedTickSource(gameState, slot)) {
-            if (holdKey) {
-                held.set(holdKey, {
-                    gameState, action, value, cleared: true,
+                    gameState: null, action, value, cleared: true,
                 });
             }
             return { handled: true, accepted: false };
@@ -669,7 +662,7 @@ export class GamepadController {
         const edge = this.enqueueFixedTickEdge(gameState, slot, action, value, 'down');
         if (holdKey) {
             held.set(holdKey, {
-                gameState, action, value, cleared: !edge,
+                gameState: edge ? gameState : null, action, value, cleared: !edge,
             });
         }
         return { handled: true, accepted: Boolean(edge) };
@@ -713,9 +706,17 @@ export class GamepadController {
             this.fixedTickTouchedStates[slotIndex].clear();
             this.releaseFixedTickSource(slotIndex);
         });
-        slots.map((slotIndex) => this.fixedTickHeldActions[slotIndex]).forEach((held) => {
-            if (dropPhysicalLatches) held.clear();
-            else held.forEach((record) => { record.cleared = true; });
+        slots.forEach((slotIndex) => {
+            const held = this.fixedTickHeldActions[slotIndex];
+            if (dropPhysicalLatches) {
+                held.clear();
+                return;
+            }
+            held.forEach((record) => {
+                // Keep suppressing repeats without retaining a departed board.
+                record.cleared = true;
+                record.gameState = null;
+            });
         });
     }
 

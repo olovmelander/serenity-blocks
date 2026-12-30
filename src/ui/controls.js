@@ -319,7 +319,8 @@ export class InputController {
         const rememberPhysicalLatch = (cleared) => {
             records.push({
                 playerIndex,
-                gameState,
+                // Only an accepted hold can owe the board an up edge.
+                gameState: !cleared && descriptor.held ? gameState : null,
                 action: descriptor.action,
                 value: descriptor.value,
                 held: descriptor.held,
@@ -418,7 +419,10 @@ export class InputController {
                 if (dropPhysicalLatches) {
                     this.keyMap[record.keyMapKey] = false;
                     records.splice(i, 1);
-                } else record.cleared = true;
+                } else {
+                    record.cleared = true;
+                    record.gameState = null;
+                }
             }
             if (!records.length) this.fixedTickHeldKeys.delete(key);
         }
