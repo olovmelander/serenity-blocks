@@ -3,10 +3,10 @@
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 3, implementation
-- Current item Checkpoint 4 · local input and frame loops
-- Last verified code commit c09bc9a3
-- Next action Measure independent local versus frame workloads. Prioritize input recovery, steady allocations and accessibility.
-- Remaining time 3h 45m 32s at 2026-12-30T05:14:28+01:00
+- Current item Checkpoint 5 · long-session reliability
+- Last verified code commit f1a17dd8
+- Next action Stress theme manager and scene error paths, then prioritize high-impact remaining offline failures.
+- Remaining time 2h 20m 44s at 2026-12-30T06:39:16+01:00
 
 ## Night of 29–30 December 2026
 
@@ -39,6 +39,10 @@ No online, Steam networking or matchmaking investigation.
 
 ID | Subsystem | File or symbol | Evidence | Impact | Tier | Risk | Proposed fix | Verification | Status
 ---|---|---|---|---|---|---|---|---|---
+N17 | Accessibility | sheet-input.js installSheetInput | four red focus cases | Tab can escape Records or return to an unavailable control | A | low | filter browser tab stops separately from directional candidates | sheet-keyboard-focus and gamepad navigation | verified f1a17dd8
+N16 | Input | InputController and GamepadController fixed holds | old boards live after adapter detach | deep boards pinned if keyup is lost | A | low | retain only live release targets, keep physical latches | keyboard and gamepad fixed input adapters, forced GC | verified 6080728b
+N15 | Local versus | startFixedLoop and ownership checks | 259,201 option callback identities per 180 s at 240 Hz | avoidable GC in fixed matches | A | low | reuse callbacks within one round and iterate seat identities directly | fixed-mode, fixed replay and allocation probe | verified 6dc0e1b1
+N14 | Diagnostics | scripts/lib/board-frame-fixture.mjs run | 12 empty digests despite draw metrics | missed offline board regressions | A | low | sample retained Phaser command buffers only in offline digest mode | CLI positive and negative control | verified 9a075803
 N13 | Phaser | SharedEffects._trackTimer | 14 of 64 real TimerEvent objects still armed after cleanup | delayed effects can escape scene cleanup | A | low | own every outstanding callback until fire or cancel | shared-effects-radial-wave and retained graphics | verified c09bc9a3
 N12 | Desktop | electron/main.js createWindow recovery listeners | six VM races before fix | unwanted reload, quit or blank window | A | medium | invalidate closed and recovered window work | electron-renderer-ownership and desktop guards | verified a7f47e7b
 N11 | Breathwork | BreathworkAudioManager._startPlayback | 4 red buffering and failure cases | blocked or cut-off guidance, retained callbacks | A | low | scope stall and play signals to a single attempt | breathwork-audio-lifecycle | verified 42e5e96b
@@ -201,3 +205,31 @@ Synthetic burst of 32 combo explosions before advancing the scene clock. Each sc
 #### Checkpoint 4
 
 Twelve Tier A improvements and one Tier B. Latest build main 1,305.01 kB. No required check failures, no reverts. Remaining focus in order of impact is offline input, local and solo frame work, resource lifetimes and keyboard navigation. Reserve at least the last 45 minutes for verification. Hardware and packaging gaps persist.
+
+### 2026-12-30T05:15:50+01:00 · N14
+
+The existing board probe returned the untouched accumulator 2166136261 for all 12 offline samples on two source trees at 60/144/240 Hz with 1 or 4 boards. Do not claim parity from these results. The trace only read canvas method calls. Phaser retains commands and appends cached runs directly to layer buffers. The CLI control failed at the empty initial value, including different seat phasing. Limit instrumentation to solo and local trace requests.
+
+- 2026-12-30T05:35:22+01:00 · 9a075803 passed v14. 43 targeted, 33,898 full passed, three existing skips in 954 s. Build 58 s. Run node --single-threaded scripts/bench-board-frames.mjs --digest --cases solo1,local4 --hz 60,144,240 --repeats 2 --warm 5 --seconds 12. On the N05 scratch control and current tree each 21,312 measured frames with 81,971,280 command words yielded six distinct, repeatable digests. A --sync negative control changed four-seat traces with no solo difference. Timing mode skips serialization. This verifies the fixture, with no claims about the screen.
+
+### 2026-12-30T05:37:32+01:00 · N15
+
+Two-seat high refresh test saw 240 distinct option objects in one simulated second. In a separate four-seat fixed harness (0x10ca1ca1 + seat, 180 s, gravity only, 240 Hz updates), 43,200 updates created 43,200 options and 259,201 distinct option functions. Instrumented Array.every call sites recorded 248,449 round and 496,850 runtime visits. No timings taken from this instrument. The move, pause, top-out and stale-round predicates must remain live. First scratch driver was missing the frame controller's isRunning flag, corrected before measurements.
+
+- 2026-12-30T05:56:48+01:00 · 6dc0e1b1 passed v15. 304 targeted checks, 33,899 full passed with 3 skips in 925 s. 55 s build. Four-seat harness SHA-256 3b71505987a54d513373da947fd461217879176eefba6af83ca58799919f553c for all 10,800 ticks at 60/144/240 Hz before and after. 43,200 options → 1 at 240 Hz and option callbacks 259,201 → 7. Seven alternating pairs (taskset CPU 2, --single-threaded --expose-gc, 20 s 240 Hz warm-up, no trace instrumentation). Observed median GC events 20 → 16, 23 → 19, 29 → 23 respectively. At 240 Hz median update 0.180 → 0.160 µs, p99 8.413 → 8.272 µs. At 60 Hz p99 42.443 → 51.176 µs with overlapping 34.091–56.854 and 39.048–77.666 ranges. No overall speed claim. Retained for repeatable reduction in allocations and GC. Long replay sets matched original reference, including legacy cadence differences.
+
+### 2026-12-30T05:58:11+01:00 · N16
+
+Four red cases in keyboard and pad fixed adapters. A cleared key never sends a release to its old state, yet its latch retains the board until the physical up event. Denials and down-only keys also pin it. A disposable node --expose-gc control created 128 independent keyboard controllers with one accepted hold and one 1,000-row Infinity grid each, then detached their adapters. Three forced collections on separate turns retained all 128 weak grid references. This amplifies one retained board per controller without claiming unbounded growth during normal play.
+
+- 2026-12-30T06:17:50+01:00 · 6080728b passed v16. 217 targeted and 33,903 full passed with 3 skips in 951 s. Build 66 s. Seven matched keyboard probes kept 128 physical latches while retained grid references dropped from 128 to zero in every run. Median extra Node heap fell from 17,972,024 to 203,968 bytes in this amplified case. Use node --expose-gc with 30 warm-up controllers, 128 fresh controllers and states, seed 17 + index, three turns of forced GC and WeakRef checks. Gamepad covered by direct reference and input routing tests.
+
+### 2026-12-30T06:19:22+01:00 · N17
+
+Four controller-level red tests. Records tabs in index.html 2286–2316 are buttons. syncRecordsTabs sets all but one to tabIndex −1 yet they still match the native button selector. On a populated page with no replay links, Tab from the selected tab could leave the dialog and Shift+Tab on Close selected another mode's tab. Disabled and inert controls could also win following a Settings return. Keep native navigation in the middle and all valid directional targets.
+
+- 2026-12-30T06:39:16+01:00 · f1a17dd8 passed v17. Corrected the hidden Settings stub to keep the dialog mounted, then rechecked all four failures against the original listener. 83 targeted and 33,907 full passed with 3 existing skips, 986 s. Build 56 s. Keyboard and pad simulations passed. Real browser focus still needs a smoke check.
+
+#### Checkpoint 5
+
+Sixteen Tier A improvements and one Tier B. Headless checks green at baseline. Current main 1,305.15 kB. Ranked remaining investigations are theme and scene lifetime under failure, audio interruption, saved settings and high-DPI resizing. No low-confidence visual edits. Final verification starts by 08:15.

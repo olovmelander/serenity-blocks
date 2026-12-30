@@ -50,3 +50,13 @@ Checkpoint 03:42 · 33,876 passed with three existing skips, build and post-buil
 - c09bc9a3 · A · Phaser burst cleanup now owns every live timer. In 2,000 synthetic scene cleanups 28,000 still-armed timers fell to zero. Live emitter traces matched. No GPU claim.
 
 Checkpoint 05:14 · Full suite 33,896 passed with the original three skips. Main 1,305.01 kB. One independent Tier B change (787d118d), no reverts.
+
+- 9a075803 · A · The offline board benchmark now detects actual render changes. Its original 12 samples were empty digests. The repaired probes matched 81,971,280 command words by count and trace across two source trees.
+
+- 6dc0e1b1 · A · Local fixed matches reuse one options object per round. 43,200 → 1 at 240 Hz with 4 seats over 180 simulated seconds. GC events 29 → 23, same seeded state trace. Timing differences mixed.
+
+- 6080728b · A · Keyboard and gamepad latches release retired boards while still blocking repeats. In 128 synthetic detached keyboards all 128 old 1,000-row grids became collectible. Four regression cases fixed.
+
+- f1a17dd8 · A · Records keeps Tab inside the sheet and recovers after Settings if the original action became disabled. Four red tests fixed, 83 focused checks passed.
+
+Checkpoint 06:39 · Full suite 33,907 passed with the original three skips. Main 1,305.15 kB. All 17 changes locally committed, no reverts.
