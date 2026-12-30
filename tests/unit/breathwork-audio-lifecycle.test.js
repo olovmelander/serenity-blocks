@@ -36,6 +36,77 @@ afterEach(() => {
 });
 
 describe('BreathworkAudioManager ownership', () => {
+    it('does not strand a shared load when the media constructor fails, and accepts a retry', async () => {
+        const manager = new BreathworkAudioManager();
+        const Media = globalThis.Audio;
+        function FailedAudio() {
+            throw new Error('no media elements available');
+        }
+        vi.stubGlobal('Audio', FailedAudio);
+        const session = { phases: [{ audio: { voice: 'intro' } }] };
+        await manager.preloadSession('first', session);
+        expect(manager.preloadLoads.size).toBe(0);
+        expect(manager.activePreloadCount).toBe(0);
+        expect(manager.audioCache.size).toBe(0);
+        vi.stubGlobal('Audio', Media);
+        const retry = manager.preloadSession('retry', session);
+        media.at(-1).oncanplaythrough();
+        await retry;
+        expect(manager.audioCache.has('voices/intro.wav')).toBe(true);
+        manager.destroy();
+    });
+
+    it('continues past failed starts and resets in the queue without using up preload slots', async () => {
+        const manager = new BreathworkAudioManager();
+        const loads = Array.from({ length: 10 }, (_, i) => manager._loadAudio(`voice-${i}`));
+        const Media = globalThis.Audio;
+        let failures = 0;
+        function QueuedAudio() {
+            const audio = new Media();
+            if (failures < 5) {
+                failures += 1;
+                audio.load.mockImplementation(() => { throw new Error('load unavailable'); });
+            }
+            return audio;
+        }
+        vi.stubGlobal('Audio', QueuedAudio);
+        media[2].oncanplaythrough();
+        expect(manager.activePreloadCount).toBe(4);
+        expect(manager.preloadQueue).toHaveLength(0);
+        expect(vi.getTimerCount()).toBe(4);
+        expect(media.at(-1).src).toContain('voice-9');
+        for (const audio of media.slice(3)) audio.oncanplaythrough?.();
+        await Promise.all(loads);
+        expect([...manager.audioCache.keys()]).toEqual(['voice-0', 'voice-1', 'voice-2', 'voice-3', 'voice-9']);
+        expect(manager.preloadLoads.size).toBe(0);
+        expect(manager.activePreloadCount).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+        manager.destroy();
+    });
+
+    it('settles cancelled waiters and releases both playback elements even if media reset fails', async () => {
+        const manager = new BreathworkAudioManager();
+        const loading = Array.from({ length: 8 }, (_, i) => manager._loadAudio(`voice-${i}`));
+        const late = media[2].oncanplaythrough;
+        media[2].pause.mockImplementation(() => { throw new Error('pause unavailable'); });
+        for (const audio of media) {
+            audio.load.mockImplementation(() => { throw new Error('media engine stopped'); });
+        }
+        manager.destroy();
+        await Promise.all(loading);
+        late();
+        manager.destroy();
+        expect(media).toHaveLength(6);
+        for (const audio of media) expect(audio.src).toBe('');
+        expect(manager.audioCache.size).toBe(0);
+        expect(manager.preloadLoads.size).toBe(0);
+        expect(manager.preloadQueue).toHaveLength(0);
+        expect(manager.activePreloadCount).toBe(0);
+        expect(manager.voiceAudio).toBeNull();
+        expect(manager.cueAudio).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('bounds concurrent media preloads to four even for overlapping session requests', async () => {
         const manager = new BreathworkAudioManager();
         const session = (prefix) => ({
