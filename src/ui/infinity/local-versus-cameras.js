@@ -16,7 +16,9 @@
 
 import { getGhostLandingY } from '../../core/game.js';
 import { findHighestOccupiedInfinityRow } from '../../core/infinity-spawn-policy.js';
-import { InfinityPlayCamera, filledRowSpan, playFramingTop } from './infinity-play-camera.js';
+import {
+    InfinityPlayCamera, cameraSummitRow, filledRowSpan, playFramingTop,
+} from './infinity-play-camera.js';
 
 const DEFAULT_VISIBLE_ROWS = 20;
 
@@ -77,7 +79,7 @@ export class LocalVersusCameras {
         return playFramingTop({
             boardRows: board.length,
             visibleRows,
-            highestRow: findHighestOccupiedInfinityRow(board),
+            highestRow: cameraSummitRow(board, state),
             piece,
             landingY: piece ? getGhostLandingY(state) : null,
         });

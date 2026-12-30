@@ -31,7 +31,9 @@ import { updateStats } from '../../rendering/draw.js';
 import { updateNextQueue } from '../../ui/next-queue-ui.js';
 import { InfinityMinimap } from '../../ui/infinity/InfinityMinimap.js';
 import { InfinityHUD } from '../../ui/infinity/InfinityHUD.js';
-import { InfinityPlayCamera, filledRowSpan, playFramingTop } from '../../ui/infinity/infinity-play-camera.js';
+import {
+    InfinityPlayCamera, cameraSummitRow, filledRowSpan, playFramingTop,
+} from '../../ui/infinity/infinity-play-camera.js';
 import { InfinityAscent } from '../../ui/infinity/ascent/infinity-ascent.js';
 import { installLegacyBoardJuiceInputWrapper } from '../../ui/infinity/legacy-board-juice-input-wrapper.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
@@ -1984,7 +1986,7 @@ export class InfinityMode extends BaseGameMode {
         return playFramingTop({
             boardRows: board.length,
             visibleRows,
-            highestRow: this._findHighestBlockRow(),
+            highestRow: board === gameState.board ? cameraSummitRow(board, gameState) : this._findHighestBlockRow(),
             piece,
             landingY: piece ? getGhostLandingY(gameState) : null,
         });
