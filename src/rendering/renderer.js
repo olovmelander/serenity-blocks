@@ -86,6 +86,8 @@ export class WebGLRenderer {
         this.particleSystems = [];
         this.render = this.render.bind(this);
         this.renderFrameBound = this.renderFrame.bind(this);
+        // A requestAnimationFrame handle can wrap to zero.
+        this.animationFrameId = null;
         this.useExternalRenderLoop = false;
         this.effectQuality = 'High';
         this.qualityConfig = getQualityConfig(this.effectQuality);
@@ -362,7 +364,7 @@ export class WebGLRenderer {
         this.texturedQuads.sort((a, b) => a.zIndex - b.zIndex);
         // A theme that loaded with nothing to draw leaves the render loop parked
         // (SB-12); wake it now that there is content.
-        if (!this.animationFrameId && !this.useExternalRenderLoop) {
+        if (this.animationFrameId === null && !this.useExternalRenderLoop) {
             this.start();
         }
     }
@@ -403,7 +405,7 @@ export class WebGLRenderer {
     }
 
     start() {
-        if (this.animationFrameId) {
+        if (this.animationFrameId !== null) {
             this.stop();
         }
         if (this.useExternalRenderLoop || !this._hasContent()) {
@@ -414,7 +416,7 @@ export class WebGLRenderer {
     }
 
     stop() {
-        if (this.animationFrameId) {
+        if (this.animationFrameId !== null) {
             cancelAnimationFrame(this.animationFrameId);
             this.animationFrameId = null;
         }

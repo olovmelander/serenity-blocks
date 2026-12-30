@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
@@ -214,22 +215,35 @@ it.each([
     }
 });
 
-it('recovers in the gap between a remote lock and another player starting a clear', async () => {
+it.each(['full', 'board'])('recovers across adjacent remote locks (%s)', async (scope) => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
     const { host, peers: [requester, other], wire } = session;
     await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1630);
     await prepareGap(host, [0, 2, 6, 8]);
 
-    // READY has arrived but P2's lock still owns the simulation.
+    // Older clients advertise compression but need a full idle capture.
+    if (scope === 'full') {
+        const receive = host.network.handleMockP2PMessage.bind(host.network);
+        vi.spyOn(host.network, 'handleMockP2PMessage').mockImplementation((packet) => {
+            if (packet.msgType === MessageTypes.GAME_STATE_RESYNC_READY) delete packet.payload.boardRepair;
+            receive(packet);
+        });
+    }
     const board = host.players.get('P2').gameState;
     other.sendInput('drop', { type: 'hard' });
     other.flushInputBatch();
     expect(requester.network.requestResync(host.localPlayerId, 'desync_detected')).toBe(true);
     wire.drain();
     expect(board.isProcessingPhysics).toBe(true);
-    expect(host.pendingResyncs).toContain('P1');
+    if (scope === 'full') {
+        expect(host.pendingResyncs).toContain('P1');
+        expect(requester.resyncInputFrozen).toBe(true);
+    } else {
+        expect(host.pendingResyncs).toHaveLength(0);
+        expect(requester.resyncInputFrozen).toBe(false);
+        expect(requester.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+    }
     expect(host.resyncTransfers.size).toBe(0);
-    expect(requester.resyncInputFrozen).toBe(true);
 
     await board.latestPhysicsPromise;
     // The host can lock before the next broadcast, closing the safe window.
@@ -244,7 +258,7 @@ it('recovers in the gap between a remote lock and another player starting a clea
     expect(host.getLocalPlayer().gameState.lines).toBe(2);
 });
 
-it('releases an eight-player recovery within one round trip after freezing input', async () => {
+it.each(['legacy', 'gzip'])('releases an eight-player recovery within one round trip (%s)', async (format) => {
     session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'] });
     const { host, peers } = session;
     const [peer] = peers;
@@ -259,6 +273,15 @@ it('releases an eight-player recovery within one round trip after freezing input
     ), Promise.resolve());
     expect(peer.getLocalPlayer().gameState.piecesPlaced).toBe(21);
     const trace = vi.spyOn(host, '_recordNetEvent');
+    const sent = vi.spyOn(host.network, 'sendP2PMessage');
+    if (format === 'legacy') {
+        // A pre-compression peer sends both copies of READY without the offer.
+        const receive = host.network.handleMockP2PMessage.bind(host.network);
+        vi.spyOn(host.network, 'handleMockP2PMessage').mockImplementation((packet) => {
+            if (packet.msgType === MessageTypes.GAME_STATE_RESYNC_READY) delete packet.payload.resyncGzip;
+            return receive(packet);
+        });
+    }
     for (const game of [host, peer]) {
         game.network.setNetworkImpairment({ enabled: true, minDelayMs: 256, maxDelayMs: 256 });
     }
@@ -267,9 +290,19 @@ it('releases an eight-player recovery within one round trip after freezing input
     expect(peer.resyncInputFrozen).toBe(true);
     await advance(512); // READY then all chunks.
     const [, capture] = trace.mock.calls.find(([type]) => type === 'resync_started');
-    expect(capture.bytes).toBeGreaterThan(64 * 1024);
     expect(peer.resyncInputFrozen).toBe(false);
-    expect(capture.chunkCount).toBe(4);
+    if (format === 'legacy') {
+        expect(capture.bytes).toBeGreaterThan(64 * 1024);
+        expect(capture.chunkCount).toBe(4);
+    } else {
+        const frames = sent.mock.calls.filter(([, type]) => type === MessageTypes.GAME_STATE_RESYNC);
+        expect(frames).toHaveLength(1);
+        expect(capture.chunkCount).toBe(1);
+        const bytes = Buffer.from(frames[0][2].data, 'base64');
+        expect(bytes.length).toBe(capture.bytes);
+        expect(bytes.length).toBeLessThanOrEqual(16 * 1024);
+        expect(gunzipSync(bytes).length).toBeGreaterThan(64 * 1024);
+    }
     expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(host.players.get('P1').gameState.boardGrid);
     expect(host.players.get('P1').lastInputSeq).toBe(peer.inputSequence);
     await advance(512);
@@ -558,6 +591,37 @@ describe('piece input when network delay falls', () => {
 });
 
 describe('future placement deadline', () => {
+    it.each([
+        ['placement_expired', 1],
+        ['placement_limit', 5],
+    ])('repairs %s during an unrelated clear after acknowledging the whole batch', async (reason, lead) => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1);
+        const events = vi.spyOn(host, '_recordNetEvent');
+        const other = host.players.get('P2').gameState;
+        other.isProcessingPhysics = true;
+        const seat = host.players.get('P1');
+        const { x } = seat.gameState.currentPiece;
+        for (let i = 0; i < 3; i++) peer.sendInput('move', { direction: -1 });
+        for (const input of peer.pendingInputs) input.data.placement += lead;
+        await advance(800);
+        expect(other.isProcessingPhysics).toBe(true);
+        expect(events).toHaveBeenCalledWith('resync_input_prepare', expect.objectContaining({ reason }));
+        expect(seat.lastInputSeq).toBe(3);
+        expect(peer.resyncInputFrozen).toBe(false);
+        const starts = events.mock.calls.filter(([type]) => type === 'resync_started');
+        expect(starts).toHaveLength(1);
+        expect(starts[0][1].joinSyncpoint.boardId).toBe('P1');
+        expect(seat.gameState.currentPiece.x).toBe(x);
+        expect(peer.getLocalPlayer().gameState.currentPiece.x).toBe(x);
+        expect(peer.sendInput('move', { direction: 1 })).toBe(true);
+        await advance(96);
+        expect(seat.lastInputSeq).toBe(4);
+        expect(seat.gameState.currentPiece.x).toBe(x + 1);
+        other.isProcessingPhysics = false;
+    });
+
     it('recovers once for a batch beyond the placement window', async () => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, peers: [peer] } = session;

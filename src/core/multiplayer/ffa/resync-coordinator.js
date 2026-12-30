@@ -1,6 +1,8 @@
 // @ts-check
 
+import { decodeBytes, encodeBytes } from '../../network/byte-base64.js';
 import { outgoingResyncFor } from './join-syncpoint.js';
+import { compressRecovery, decompressRecovery } from './resync-compression.js';
 import { JOIN_LIFECYCLE_EVENTS } from './join-lifecycle.js';
 import {
     rejectInboundResync,
@@ -22,6 +24,7 @@ export const RESYNC_WINDOW = 4;
 // 22 KiB encodes to just under 30 KiB, leaving room for the envelope
 // within a 32 KiB IPC read batch and well below the 64 KiB packet cap.
 const LIVE_WINDOW_CHUNK_LIMIT = 22 * 1024;
+const LIVE_COMPRESSION_MIN_BYTES = 4 * 1024;
 export const RESYNC_TIMEOUT_MS = 300;
 export const RESYNC_MAX_RETRIES = 5;
 export const DOWNLOAD_JOIN_TIMEOUT_MS = 15000;
@@ -78,6 +81,8 @@ const inboundDownloads = new WeakMap();
  * @property {ReturnType<typeof setInterval>|null} timer
  * @property {number|null} awaitingFinalSince
  * @property {boolean} slowHandshake
+ * @property {boolean} singleCompressed
+ * @property {boolean} boardOnly
  * @property {Record<string, any>|null} inputBarrier
  */
 
@@ -112,6 +117,8 @@ const inboundDownloads = new WeakMap();
  * @property {Record<string, any>} stateToApply
  * @property {unknown} decodedSnapshot
  * @property {boolean} hasBinaryBaseline
+ * @property {boolean} [boardOnly]
+ * @property {boolean} [receiptDue]
  * @property {ResyncFence|null} fence
  * @property {number} queuedAt
  * @property {ReturnType<typeof setTimeout>|null} timer
@@ -130,6 +137,7 @@ const inboundDownloads = new WeakMap();
  * @property {Map<string, {completedAt: number}>} [completedResyncs]
  * @property {string[]} [pendingResyncs]
  * @property {PendingInboundResyncApply|null} [pendingInboundResyncApply]
+ * @property {{requestId: string, roundGeneration: number}|null} [peerResyncInputBarrier]
  * @property {ResyncFence|null} [lastAppliedResyncFence]
  * @property {number} resyncChunkSize
  * @property {number} resyncWindow
@@ -159,8 +167,9 @@ const inboundDownloads = new WeakMap();
  * @property {(snapshot: unknown, metadata: Record<string, unknown>) => Record<string, any>} hydrateSnapshot
  * @property {(sidecar: unknown, context: {header: Record<string, any>, packedSnapshot: unknown}) => unknown} [validateSidecar]
  * @property {(from: string, snapshot: unknown) => void} setIncomingBaseline
- * @property {(state: Record<string, any>) => unknown} applyState
+ * @property {(state: Record<string, any>, boardOnly?: boolean) => unknown} applyState
  * @property {() => boolean} [canApplyState]
+ * @property {() => boolean} [isDispatching]
  * @property {(event: string, details: Record<string, unknown>) => void} recordEvent
  * @property {(event: string, details: Record<string, unknown>) => void} [transitionJoin]
  * @property {(steamId: string) => void} [forceNextKeyframe]
@@ -220,18 +229,13 @@ export function decodeUtf8(bytes) {
 /** @param {Uint8Array} bytes */
 export function encodeBase64(bytes) {
     if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
-    let binary = '';
-    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-    return btoa(binary);
+    return encodeBytes(bytes);
 }
 
 /** @param {string} base64 */
 export function decodeBase64(base64) {
     if (typeof Buffer !== 'undefined') return Uint8Array.from(Buffer.from(base64, 'base64'));
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    return bytes;
+    return decodeBytes(base64);
 }
 
 /**
@@ -331,7 +335,7 @@ export function mergeResyncChunks(chunks) {
  * peer so repeated divergence reports cannot fan out into parallel snapshots.
  * @param {ResyncContext} context
  * @param {string} steamId
- * @param {{inputBarrier?: Record<string, any>|null, handshakeMs?: number}} [options]
+ * @param {{inputBarrier?: Record<string, any>|null, handshakeMs?: number, acceptsGzip?: boolean}} [options]
  */
 export function startResyncTransfer(context, steamId, options = {}) {
     const { state: owner } = context;
@@ -343,7 +347,11 @@ export function startResyncTransfer(context, steamId, options = {}) {
     const inputBarrier = options.inputBarrier ?? null;
     const payload = context.buildPayload({ resyncId, downloadEpoch, inputBarrier });
     const { header } = payload;
-    const bytes = encodeUtf8(JSON.stringify(payload));
+    const plain = encodeUtf8(JSON.stringify(payload));
+    // Even a single duel chunk can span many transport packets after base64.
+    const compress = inputBarrier && options.acceptsGzip === true
+        && owner.resyncChunkSize === RESYNC_CHUNK_SIZE && plain.length >= LIVE_COMPRESSION_MIN_BYTES;
+    const bytes = compress ? compressRecovery(plain) : plain;
     // A fifth chunk costs a full round trip with controls frozen. Balance
     // live recoveries only when the entire payload fits in one default window.
     const balancedBytes = Math.ceil(bytes.length / RESYNC_WINDOW);
@@ -371,6 +379,8 @@ export function startResyncTransfer(context, steamId, options = {}) {
         cursor: 0,
         timer: null,
         awaitingFinalSince: null,
+        singleCompressed: bytes !== plain && chunks.length === 1 && owner.resyncMaxRetries >= 4,
+        boardOnly: payload.encoding === 'binary-board-v1',
         // Leave 50% headroom for jitter on the PREPARE/READY round trip.
         slowHandshake: inputBarrier != null && owner.resyncMaxRetries >= 3
             && (options.handshakeMs ?? 0) * 1.5 >= owner.resyncTimeoutMs,
@@ -471,6 +481,13 @@ export function tickResyncTransfer(context, transfer) {
         // attempts still expire in 3.6 s even if the peer disappears.
         let intervals = transfer.inputBarrier ? Math.min(3, Math.max(1, retryCount)) : 1;
         if (transfer.slowHandshake && retryCount <= 3) intervals = 2;
+        // The entire compressed board travels in one reliable message.
+        // On slower links give its ACK one more interval before duplicating
+        // it, taking that interval back from the fourth wait.
+        if (transfer.slowHandshake && transfer.singleCompressed) {
+            if (retryCount === 1) intervals = 3;
+            if (retryCount === 4) intervals = 2;
+        }
         if (now - lastSent < owner.resyncTimeoutMs * intervals) return;
         if (retryCount >= owner.resyncMaxRetries) {
             abort = true;
@@ -547,7 +564,10 @@ export function handleResyncAck(context, msg) {
             && owner.downloadJoinPeers.get(msg.from)?.resyncId === resyncId) {
             owner.downloadJoinPeers.delete(msg.from);
         }
-        context.forceNextKeyframe?.(msg.from);
+        // A one-board repair leaves the receiver's full-roster delta
+        // baseline intact. Forcing a keyframe here makes every peer wait
+        // for an extra reliable snapshot before decoding further deltas.
+        if (!transfer.boardOnly) context.forceNextKeyframe?.(msg.from);
         context.recordEvent('resync_completed', {
             steamId: msg.from,
             resyncId,
@@ -721,6 +741,12 @@ export function drainPendingInboundResyncApply(context) {
     }
 
     if (context.canApplyState && context.canApplyState() !== true) {
+        // The dispatch owner drains again synchronously when the handler
+        // returns. Only send progress if application still has to wait.
+        if (pending.receiptDue && !context.isDispatching?.()) {
+            pending.receiptDue = false;
+            context.sendAck({ resyncId: pending.resyncId, chunkIndex: 0, isFinal: false });
+        }
         schedulePendingInboundApply(context);
         return false;
     }
@@ -735,7 +761,10 @@ export function drainPendingInboundResyncApply(context) {
         downloadEpoch: pending.downloadEpoch || null,
     });
     try {
-        if (context.applyState(pending.stateToApply) === false) {
+        const applied = pending.boardOnly
+            ? context.applyState(pending.stateToApply, true)
+            : context.applyState(pending.stateToApply);
+        if (applied === false) {
             rejectionReason = RESYNC_REJECTION_REASONS.APPLY_REJECTED;
             throw new Error('Resync state rejected by application fence');
         }
@@ -855,6 +884,7 @@ export function handleResyncChunk(context, msg) {
 
     const pending = owner.pendingInboundResyncApply;
     if (pending?.resyncId === resyncId && pending.from === msg.from) {
+        pending.receiptDue = false;
         context.sendAck({ resyncId, chunkIndex, isFinal: false });
         return;
     }
@@ -964,11 +994,25 @@ export function handleResyncChunk(context, msg) {
     let rejectionReason = RESYNC_REJECTION_REASONS.PAYLOAD_INVALID;
     try {
         const merged = mergeResyncChunks(buffer.chunks.values());
-        const payload = JSON.parse(decodeUtf8(merged));
+        const barrier = owner.peerResyncInputBarrier;
+        const plain = decompressRecovery(merged, barrier?.roundGeneration === roundGeneration, crc32);
+        const payload = JSON.parse(decodeUtf8(plain));
+        const boardOnly = payload?.encoding === 'binary-board-v1';
+        const binary = boardOnly || payload?.encoding === 'binary-v1';
+        if (plain !== merged && (!binary || !payload.sidecar
+            || payload.header?.inputBarrier?.requestId !== barrier?.requestId)) {
+            throw new Error('Compressed recovery requires the active request and exact sidecar');
+        }
         let stateToApply;
         let decodedSnapshot = null;
-        if (payload?.encoding === 'binary-v1') {
+        if (binary) {
             const header = payload.header || {};
+            if (boardOnly ? (!payload.sidecar || !barrier || header.downloadEpoch !== null
+                || header.inputBarrier?.requestId !== barrier.requestId
+                || header.joinSyncpoint?.boardId !== owner.localPlayerId)
+                : header.joinSyncpoint?.boardId !== undefined) {
+                throw new Error('Invalid recovery scope');
+            }
             if (header.resyncId !== resyncId
                 || header.downloadEpoch !== (downloadEpoch ?? null)
                 || header.snapshotSeq !== baselineSnapshotSeq
@@ -1023,14 +1067,20 @@ export function handleResyncChunk(context, msg) {
             downloadEpoch,
             stateToApply,
             decodedSnapshot,
+            // Delta frames always refer to the full roster.
             hasBinaryBaseline: payload?.encoding === 'binary-v1',
+            boardOnly,
+            // A final ACK already covers the only chunk. A second reliable
+            // message here can block new moves behind its retransmission.
+            receiptDue: chunkCount === 1 && binary && !downloadEpoch && Boolean(barrier)
+                && payload.header.inputBarrier?.requestId === barrier?.requestId,
             fence,
             queuedAt: context.now(),
             timer: null,
         };
         owner.resyncBuffers.delete(resyncId);
         owner.pendingInboundResyncApply = queuedApply;
-        context.sendAck({ resyncId, chunkIndex, isFinal: false });
+        if (!queuedApply.receiptDue) context.sendAck({ resyncId, chunkIndex, isFinal: false });
         drainPendingInboundResyncApply(context);
     } catch (err) {
         owner.resyncBuffers.delete(resyncId);

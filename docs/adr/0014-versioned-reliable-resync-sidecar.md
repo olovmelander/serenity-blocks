@@ -21,11 +21,26 @@ rejecting the transfer.
 - The binary-v7 gameplay body remains byte-for-byte unchanged. The chunked `binary-v1` resync envelope
   may additionally carry a JSON-shaped sidecar identified by schema `serenity.ffa-resync` and an explicit
   version.
-- Sidecar capture is allowed only at a freshly computed safe join syncpoint with no active cascade,
+- Full sidecar capture is allowed only at a freshly computed safe join syncpoint with no active cascade,
   fixed-tick application, or packet-application stack. Capture is double-fenced across simulation tick,
   round generation, snapshot sequence, host tick, and migration epoch; both the packed body and sidecar
   must match that fence. Every reliable capture advances `snapshotSeq`, so two captures at the same
   simulation tick still have an unambiguous order.
+- A predicting free-for-all peer may offer `boardRepair: 1` on READY. The first accepted READY binds
+  the offer. A peer can report a board mismatch or the host can reject expired or excessively
+  advanced placements. With exactly the declared input prefix acknowledged, the host may
+  send `binary-board-v1` when only other players are clearing. The host checks the busy world marker
+  before and after capturing an idle one-player view. Both copies of its marker name the same
+  `boardId`. No global join becomes eligible. Full transfers, retries, migration and old clients
+  retain the global idle requirement.
+- The peer checks the same authority, round, seed, life, owner and exact input acknowledgement before
+  restoring that board. It keeps the other players and match history, reconciles newer live garbage,
+  and never installs a one-player delta baseline. Since the regular full-roster baseline is
+  unchanged, its final ACK leaves the stream on the normal keyframe schedule for every player.
+  This choice is based on the payload the host sent, never a flag in the incoming ACK.
+- If a newer live frame from this host has already knocked out that same life, the validated
+  repair is superseded. The peer completes the matching input fence and acknowledges the
+  transfer without restoring the old piece. Local top-out prediction alone cannot retire a repair.
 - A receiver validates schema/version, the safe marker, every duplicated fence, and an exact unique
   roster match against the decoded packed snapshot before committing the incoming baseline or mutating
   live state. A present but unknown, malformed, unsafe, or torn sidecar rejects the transfer and withholds
@@ -42,10 +57,46 @@ rejecting the transfer.
   contiguous acknowledgement through that sequence and the simulation is idle. The reliable payload
   echoes the exact request/fence/ack tuple, which the peer preflights against the sidecar before applying,
   pruning acknowledged history, and unfreezing.
-- Each reliable `READY` may also travel as one identical no-delay copy. This lets the host learn
-  the fence even when a reliable retransmission is holding up the peer's queue. Both copies use
-  the same authenticated handler. Neither authorizes an early snapshot, changes the deadline on
-  duplicate delivery or replaces reliable delivery of input history, recovery chunks or ACKs.
+- Each reliable `READY` may also send the same fence on the no-delay lane. When a predicting FFA
+  player sent a hard drop, move or rotation within 80 ms before freezing, the fast reply can
+  include up to six same-placement commands using the existing `dropHint` fields. Only commands
+  already accepted for reliable delivery before the freeze are eligible. A clear delaying READY
+  does not age them out. A stand-alone input hint still has to end in a hard drop.
+  During PREPARE for a board mismatch a stand-alone hard drop can still arrive,
+  just like its reliable original. It cannot authorize a capture or set the fence.
+  Once the host accepts READY only that first reply can supply commands through its fence.
+  A fast reply covers one piece. If pending inputs span placements and a live snapshot
+  first acknowledges the exact fence 250–499 ms after READY, the peer may repeat the
+  bare reply once before the ordinary PREPARE retry. A host change, a retry or an
+  inbound repair suppresses it. Reliable delivery and all capture checks still apply.
+  After the host sends the entire matching capture, a new hard drop can overtake
+  the final ACK. Its whole suffix must follow the captured input sequence. This
+  neither changes the fence nor retires the transfer. The final ACK is still required.
+  The host checks the session, round, migration, life, placement and final command number.
+  Unseen commands must form a contiguous suffix and pass the normal input and rate checks.
+  Missing, invalid and stale hints leave the reliable path intact. Duplicates cannot extend
+  the deadline or advance the fence. Input history, chunks and ACKs still travel reliably.
+- For a single binary chunk matching a live input fence, the final ACK alone
+  confirms both receipt and successful apply if dispatch drains into an idle
+  window. A busy peer still acknowledges the chunk immediately after dispatch
+  and sends the final ACK only on success. A repeated completed chunk elicits
+  another final ACK without applying again. Downloads and multi-chunk windows
+  keep their individual ACKs. The sender already accepts a final ACK after
+  sending every chunk, even when individual progress ACKs were lost.
+- After a slow handshake a single compressed chunk has a longer first wait for its ACK.
+  Moving one retry interval from the fourth wait to the first keeps the five attempts
+  and the default 3600 ms limit on unanswered sends.
+- A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
+  for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
+  if it is at least 4 KiB and shrinks. Even one chunk can span multiple transport packets after
+  base64 encoding. The sender uses level 3 through 64 KiB and level 1 above that to limit work
+  on the host. Passive joins, custom chunk sizes, older hosts and
+  peers without that offer retain the original JSON framing. The sidecar schema and packed snapshot
+  are unchanged. A gzip signature cannot begin JSON.
+- Compression covers at most 256 KiB of input and 32 KiB of compressed data. Receivers require an
+  active barrier in that round, a fixed gzip header, bounded output, the exact length and CRC, and
+  the current request ID in a binary-v1 payload with a sidecar. All existing validation follows.
+  Malformed compressed transfers use the same terminal rejection and bounded retry policy.
 - The barrier has separate bounded phases: five seconds to reach `READY`, then twenty seconds to transfer
   and apply. Until `READY`, the host owns a request-fenced timer that retransmits the identical `PREPARE`
   every 500 ms and retires it exactly at the deadline. Duplicate `PREPARE` retransmits the identical `READY`
@@ -59,8 +110,8 @@ rejecting the transfer.
   success, restart, and disconnect reset the retry budget. Duplicate rejected chunks replay the first
   terminal verdict without rerunning validation or apply.
 - Inbound assembly is byte/chunk/count bounded and exact apply is deferred until the receiver is idle.
-  Older or equal capture fences are rejected, and a successful final ACK invalidates the delta baseline so
-  the next gameplay snapshot is a keyframe.
+  Older or equal capture fences are rejected. A successful final ACK for a full capture
+  invalidates the delta baseline so the next gameplay snapshot is a keyframe.
 - Missing sidecars remain an instrumented, recovery-only compatibility fallback while protocol/simulation
   version gates are still being introduced. Unknown present versions never fall back silently.
 - This source-host capture does not make migration exact by itself. §6A.7 must distribute/cache a canonical

@@ -74,6 +74,37 @@ afterEach(() => {
 });
 
 describe('shared background canvas restoration', () => {
+    it('keeps a single frame when a second layer arrives with frame zero pending', () => {
+        requestAnimationFrame.mockReturnValueOnce(0);
+        shared.addLayer({ width: 16, height: 16 }, 1);
+        shared.addLayer({ width: 32, height: 32 }, 2);
+        expect(requestAnimationFrame).toHaveBeenCalledOnce();
+        expect(cancelAnimationFrame).not.toHaveBeenCalled();
+        expect(shared.animationFrameId).toBe(0);
+        shared.enableExternalRenderLoop(true);
+        expect(cancelAnimationFrame).toHaveBeenCalledExactlyOnceWith(0);
+        expect(shared.animationFrameId).toBeNull();
+        shared.renderFrame();
+        expect(shared.lastFrameDrawCalls).toBe(2);
+        expect(requestAnimationFrame).toHaveBeenCalledOnce();
+    });
+
+    it('cancels frame zero on restart and after handle wrap during an active run', () => {
+        requestAnimationFrame.mockReturnValueOnce(0).mockReturnValueOnce(3).mockReturnValueOnce(0);
+        shared.addLayer({ width: 16, height: 16 }, 0);
+        shared.start();
+        expect(cancelAnimationFrame).toHaveBeenCalledExactlyOnceWith(0);
+        expect(shared.animationFrameId).toBe(3);
+        const nextFrame = requestAnimationFrame.mock.calls[1][0];
+        nextFrame(50);
+        expect(shared.lastFrameDrawCalls).toBe(1);
+        expect(shared.animationFrameId).toBe(0);
+        shared.cleanup();
+        shared.cleanup();
+        expect(cancelAnimationFrame.mock.calls).toEqual([[0], [0]]);
+        expect(shared.animationFrameId).toBeNull();
+    });
+
     it('releases the trailing resize timer when the surface closes during a resize burst', () => {
         vi.useFakeTimers();
         try {

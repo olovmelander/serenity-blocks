@@ -15,7 +15,7 @@
  */
 import { CHAPTER_CONFIGS } from '../../../core/odyssey/data/chapters.js';
 import { ODYSSEY_PROGRESS_STORAGE_KEY, getValidCompletedLevels } from '../../../core/progression/theme-collection-model.js';
-import { migrateOdysseyProgressData } from '../../../core/odyssey/OdysseyStateManager.js';
+import { migrateOdysseyProgressData } from '../../../core/odyssey/odyssey-progress-schema.js';
 import { BREATH_WORLDS, resolveBreathWorldId } from './breath-catalogue.js';
 
 export const BREATH_COLLECTION_STORAGE_KEY = 'serenityBlocks_breathCollection';

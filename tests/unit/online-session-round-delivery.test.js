@@ -37,11 +37,86 @@ function withhold(type, to = 'P2') {
         held.push(packet);
         return false;
     });
-    expect(held).toHaveLength(1);
+    if (type === MessageTypes.GAME_RESULT_COMMIT) {
+        const notices = held.map(({ serialized }) => JSON.parse(serialized));
+        expect(notices.map(({ channel }) => channel)).toEqual([0, 1]);
+        expect(notices[1].payload).toEqual(notices[0].payload);
+    } else {
+        expect(held).toHaveLength(1);
+    }
     return held;
 }
 
 describe('round notices across a temporary link loss', () => {
+    it('can show a prepared result while the reliable release is queued, exactly once', async () => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers: [, second], wire } = session;
+        const broadcast = vi.spyOn(host.network, 'broadcastToAll');
+        host.forceEndMatch();
+        wire.drain(undefined, MessageTypes.GAME_RESULT_COMMIT);
+        const [ordered, hint] = withhold(MessageTypes.GAME_RESULT_COMMIT);
+        expect(broadcast).toHaveBeenCalledWith(
+            MessageTypes.GAME_RESULT_COMMIT,
+            JSON.parse(ordered.serialized).payload,
+            { channel: 1, delivery: 'unreliable_no_delay' },
+        );
+        expect(second.gamePhase).toBe('playing');
+        wire.pending.push(hint);
+        wire.drain();
+        const shown = second.lastMatchResults;
+        expect(shown).toEqual(host.lastMatchResults);
+        expect(second.gamePhase).toBe('finished');
+        expect(second._preparedResult).toBeNull();
+        wire.pending.push(ordered, hint);
+        wire.drain();
+        expect(second.lastMatchResults).toBe(shown);
+    });
+
+    it('still publishes the result if the optional release cannot be sent', async () => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers, wire } = session;
+        const send = host.network.broadcastToAll.bind(host.network);
+        const rejected = vi.fn();
+        vi.spyOn(host.network, 'broadcastToAll').mockImplementation((type, data, options) => {
+            if (type === MessageTypes.GAME_RESULT_COMMIT && options?.channel === 1) {
+                rejected();
+                throw new Error('no-delay send unavailable');
+            }
+            return send(type, data, options);
+        });
+        host.forceEndMatch();
+        wire.drain();
+        expect(rejected).toHaveBeenCalledOnce();
+        expect(host.gamePhase).toBe('finished');
+        for (const peer of peers) {
+            expect(peer.gamePhase).toBe('finished');
+            expect(peer.lastMatchResults).toEqual(host.lastMatchResults);
+        }
+    });
+
+    it('ignores a release that overtakes the result, then accepts the ordered copy', async () => {
+        session = await buildSession(vi);
+        await startSessionMatch(vi, session);
+        const { host, peers: [, second], wire } = session;
+        host.forceEndMatch();
+        const [proposal] = withhold(MessageTypes.GAME_MATCH_END);
+        wire.drain(undefined, MessageTypes.GAME_RESULT_COMMIT);
+        const [ordered, hint] = withhold(MessageTypes.GAME_RESULT_COMMIT);
+        wire.pending.push(hint);
+        wire.drain();
+        expect(second.lastMatchResults).toBeNull();
+        expect(second._preparedResult).toBeNull();
+        wire.pending.push(proposal);
+        wire.drain();
+        expect(second.gamePhase).toBe('playing');
+        expect(second._preparedResult).toEqual(host.lastMatchResults);
+        wire.pending.push(ordered);
+        wire.drain();
+        expect(second.lastMatchResults).toEqual(host.lastMatchResults);
+    });
+
     it('repairs a missed release and ignores a replay during the next finish', async () => {
         session = await buildSession(vi);
         await startSessionMatch(vi, session);

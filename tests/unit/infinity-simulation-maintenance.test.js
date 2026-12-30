@@ -17,6 +17,19 @@ function occupy(state, row, column = 0) {
 }
 
 describe('Infinity simulation maintenance', () => {
+    it.each([null, 999, 980])('reads the empty prefix once per tick with first cell at %s', (row) => {
+        const state = createInfinityState({ rows: 1000, maxRows: 1000 });
+        if (row !== null) occupy(state, row, 9);
+        const read = vi.fn(() => null);
+        Object.defineProperty(state.boardGrid[512], 0, { get: read });
+        const result = maintainInfinitySimulation(state);
+        expect(result.currentTopRow).toBe(row ?? 999);
+        expect(read).toHaveBeenCalledOnce();
+        occupy(state, 20);
+        expect(maintainInfinitySimulation(state).currentTopRow).toBe(20);
+        expect(read).toHaveBeenCalledOnce();
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
     });

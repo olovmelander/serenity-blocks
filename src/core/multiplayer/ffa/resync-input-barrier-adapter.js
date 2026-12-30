@@ -1,12 +1,16 @@
 // @ts-check
 
-import { outgoingResyncFor } from './join-syncpoint.js';
+import { outgoingResyncFor, supportsBoardRepair } from './join-syncpoint.js';
+import { buildFfaBoardRepair } from './resync-payload.js';
 import { awaitingReports, confirmResyncedClears } from './attack-request.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { movementQueueFull } from './input-defer.js';
 import { MessageTypes } from '../../network/message-types.js';
-import { isFfaRoundClosed } from '../ffa-round-policy.js';
-import { stageFfaInputRecovery } from '../ffa-input-batching.js';
+import { isFfaRoundClosed, normalizeFfaRoundSeed } from '../ffa-round-policy.js';
+import { predatesRespawn } from './respawn.js';
+import { applyFfaResyncSidecar, snapshotAfterRecovery } from './resync-sidecar.js';
+import { processFfaInputBatch, stageFfaInputRecovery } from '../ffa-input-batching.js';
+import { recoveryInputHint } from './drop-hint.js';
 import {
     abortResyncTransfersForPeer,
     handleResyncAck,
@@ -25,6 +29,7 @@ import {
     commitValidatedPeerResyncCompletion,
     drainPeerResyncBarrier,
     getSatisfiedHostResyncRequirement,
+    RESYNC_INPUT_BARRIER_RETRY_MS,
     validatePeerResyncCompletion,
 } from './resync-input-barrier.js';
 import {
@@ -71,28 +76,76 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
     });
     registry.register(MessageTypes.GAME_STATE_RESYNC_READY, (msg) => {
         if (!game.isHost) return;
+        const first = game.hostResyncInputBarriers?.get(msg.from)?.status === 'prepare';
         const ready = acceptHostResyncReady(game, msg.from, msg.data);
         if (!ready) return;
         // PREPARE retries can elicit a second READY while the original
         // transfer is still awaiting acknowledgments on a slow link.
         if (outgoingResyncFor(game, msg.from)?.inputBarrier?.requestId === ready.requestId) return;
+        // Only the first authenticated reply may carry missing commands.
+        // Run it through normal command validation before checking the fence.
+        if (first && ready.acceptsBoard && msg.data.dropHint !== undefined && ready.reason === 'desync_detected'
+            && supportsBoardRepair(game, msg.from)) {
+            processFfaInputBatch(game, msg.from, msg.data, msg.timestamp, ready);
+        }
         game.queueResync(msg.from);
     });
+}
+
+// A fast READY can carry commands for only one piece. If the pending
+// window crosses a lock, retain the bare reply for this exact barrier.
+const splitReplies = new WeakMap();
+
+/** @param {Record<string, any>} game @param {number} sequence */
+export function confirmFfaResyncInputs(game, sequence) {
+    const barrier = game.peerResyncInputBarrier;
+    if (!barrier || sequence !== barrier.inputFence) return;
+    const pending = splitReplies.get(barrier);
+    if (!pending) return;
+    splitReplies.delete(barrier);
+
+    // One opportunity halfway to the host's normal PREPARE retry. A live
+    // snapshot proves the host no longer needs the queued commands.
+    const age = Math.floor(sessionTimeMs()) - barrier.readySentAt;
+    if (age < RESYNC_INPUT_BARRIER_RETRY_MS / 2 || age >= RESYNC_INPUT_BARRIER_RETRY_MS
+        || game.gamePhase !== 'playing' || game._disposed || game.isHost || !game.resyncInputFrozen
+        || game.roundGeneration !== barrier.roundGeneration || barrier.readyRetryPending
+        || game.pendingInboundResyncApply || game.resyncBuffers?.size
+        || game.network?.hostSteamId !== pending.host) return;
+    try {
+        game.network.sendUnreliableNoDelay?.(pending.host, MessageTypes.GAME_STATE_RESYNC_READY, pending.payload);
+    } catch {
+        game._recordNetEvent?.('resync_ready_hint_failed');
+    }
 }
 
 /** @param {Record<string, any>} game */
 export function drainFfaPeerResyncInputBarrier(game) {
     return drainPeerResyncBarrier(game, {
-        sendReady: (payload) => {
+        sendReady: (fence) => {
+            const payload = {
+                ...fence,
+                resyncGzip: 1,
+                ...(supportsBoardRepair(game, game.localPlayerId) ? { boardRepair: 1 } : {}),
+            };
             const { network } = game;
             const host = network.hostSteamId;
             const sent = network.sendP2PMessage(host, MessageTypes.GAME_STATE_RESYNC_READY, payload);
             // READY can sit behind retransmissions while the peer cannot play.
             // Race the same small fence on the no-delay lane. The host still
             // waits for contiguous input and an idle capture, whichever wins.
+            const barrier = game.peerResyncInputBarrier;
+            if (barrier) splitReplies.delete(barrier);
             if (sent !== false) {
                 try {
-                    network.sendUnreliableNoDelay?.(host, MessageTypes.GAME_STATE_RESYNC_READY, payload);
+                    const inputs = payload.boardRepair && recoveryInputHint(game, fence.inputFence);
+                    const first = game.inputHistory?.[0]?.data?.placement;
+                    if (inputs && barrier?.readySentAt === null
+                        && Number.isSafeInteger(first) && first < inputs.placement) {
+                        splitReplies.set(barrier, { host, payload });
+                    }
+                    const hint = inputs ? { ...payload, ...inputs } : payload;
+                    network.sendUnreliableNoDelay?.(host, MessageTypes.GAME_STATE_RESYNC_READY, hint);
                 } catch {
                     game._recordNetEvent?.('resync_ready_hint_failed');
                 }
@@ -202,6 +255,62 @@ export function completeFfaResyncInputBarrier(game, completion) {
     return result;
 }
 
+/**
+ * Apply the exact board through the normal prediction boundary. No opponent,
+ * match history, clock, delta baseline or roster event belongs to this repair.
+ * @param {Record<string, any>} game @param {ResyncSnapshotState} state
+ * @param {Record<string, any>|null} completion
+ */
+export function applyFfaBoardRepair(game, state, completion) {
+    const id = game.localPlayerId;
+    const local = game.players.get(id);
+    const packed = state.players?.[0];
+    const exact = state.resyncSidecar?.players?.[0];
+    const live = snapshotAfterRecovery(game._latestLiveSnapshot, state);
+    const superseded = local?.isAlive === false && live?.players.some((player) => (
+        player.steamId === id && player.isAlive === false && !player.awaitingSpawn
+    ));
+    if (!completion || game.isHost || game.isSpectator || !supportsBoardRepair(game, id, superseded)
+        || state.gamePhase !== 'playing' || state.roundGeneration !== game.roundGeneration
+        || state.migrationEpoch !== game.migrationEpoch || state.sharedSeed !== normalizeFfaRoundSeed(game.sharedSeed)
+        || state.resyncSidecar?.capture.joinSyncpoint.boardId !== id || predatesRespawn(local, state)
+        || state.players?.length !== 1 || packed.steamId !== id || !packed.isAlive
+        || packed.awaitingSpawn || packed.interruptedClear || state.resyncSidecar?.players?.length !== 1
+        || exact.steamId !== id || !exact.wrapper.isAlive || exact.wrapper.awaitingSpawn
+        || exact.wrapper.respawnSeq !== (local._respawnSeq ?? 0)
+        || completion.inputFencePlayerId !== id || completion.inputAck !== completion.inputFence
+        || exact.wrapper.lastInputSeq !== completion.inputAck) return false;
+
+    // The host can knock us out between capture and delivery. A retry for
+    // an eliminated seat carries no PREPARE and cannot close this fence.
+    // Retire the acknowledged commands without reviving the earlier piece.
+    if (superseded) {
+        game._recordNetEvent?.('resync_board_superseded', {
+            resyncId: state.resyncId, reason: 'newer_knockout',
+        });
+        return Boolean(completeFfaResyncInputBarrier(game, completion));
+    }
+
+    // A newer live frame can have delivered garbage during the transfer.
+    // Only reconcile this player and never rewind the global attack counter.
+    /** @param {StateSnapshot} frame */
+    const localFrame = (frame) => ({
+        ...frame,
+        players: frame.players.filter((player) => player.steamId === id),
+        attackSeq: Math.max(game._attackSeq ?? 0, frame.attackSeq ?? 0),
+        hotPotatoState: undefined,
+        winner: game.winner,
+    });
+    game._applySnapshotState(localFrame(state), { forceLocal: true, render: false });
+    applyFfaResyncSidecar(game, state.resyncSidecar, { preservePlayerInputFor: id });
+    if (live) game._applySnapshotState(localFrame(live), { forceLocal: false, reconcileLocal: true, render: false });
+    completeFfaResyncInputBarrier(game, completion);
+    try { game.renderAllPlayers(); } catch (error) {
+        game._recordNetEvent?.('resync_render_failed', { message: String(error?.message || error) });
+    }
+    return true;
+}
+
 /** @param {Record<string, any>} game @param {string} steamId @param {string} reason */
 export function retireFfaPeerResync(game, steamId, reason) {
     const context = createFfaResyncContext(/** @type {any} */ (game));
@@ -286,17 +395,21 @@ export function cancelResyncInputBarriers(game, reason) {
     return cancelCoreResyncInputBarriers(game, reason);
 }
 
-/** @param {Record<string, any>} game @param {string} steamId @param {Record<string, any>|null} barrier */
-export function startFfaResyncTransfer(game, steamId, barrier) {
+/** @param {Record<string, any>} game @param {string} steamId @param {Record<string, any>|null} barrier
+ * @param {import('./join-syncpoint.js').JoinSyncpointMarker} [marker] */
+export function startFfaResyncTransfer(game, steamId, barrier, marker) {
     const context = createFfaResyncContext(/** @type {any} */ (game));
+    if (marker?.safe === false) context.buildPayload = (meta) => buildFfaBoardRepair(game, steamId, meta);
     // Both timestamps belong to this host. Never use a peer's clock or
     // carry a previous connection's latency estimate into a new transfer.
     const pending = game.hostResyncInputBarriers?.get(steamId);
-    const handshakeMs = pending && pending.requestId === barrier?.requestId && pending.readyAt != null
-        ? pending.readyAt - pending.preparedAt : 0;
+    const ready = pending && pending.requestId === barrier?.requestId && pending.readyAt != null;
+    const handshakeMs = ready ? pending.readyAt - pending.preparedAt : 0;
     const player = barrier && game.players?.get(steamId);
     const clears = player && awaitingReports(player, game.roundGeneration);
-    const started = startResyncTransfer(context, steamId, { inputBarrier: barrier, handshakeMs });
+    const started = startResyncTransfer(context, steamId, {
+        inputBarrier: barrier, handshakeMs, acceptsGzip: ready && pending.acceptsGzip,
+    });
     if (started && clears?.length) {
         const transfer = outgoingResyncFor(game, steamId);
         if (transfer) clearsByTransfer.set(transfer, clears);

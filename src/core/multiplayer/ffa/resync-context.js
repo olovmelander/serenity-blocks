@@ -50,7 +50,10 @@ export function createFfaResyncContext(game) {
                 snapshot,
             );
         },
-        applyState: (state) => game._applyResyncState(state),
+        applyState: (state, boardOnly) => (
+            boardOnly ? game._applyResyncState(state, true) : game._applyResyncState(state)
+        ),
+        isDispatching: () => game._networkDispatch?.depth > 0,
         canApplyState: () => (
             !game._disposed
             && !game.isHost

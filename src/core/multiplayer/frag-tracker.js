@@ -402,9 +402,20 @@ export class FragTracker {
         game.lastMatchResults = sent || this._resultPacket(result);
         const { recordId } = game.lastMatchResults;
         if (sent) {
-            game.network.broadcastToAll(MessageTypes.GAME_RESULT_COMMIT, {
+            const commit = {
                 roundGeneration: game.roundGeneration, migrationEpoch: game.migrationEpoch || 0, recordId,
-            });
+            };
+            game.network.broadcastToAll(MessageTypes.GAME_RESULT_COMMIT, commit);
+            // After quorum, race the tiny release past reliable retransmissions. Only a
+            // peer holding this exact result can act on it. The ordered copy always follows
+            // the result itself, even if this hint is lost or arrives before the proposal.
+            try {
+                game.network.broadcastToAll(MessageTypes.GAME_RESULT_COMMIT, commit, {
+                    channel: 1, delivery: 'unreliable_no_delay',
+                });
+            } catch {
+                game._recordNetEvent?.('result_commit_hint_failed');
+            }
         } else {
             game.network.broadcastToAll(MessageTypes.GAME_MATCH_END, game.lastMatchResults);
         }

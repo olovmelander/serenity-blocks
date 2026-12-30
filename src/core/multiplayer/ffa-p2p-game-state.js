@@ -106,10 +106,7 @@ import { buildFfaResyncPayload } from './ffa/resync-payload.js';
 import { restoreMatchClock, startMatchClock } from './ffa/match-clock.js';
 import * as resyncSidecar from './ffa/resync-sidecar.js';
 import {
-    countOccupiedFfaCells,
-    ffaCounterDelta,
-    sanitizeFfaNetEventData,
-    stableFfaRuleHash,
+    countOccupiedFfaCells, ffaCounterDelta, isPeerNetEvent, sanitizeFfaNetEventData, stableFfaRuleHash,
 } from './ffa/net-diagnostics.js';
 import { garbageBurstKey, cancelIncomingLines } from './ffa/garbage-helpers.js';
 import {
@@ -1985,7 +1982,7 @@ export class FFAGameStateP2P {
     }
 
     _processPendingResyncs(trigger) {
-        const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
+        const send = (id, marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier, marker);
         drainFfaPendingResyncs(this, send, trigger);
     }
 
@@ -2100,8 +2097,7 @@ export class FFAGameStateP2P {
         this._applySnapshotState(state, { forceLocal: false, reconcileLocal: true });
         // The local falling piece is now locally OWNED (see _reconcileLocalPiece): the
         // snapshot no longer resets it, so the old reset+replay reconciliation would
-        // DOUBLE-APPLY inputs. _reconcileLocalPlayer is prune-only now — it only bounds
-        // the unacked-input history; the piece pose is never yanked by a stale host frame.
+        // DOUBLE-APPLY inputs. Only process the acknowledgment, leaving the pose alone.
         this._reconcileLocalPlayer();
     }
 
@@ -2114,7 +2110,7 @@ export class FFAGameStateP2P {
      * silently swallowed whenever a lock/line-clear animation set isProcessingPhysics —
      * the visible "rotation snaps / feels off" on the peer's own board. The local
      * falling piece is now LOCALLY OWNED (see _reconcileLocalPiece / _applySnapshotState),
-     * so it is never yanked by a remote frame; this only bounds inputHistory.
+     * so acknowledgments can prune history and confirm recovery without moving it.
      */
     _reconcileLocalPlayer() {
         if (this.isHost) return;
@@ -2123,6 +2119,7 @@ export class FFAGameStateP2P {
         const serverLastSeq = player.lastInputSeq || 0;
         if (!this.inputHistory) this.inputHistory = [];
         this.inputHistory = this.inputHistory.filter((input) => input.seq > serverLastSeq);
+        if (this.resyncInputFrozen) resyncInputBarrier.confirmFfaResyncInputs(this, serverLastSeq);
     }
 
     /**
@@ -2169,7 +2166,7 @@ export class FFAGameStateP2P {
     }
 
     _recordNetEvent(type, data = {}) {
-        if (!this._netEventLogEnabled || !type || (!this.isHost && type !== 'sim_clock_warp')) return null;
+        if (!this._netEventLogEnabled || !type || (!this.isHost && !isPeerNetEvent(type))) return null;
         if (!Array.isArray(this._netEventLog)) this._netEventLog = [];
         const nextId = (Number(this._netEventLogSeq) || 0) + 1;
         this._netEventLogSeq = nextId;
@@ -2421,16 +2418,15 @@ export class FFAGameStateP2P {
 
                 player.color = peerColor(playerData.color) || player.color;
 
-                // ── LOCAL-BOARD HOLD decision — computed BEFORE stats so SCORE/LINES/
-                // LEVEL and the GARBAGE queue can be gated by the SAME hold as the grid
-                // (Phase 0). The LOCAL player owns its falling piece AND, during a predicted
-                // clear/cascade/combo, its score/lines/garbage: re-basing any of them to a
-                // latency-stale host frame mid-animation is what made clears "feel way off"
-                // on the peer. forceLocal (hard digest resync) bypasses the hold entirely.
-                const ownsLocalPiece = isLocalPlayer && reconcileLocal && !forceLocal;
-                // PEER-OWNS-BOARD: the local player's entire sim (grid/piece/nextPieces/
-                // dropCounter/score/lines/level/dropInterval) is NEVER re-based per-frame —
-                // it's a pure local sim, corrected only by the forceLocal digest-resync.
+                // Determine ownership before applying the grid, counters and preview.
+                // After a knockout, adopt the host's final board once both cascades
+                // finish. The respawn fence above protects the next life.
+                const predicting = isLocalPlayer && reconcileLocal && !forceLocal;
+                const knockedOut = predicting && this._peerLocalSimEnabled
+                    && playerData.isAlive === false && !playerData.awaitingSpawn
+                    && !playerData.interruptedClear && !player.gameState.isProcessingPhysics;
+                const ownsLocalPiece = predicting && !knockedOut;
+                // Keep the entire live simulation local until an exact resync.
                 // Supersedes the LOCAL-BOARD HOLD heuristic below.
                 const peerOwns = ownsLocalPiece && this._peerLocalSimEnabled;
                 let holdLocalBoard = false;
@@ -2588,15 +2584,18 @@ export class FFAGameStateP2P {
                     adoptSpeed: adoptBoard,
                     adoptDropCounter: !ownsLocalPiece,
                 });
-                if (adoptBoard && !isLocalPlayer) adoptOpponentStream(player, playerData, this.sharedSeed);
+                if (adoptBoard && (!isLocalPlayer || knockedOut)) {
+                    adoptOpponentStream(player, playerData, this.sharedSeed);
+                }
                 if (adoptBoard && ownsLocalPiece) {
                     this._reconcileLocalPiece(player.gameState, playerData.currentPiece);
                 }
-                // Hidden cells come with an adopted board (blind.js); a board we own keeps
-                // its own, which it takes from the same queue entries as the host.
+                // Only adopted boards receive the host's hidden cells.
                 if (adoptBoard && playerData.blind !== undefined) {
                     restoreBlindSnapshot(player.gameState, playerData.blind);
                 }
+                // Rejoin packed cells into local pieces after restoring their blind times.
+                if (adoptBoard && knockedOut) promoteOpponentBoard(player.gameState);
 
                 // Reconstruct the garbage queue from the host snapshot (drives the GARBAGE
                 // meter + the peer's predicted insertion). The peer NEVER enqueues locally
@@ -2698,7 +2697,7 @@ export class FFAGameStateP2P {
 
     queueResync(steamId) {
         if (this.gamePhase === 'finished') return;
-        const send = (id, _marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier);
+        const send = (id, marker, barrier) => resyncInputBarrier.startFfaResyncTransfer(this, id, barrier, marker);
         queueFfaResync(this, steamId, send);
     }
 
@@ -2792,8 +2791,8 @@ export class FFAGameStateP2P {
         return drainPendingInboundResyncApply(this._createResyncContext());
     }
 
-    /** @param {ResyncSnapshotState} state */
-    _applyResyncState(state) {
+    /** @param {ResyncSnapshotState} state @param {boolean} [boardOnly] */
+    _applyResyncState(state, boardOnly = false) {
         if (isFfaRoundClosed(this) && !(state.roundGeneration > this.roundGeneration)) {
             this._recordNetEvent?.('resync_apply_rejected', { reason: 'round_finished' });
             return false;
@@ -2811,6 +2810,7 @@ export class FFAGameStateP2P {
             this._recordNetEvent?.('resync_apply_rejected', inputPreflight);
             return false;
         }
+        if (boardOnly) return resyncInputBarrier.applyFfaBoardRepair(this, state, inputPreflight.completion);
         const preflight = resyncSidecar.preflightFfaResyncApply(this, state);
         if (!preflight.accepted) {
             this._recordNetEvent?.('resync_apply_rejected', preflight);
@@ -3160,13 +3160,9 @@ export class FFAGameStateP2P {
                     });
                 }
             },
-            // Phase 1+2: HOST emits a discrete authoritative CLEAR event per cleared
-            // cascade so OPPONENT mini-boards can animate (peers don't simulate each
-            // other). The host runs buildPhysicsCallbacks for EVERY player; every player
-            // is an opponent to SOME peer (the host included), so broadcast for all and
-            // let each peer skip its own clear. Carries rows + cascadeCount (this is the
-            // only callback that has BOTH). Grid-FREE + reliable (GAME_LINES_CLEAR is in
-            // HOST_AUTHORITATIVE_MESSAGE_TYPES). Peers remember only their own first wave.
+            // Peers animate other boards from reliable per-wave clears. The owner
+            // already animates its own rows and ignores the echo. Queuing that
+            // echo can hold up the owner's recovery behind a retransmission.
             onLineClear: (linesCleared, holeColumns, waveHoleMasks, fullLines, cascadeCount) => {
                 const player = getPlayer();
                 if (!player) return;
@@ -3187,7 +3183,7 @@ export class FFAGameStateP2P {
                     lineCount: linesCleared,
                     cascadeCount: cascadeCount || 1,
                     clean,
-                });
+                }, { excludePeer: steamId });
                 // The host never receives its own broadcast — drive the host's OWN watcher
                 // locally for its opponents (non-local players). The host's own full board
                 // flash comes from triggerFlash→LINE_CLEAR(isLocal) and is unchanged.

@@ -11,8 +11,8 @@
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { getLevelRegistry } from './LevelRegistry.js';
 import {
-    ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, snapshotLegacyOdysseyThemes, migrateV3OdysseyCampaign,
-    migrateV4OdysseyCampaign, canonicalOdysseyCompletions, supportedOdysseyMetadata, supportedOdysseySchema,
+    ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, migrateOdysseyProgressData,
+    canonicalOdysseyCompletions, supportedOdysseyMetadata,
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
@@ -21,57 +21,10 @@ import {
 } from './odyssey-charm-bag.js';
 
 const STORAGE_KEY = 'serenityBlocks_odysseyProgress';
-// v2 (2026-08-15, space lengthening): chapter 6 grew 36-44 → 36-48, so every level
-// id ≥ 42 shifted +4 (the Event Horizon finale trilogy became 46-48; old ch7/ch8
-// 45-55 became 49-59). v1 saves must renumber or a finished-the-game save silently
-// re-points mid-ch7 — every id in a 55-level v1 save is still "valid" in a 59-level
-// world, so the version gate is load-bearing, not advisory.
-const V2_SHIFT_FROM_ID = 42;
-const V2_SHIFT = 4;
 const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
 
-/**
- * Migrate a raw odyssey progress document IN PLACE to the current save version and
- * return it. Pure data-shape work (no registry access) so the Steam cloud-sync layer
- * can migrate cloud documents BEFORE merging them — merging a v1 document by raw id
- * would alias old ch7 arrivals onto the new ch6 levels (false unlocks, kept stars).
- */
-export function migrateOdysseyProgressData(data) {
-    if (!data || typeof data !== 'object') return data;
-    if (!supportedOdysseySchema(data)) return data;
-    const version = Number(data.version ?? 1);
-    if (version >= ODYSSEY_SAVE_VERSION) return data;
-
-    data.completedLevels = Object.fromEntries(canonicalOdysseyCompletions(data.completedLevels));
-    if (version < 2) {
-        const shiftId = (id) => {
-            const numeric = Number(id);
-            if (!Number.isFinite(numeric)) return numeric;
-            return numeric >= V2_SHIFT_FROM_ID ? numeric + V2_SHIFT : numeric;
-        };
-        if (Array.isArray(data.unlockedLevels)) {
-            // Numeric ids in the array form.
-            data.unlockedLevels = data.unlockedLevels.map(shiftId);
-        }
-        if (isRecord(data.completedLevels)) {
-            // STRING keys in the map form — the type asymmetry is the trap here.
-            const migrated = {};
-            Object.entries(data.completedLevels).forEach(([key, value]) => {
-                migrated[String(shiftId(key))] = value;
-            });
-            data.completedLevels = migrated;
-        }
-        if (Number.isFinite(Number(data.currentLevel))) {
-            data.currentLevel = shiftId(data.currentLevel);
-        }
-    }
-
-    if (version < 3) snapshotLegacyOdysseyThemes(data);
-    if (version < 4) migrateV3OdysseyCampaign(data);
-    if (version < 5) migrateV4OdysseyCampaign(data);
-    data.version = ODYSSEY_SAVE_VERSION;
-    return data;
-}
+// Preserve the existing save API for callers that already use the manager.
+export { migrateOdysseyProgressData };
 
 /**
  * @typedef {Object} LevelCompletion
@@ -211,6 +164,14 @@ export class OdysseyStateManager {
             }
             this.unsupportedSaveVersion = false;
 
+            // Migrations can move a clear into the archive. Count both sides
+            // before any in-place repair can discard an unreadable record.
+            const malformed = (data.completedLevels !== undefined && !isRecord(data.completedLevels))
+                || (data.retiredCompletions !== undefined && !isRecord(data.retiredCompletions))
+                || (data.unlockedLevels !== undefined && !Array.isArray(data.unlockedLevels));
+            const savedClears = malformed ? 0 : Object.keys(data.completedLevels ?? {}).length
+                + Object.keys(data.retiredCompletions ?? {}).length;
+
             // Version migration if needed
             if (data.version !== ODYSSEY_SAVE_VERSION) {
                 console.log(`[OdysseyState] Migrating save from v${data.version} to v${ODYSSEY_SAVE_VERSION}`);
@@ -222,7 +183,7 @@ export class OdysseyStateManager {
             this.currentLevel = data.currentLevel || 1;
             this.unlockedLevels = new Set(Array.isArray(data.unlockedLevels) ? data.unlockedLevels : [1]);
             this.completedLevels = new Map(Object.entries(isRecord(data.completedLevels) ? data.completedLevels : {}));
-            this.retiredCompletions = { ...data.retiredCompletions };
+            this.retiredCompletions = isRecord(data.retiredCompletions) ? { ...data.retiredCompletions } : {};
             this.journeyStartedAt = typeof data.journeyStartedAt === 'string' ? data.journeyStartedAt : null;
             this.statistics = { ...this.statistics, ...data.statistics };
             Object.entries(this.statistics).forEach(([key, value]) => {
@@ -231,6 +192,9 @@ export class OdysseyStateManager {
             this.onboarding = { arrivalSeen: data.onboarding?.arrivalSeen === true };
             this.charms = normalizeOdysseyCharmState(data.charms);
             this._normalizeProgressState();
+            if (malformed || this.completedLevels.size + Object.keys(this.retiredCompletions).length < savedClears) {
+                this._keepUnreadableSave(savedData);
+            }
             this.hasUnsavedProgress = false;
 
             console.log('[OdysseyState] Progress loaded successfully');
@@ -242,27 +206,33 @@ export class OdysseyStateManager {
         } catch (error) {
             console.error('[OdysseyState] Failed to load progress:', error);
             this._keepUnreadableSave(savedData);
-            // Reading can fail even when writing works. Never let autosave replace the
-            // only copy with an empty journey if we couldn't read or back it up.
-            this.saveBlockedByReadError = !this.unreadableSaveKey;
             this.readUnavailable = savedData === null;
             return false;
         }
     }
 
     /**
-     * A save that cannot be read starts the journey fresh, and the next save overwrote it with
-     * no trace (audit 2026-10-18). Keep the raw text beside it, and say so once (the mode shows
-     * `unreadableSaveKey` to the player).
+     * Protect the original before autosave can replace it with a fresh or
+     * partially recovered journey. Re-entry can encounter the same bytes again.
      * @param {string|null} savedData
      * @private
      */
     _keepUnreadableSave(savedData) {
-        if (typeof savedData !== 'string' || savedData.length === 0) return;
-        const key = `${STORAGE_KEY}.unreadable-${new Date().toISOString()}`;
+        this.saveBlockedByReadError = true;
+        if (typeof savedData !== 'string') return;
         try {
-            localStorage.setItem(key, savedData);
+            // Numbered slots survive clock changes and repeated loads in one millisecond.
+            let slot = 1;
+            let key;
+            let previous;
+            do {
+                key = `${STORAGE_KEY}.unreadable-${slot}`;
+                previous = localStorage.getItem(key);
+                slot += 1;
+            } while (previous != null && previous !== savedData);
+            if (previous == null) localStorage.setItem(key, savedData);
             this.unreadableSaveKey = key;
+            this.saveBlockedByReadError = false;
         } catch (error) {
             console.error('[OdysseyState] Could not keep the unreadable save:', error);
         }

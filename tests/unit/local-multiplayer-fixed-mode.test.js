@@ -11,6 +11,7 @@ import { gravityBoardKey, readGravityBoard } from '../../src/core/ai/gravity-sea
 import { bindLegacySessionRng } from '../../src/core/session-rng.js';
 import { enqueueInputEdge } from '../../src/core/player-input-state.js';
 import { INPUT_DISPOSITIONS } from '../../src/core/simulation-tick.js';
+import * as fixedTick from '../../src/core/game-modes/local-multiplayer-fixed-tick.js';
 import {
     DEMO_FIXED_SIMULATION_CLOCK,
     DEMO_LEGACY_SIMULATION_CLOCK,
@@ -161,6 +162,33 @@ describe('Local Multiplayer fixed mode integration', () => {
         expect(frameRateController.isRunning).toBe(false);
         expect(inputController.fixedTickInputAdapter).toBeNull();
         expect(gamepadController.fixedTickInputAdapter).toBeNull();
+    });
+
+    it('reuses round callbacks across high-refresh updates and retires them before the next round', () => {
+        const run = vi.spyOn(fixedTick, 'runLocalMultiplayerFixedTicks');
+        const mode = createMode();
+        const { frameRateController } = mode.deps;
+        configureLocalMultiplayerSimulationClock(mode);
+        startLocalMultiplayerModeLoop(mode);
+        for (let frame = 0; frame < 240; frame += 1) {
+            frameRateController.updateCallback(0, 1000 / 240);
+        }
+        expect(run).toHaveBeenCalledTimes(240);
+        const options = run.mock.calls.map((call) => call[2]);
+        expect(new Set(options).size).toBe(1);
+        const [first] = options;
+        expect(first.getPlayDropCallback(0)).toBe(first.getPlayDropCallback(1));
+        expect(first.shouldContinue()).toBe(true);
+        expect(mode.multiplayerState.players.map((p) => p.simFrame)).toEqual([60, 60]);
+
+        startLocalMultiplayerModeLoop(mode);
+        frameRateController.updateCallback(0, 1000 / 60);
+        const next = run.mock.calls.at(-1)[2];
+        expect(next).not.toBe(first);
+        expect(next.shouldContinue()).toBe(true);
+        expect(first.shouldContinue()).toBe(false);
+        stopLocalMultiplayerModeLoop(mode);
+        expect(next.shouldContinue()).toBe(false);
     });
 
     it.each([30, 60, 144])('reports one second from the fixed match clock at %i Hz', (rate) => {

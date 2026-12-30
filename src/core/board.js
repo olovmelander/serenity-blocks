@@ -202,35 +202,29 @@ export function updatePiecePositionInGrid(piece, oldY, targetGrid) {
     const color = piece.color || piece.shapeKey;
     const type = piece.type || piece.shapeKey;
 
-    // Remove from old position
-    piece.shape.forEach((row, y) => {
-        row.forEach((cell, x) => {
-            if (cell > 0) {
-                const boardX = piece.x + x;
-                const boardY = oldY + y;
-
-                if (boardY >= 0 && boardY < targetGrid.length && boardX >= 0 && boardX < COLS) {
-                    if (targetGrid[boardY][boardX] && targetGrid[boardY][boardX].id === pieceId) {
-                        targetGrid[boardY][boardX] = null;
-                    }
-                }
-            }
-        });
-    });
-
-    // Add to new position
-    piece.shape.forEach((row, y) => {
-        row.forEach((cell, x) => {
-            if (cell > 0) {
-                const boardX = piece.x + x;
-                const boardY = piece.y + y;
-
-                if (boardY >= 0 && boardY < targetGrid.length && boardX >= 0 && boardX < COLS) {
-                    targetGrid[boardY][boardX] = gridCell(piece, pieceId, color, type);
-                }
-            }
-        });
-    });
+    const blind = piece.blindTicks > 0 ? piece.blindTicks : undefined;
+    // Visit the leading edge first. A destination inside the old footprint
+    // has already been vacated, so each grid cell can move with its block.
+    const step = piece.y > oldY ? -1 : 1;
+    const first = step < 0 ? piece.shape.length - 1 : 0;
+    for (let y = first; y >= 0 && y < piece.shape.length; y += step) {
+        const row = piece.shape[y];
+        const from = targetGrid[oldY + y];
+        const to = targetGrid[piece.y + y];
+        for (let x = 0; x < row.length; x++) {
+            const column = piece.x + x;
+            if (!(row[x] > 0) || column < 0 || column >= COLS) continue;
+            const cell = from?.[column];
+            const owned = cell && cell.id === pieceId;
+            if (owned) from[column] = null;
+            if (!to) continue;
+            // A fragment can enter from above the well or change blind time
+            // between steps. Rebuild stale cells without mutating old references.
+            to[column] = owned && cell.color === color && cell.type === type
+                && cell.blind === blind && cell.shapeKey === undefined
+                ? cell : gridCell(piece, pieceId, color, type);
+        }
+    }
 }
 
 /**

@@ -6,6 +6,7 @@ import { CanvasBoardEffects } from './effects/canvas-board-effects.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { escapeAttribute, sanitizeCssColor } from '../utils/dom-safety.js';
 import { applyPlayerColor } from './board-walls.js';
+import { fieldSizeClass } from './online-versus-layout.js';
 import { createSpectatorPadControls } from './spectator-pad-controls.js';
 import { menuCoversGame } from './sheet-input.js';
 import {
@@ -163,7 +164,7 @@ export class OpponentWatchManager {
         // Persistent color cache - reused across all renders (saves ~240 Map allocations/sec)
         this._colorCache = new Map();
         this._styleConfigCache = new Map();
-        this._lastNextPieces = new Map(); // playerId -> last three preview slots
+        this._lastNextPieces = new Map(); // playerId -> last visible preview slots
         // Smoothness/perf: only repaint a mini-board when its grid/piece/blind actually
         // changed, instead of an unconditional 60–144fps CPU flood-fill per opponent (which
         // competed with the local board + WebGPU theme for main-thread time → micro-stutter).
@@ -1851,15 +1852,26 @@ export class OpponentWatchManager {
         else board.element.classList.remove(name);
     }
 
+    // keystone-online.css hides the two later previews on small and medium
+    // stations. A layout change invalidates all previews, so expanding the
+    // field repaints from the player's full queue even between snapshots.
+    _visiblePreviewSlots() {
+        return this._fieldLayout && fieldSizeClass(this._fieldLayout.block) !== 'l' ? 1 : 3;
+    }
+
     _updateNextQueue(playerId, board, nextPieces) {
         if (!nextPieces || !board.nextCtxs) return;
-        // Interpolation offers the same three pieces every frame. Snapshot
-        // their values only after a successful paint, including an empty queue.
+        // Interpolation offers the same queue every frame. Remember the
+        // visible values only after a successful paint, including an empty queue.
         const last = this._lastNextPieces.get(playerId);
-        if (last && last.length === Math.min(nextPieces.length, 3)
-            && last[0] === nextPieces[0] && last[1] === nextPieces[1] && last[2] === nextPieces[2]) return;
+        const count = Math.min(nextPieces.length, this._visiblePreviewSlots());
+        if (last?.length === count) {
+            let i = 0;
+            while (i < count && last[i] === nextPieces[i]) i++;
+            if (i === count) return;
+        }
         this._renderNextQueue(board.nextCtxs, nextPieces);
-        this._lastNextPieces.set(playerId, nextPieces.slice(0, 3));
+        this._lastNextPieces.set(playerId, nextPieces.slice(0, count));
     }
 
     /**
@@ -1868,7 +1880,7 @@ export class OpponentWatchManager {
     _renderNextQueue(ctxs, nextPieces) {
         if (!ctxs || !ctxs.length || !nextPieces) return;
 
-        const slots = ctxs.length;
+        const slots = Math.min(ctxs.length, this._visiblePreviewSlots());
 
         for (let i = 0; i < Math.min(slots, nextPieces.length); i++) {
             const ctx = ctxs[i];

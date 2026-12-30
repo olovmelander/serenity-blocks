@@ -26,6 +26,8 @@ export class FrameRateController {
         this.logicTimeoutId = null;
         this.logicPaused = false;
         this.renderAnimationId = null;
+        this._logicDriver = null;
+        this._renderDriver = null;
         this.lastLogicTime = 0;
         this.lastRenderTime = 0;
         this.accumulator = 0;
@@ -333,6 +335,8 @@ export class FrameRateController {
         this.isRunning = false;
         this.logicPaused = false;
         this.displaySynced = false;
+        this._logicDriver = null;
+        this._renderDriver = null;
 
         if (this.logicTimeoutId !== null) {
             clearTimeout(this.logicTimeoutId);
@@ -355,6 +359,7 @@ export class FrameRateController {
     pauseHybridLoop() {
         if (!this.isRunning) return;
         this.logicPaused = true;
+        this._logicDriver = null;
         if (this.logicTimeoutId !== null) {
             clearTimeout(this.logicTimeoutId);
             this.logicTimeoutId = null;
@@ -381,7 +386,16 @@ export class FrameRateController {
      * @private
      */
     _scheduleLogicUpdate() {
-        if (!this.isRunning || this.logicPaused || this.displaySynced) return;
+        // A callback can pause and resume, or restart the whole loop, before
+        // returning. Its replacement already scheduled the next update.
+        if (!this.isRunning || this.logicPaused || this.displaySynced || this.logicTimeoutId !== null) return;
+
+        if (!this._logicDriver) {
+            const tick = () => {
+                if (this._logicDriver === tick) this._logicTick();
+            };
+            this._logicDriver = tick;
+        }
 
         const now = performance.now();
         const targetInterval = this.targetFPS > 0 ? 1000 / this.targetFPS : 1; // 1ms for unlimited
@@ -390,7 +404,7 @@ export class FrameRateController {
         const elapsed = now - this.lastLogicTime;
         const delay = Math.max(0, targetInterval - elapsed);
 
-        this.logicTimeoutId = setTimeout(() => this._logicTick(), delay);
+        this.logicTimeoutId = setTimeout(this._logicDriver, delay);
     }
 
     /**
@@ -438,7 +452,13 @@ export class FrameRateController {
     _scheduleRender() {
         if (!this.isRunning) return;
 
-        this.renderAnimationId = requestAnimationFrame((timestamp) => this._renderTick(timestamp));
+        if (!this._renderDriver) {
+            const draw = (timestamp) => {
+                if (this._renderDriver === draw) this._renderTick(timestamp);
+            };
+            this._renderDriver = draw;
+        }
+        this.renderAnimationId = requestAnimationFrame(this._renderDriver);
     }
 
     /**
@@ -447,6 +467,7 @@ export class FrameRateController {
      */
     _renderTick(timestamp) {
         if (!this.isRunning) return;
+        const driver = this._renderDriver;
 
         // Record frame for FPS stats
         this.recordFrame(timestamp);
@@ -461,7 +482,8 @@ export class FrameRateController {
             } catch (error) {
                 console.error('[FrameRate] Error in update callback:', error);
             }
-            if (!this.isRunning) return;
+            // A replacement session owns its first draw and timestamp.
+            if (this._renderDriver !== driver) return;
         }
 
         // Calculate interpolation alpha for smooth rendering between logic frames
@@ -478,8 +500,7 @@ export class FrameRateController {
             }
         }
 
-        // Schedule next render
-        this._scheduleRender();
+        if (this._renderDriver === driver) this._scheduleRender();
     }
 
     /**

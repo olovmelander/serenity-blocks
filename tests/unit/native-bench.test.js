@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getThemeIds } from '../../src/themes/theme-registry.js';
 import { parsePlan, trials } from '../../scripts/native-bench.mjs';
+import { compareNative } from '../../scripts/native-bench-compare.mjs';
 import { startPreview } from '../../scripts/native-bench-preview.mjs';
 import { preparePage, summarizeNative } from '../../scripts/native-bench-report.mjs';
 
@@ -58,6 +59,85 @@ function fixture() {
         },
     };
 }
+
+describe('matched native benchmark reports', () => {
+    function compare(change) {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-compare-'));
+        const config = parsePlan(['--themes=forest', '--seconds=10', '--repeat=2']);
+        function write(name) {
+            const dir = path.join(root, name);
+            fs.mkdirSync(dir);
+            const report = {
+                status: 'completed',
+                startedAt: name,
+                revision: { head: name, dirty: false },
+                platform: ['win32', 'test', 'x64'],
+                cpu: 'test',
+                logicalCpus: 8,
+                node: '24',
+                build: 'fixture',
+                plan: structuredClone(config),
+                results: [],
+            };
+            trials(config).forEach(({ id }, index) => {
+                const cell = fixture();
+                cell.phases.evalAfterLoad.userAgent = 'electron';
+                cell.phases.rest.heapMB = 0;
+                for (const phase of ['rest', 'storm1', 'storm2']) {
+                    Object.assign(cell.phases[phase], { canvasSize: [1920, 1080], pixelRatio: 1 });
+                }
+                if (name === 'after') change(cell.phases, index, report);
+                report.results.push({ id });
+                fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(cell));
+            });
+            fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
+            return dir;
+        }
+        try {
+            return compareNative(write('before'), write('after'));
+        } finally {
+            fs.rmSync(root, { force: true, recursive: true });
+        }
+    }
+
+    it('recomputes medians, handles zero baselines and flags overlapping ranges', () => {
+        const { comparisons } = compare(({ rest }, index) => {
+            rest.frameTimes = Array.from({ length: 501 }, (_, i) => i * 20);
+            rest.rings.tris = [244, 244];
+            rest.heapMB = index ? 20 : 10;
+        });
+        const [idle, storm] = comparisons;
+        expect(idle.metrics.p50).toMatchObject({
+            before: { median: 10 }, after: { median: 20 }, delta: 10, percent: 100, rangesOverlap: false,
+        });
+        expect(idle.metrics.low01).toBeNull();
+        expect(idle.metrics.heapMB).toMatchObject({ delta: 15, percent: null, rangesOverlap: false });
+        expect(storm.metrics.fps.rangesOverlap).toBe(true);
+        expect(storm.metrics.heapMB).toBeNull();
+        expect(storm.metrics.p50.delta).toBe(0);
+    });
+
+    it.each([
+        ['missing draws', (w) => { delete w.rings.calls; }],
+        ['different draws', (w) => { w.rings.calls = [13, 13]; }],
+        ['different geometry', (w) => { w.rings.tris = [245, 245]; }],
+        ['different events', (w) => { w.events--; }],
+        ['canvas resize', (w) => { w.canvasSize[1] = 900; }],
+        ['pixel ratio', (w) => { w.pixelRatio = 2; }],
+    ])('withholds numbers for just the affected window on %s', (_, alter) => {
+        const { comparisons } = compare(({ storm1 }, index) => { if (index) alter(storm1); });
+        expect(comparisons[0].metrics).toBeDefined();
+        expect(comparisons[1].excluded).toBeTruthy();
+        expect(comparisons[1].metrics).toBeUndefined();
+        expect(comparisons[2].metrics).toBeDefined();
+    });
+
+    it('rejects dirty builds, mismatched hardware and errors hidden in a raw result', () => {
+        expect(() => compare((_, i, report) => { report.revision.dirty = true; })).toThrow(/clean/);
+        expect(() => compare(({ evalAfterLoad }) => { evalAfterLoad.gpu = 'other'; })).toThrow(/Adapter/);
+        expect(() => compare(({ rest }) => { rest.errors.push('device lost'); })).toThrow(/device lost/);
+    });
+});
 
 it('serves just the disposable build without taking over SIGTERM or leaving the port open', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-preview-'));

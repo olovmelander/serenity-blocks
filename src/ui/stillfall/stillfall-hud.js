@@ -40,14 +40,36 @@ const PAD = {
 };
 const KEY_LABELS = { ' ': 'Space', Space: 'Space', Backspace: '⌫' };
 
+// A solve can outlive the HUD panel while the device is out of space.
+let pendingSolves = null;
+
 /** @returns {string[]} the puzzles solved on this device */
 export function readSolvedStillfall() {
-    return readStillfallSolves() ?? [];
+    const saved = readStillfallSolves() ?? [];
+    return pendingSolves ? [...new Set([...saved, ...pendingSolves])] : saved;
 }
 
-function writeSolved(ids) {
+function retryWhenHidden() {
+    if (document.hidden) writeSolved();
+}
+
+function writeSolved() {
+    const live = stillfallProgress.solvedIds();
+    const ids = pendingSolves ? [...live, ...pendingSolves] : live;
     const result = mergeStillfallSolves(ids);
-    if (!result) return; // Storage blocked. Keep all solves in memory for the session.
+    if (!result) {
+        if (!pendingSolves) {
+            document.addEventListener('visibilitychange', retryWhenHidden);
+            globalThis.window?.addEventListener?.('pagehide', writeSolved);
+        }
+        pendingSolves = new Set(ids);
+        return;
+    }
+    if (pendingSolves) {
+        pendingSolves = null;
+        document.removeEventListener?.('visibilitychange', retryWhenHidden);
+        globalThis.window?.removeEventListener?.('pagehide', writeSolved);
+    }
     stillfallProgress.restore(result.ids);
     if (result.changed) eventBus.emit('stillfall:solved');
 }
@@ -301,6 +323,7 @@ class StillfallHud {
 
     onState(state) {
         if (!state?.active) {
+            if (pendingSolves) writeSolved();
             this.hide();
             return;
         }
@@ -309,7 +332,7 @@ class StillfallHud {
         const previousOpen = new Set((previous?.bank || []).filter((e) => e.open).map((e) => e.id));
         const newOutcome = state.outcome !== 'open' && (!samePuzzle || previous.outcome !== state.outcome);
         if (newOutcome) this.outcomeAt = performance.now();
-        if (state.outcome === 'solved') writeSolved(stillfallProgress.solvedIds());
+        if (state.outcome === 'solved' || (pendingSolves && !samePuzzle)) writeSolved();
         if (state.outcome === 'failed' && newOutcome) {
             this.fails.set(state.puzzle.id, (this.fails.get(state.puzzle.id) || 0) + 1);
         }

@@ -25,23 +25,26 @@ function defaultStorage() {
 
 const emptyPractice = () => ({ v: 1, seconds: 0, worlds: {} });
 
-function loadBreathPractice(storage) {
+function loadBreathPractice(storage, { forWrite = false } = {}) {
     try {
         const text = storage.getItem(BREATH_PRACTICE_KEY);
         if (text == null) return emptyPractice();
         const raw = JSON.parse(text);
         if (!raw?.worlds || typeof raw.worlds !== 'object' || Array.isArray(raw.worlds)
             || (raw.v !== undefined && raw.v !== 1)) return null;
-        const worlds = {};
-        Object.entries(raw.worlds).forEach(([saved, seconds]) => {
+        const worlds = Object.create(null);
+        for (const [saved, seconds] of Object.entries(raw.worlds)) {
+            // A partial history can still be displayed. Never write that
+            // reduced view over entries a later repair could recover.
+            if (forWrite && (!Number.isFinite(seconds) || seconds < 0)) return null;
             // A world renamed since the save adds its time to the new id.
             const id = resolveBreathWorldId(saved);
             if (typeof id === 'string' && Number.isFinite(seconds) && seconds > 0) {
                 worlds[id] = (worlds[id] || 0) + Math.round(seconds);
             }
-        });
+        }
         const seconds = Object.values(worlds).reduce((sum, value) => sum + value, 0);
-        return { v: 1, seconds, worlds };
+        return { v: 1, seconds, worlds: { ...worlds } };
     } catch {
         return null;
     }
@@ -52,20 +55,32 @@ export function readBreathPractice(storage = defaultStorage()) {
     return loadBreathPractice(storage) ?? emptyPractice();
 }
 
-/** Add a stretch of practice in one world. Returns whether it counted. */
-export function addBreathPractice(worldId, seconds, storage = defaultStorage()) {
+function countedSeconds(seconds) {
     const counted = Math.min(MAX_STRETCH_SECONDS, Math.round(Number(seconds) || 0));
-    if (!worldId || counted < MIN_STRETCH_SECONDS) return false;
-    const practice = loadBreathPractice(storage);
+    return counted >= MIN_STRETCH_SECONDS ? counted : 0;
+}
+
+/** Re-read at write time so recovery also preserves practice recorded in another tab. */
+function saveStretches(stretches, storage = defaultStorage()) {
+    const practice = loadBreathPractice(storage, { forWrite: true });
     if (!practice) return false;
-    practice.worlds[worldId] = (practice.worlds[worldId] || 0) + counted;
-    practice.seconds += counted;
+    for (const [worldId, counted] of stretches) {
+        practice.worlds[worldId] = (practice.worlds[worldId] || 0) + counted;
+        practice.seconds += counted;
+    }
     try {
         storage.setItem(BREATH_PRACTICE_KEY, JSON.stringify(practice));
         return true;
     } catch {
         return false;
     }
+}
+
+/** Add a stretch of practice in one world. Returns whether it counted. */
+export function addBreathPractice(worldId, seconds, storage = defaultStorage()) {
+    const counted = countedSeconds(seconds);
+    if (!worldId || !counted) return false;
+    return saveStretches([[worldId, counted]], storage);
 }
 
 /**
@@ -76,36 +91,43 @@ export function addBreathPractice(worldId, seconds, storage = defaultStorage()) 
  * @returns {{flush: () => void, stop: () => void}}
  */
 export function trackStandalonePractice({
-    guide, storage = defaultStorage(), now = () => Date.now(), onRecorded = null,
+    guide, storage, now = () => Date.now(), onRecorded = null,
     target = globalThis.window, doc = globalThis.document,
 } = {}) {
     let stretch = null;
+    const pending = new Map();
     const breathing = () => Boolean(guide?.isActive) && !guide?.isExternallyControlled && !doc?.hidden;
-    const flush = () => {
-        if (!stretch) return;
-        const counted = addBreathPractice(stretch.world, (now() - stretch.since) / 1000, storage);
-        stretch = null;
-        if (counted) onRecorded?.();
+    const finish = (nextWorld) => {
+        if (stretch) {
+            // Apply the minimum and cap to each visible stretch before combining retries.
+            const seconds = countedSeconds((now() - stretch.since) / 1000);
+            if (seconds) pending.set(stretch.world, (pending.get(stretch.world) || 0) + seconds);
+        }
+        stretch = nextWorld ? { world: nextWorld, since: now() } : null;
+        if (pending.size && saveStretches(pending, storage)) {
+            pending.clear();
+            onRecorded?.();
+        }
     };
+    const currentWorld = () => (breathing() ? guide.currentTechnique : null);
     const sync = () => {
-        const world = breathing() ? guide.currentTechnique : null;
+        const world = currentWorld();
         if (stretch && stretch.world === world) return;
-        flush();
-        if (world) stretch = { world, since: now() };
+        finish(world);
     };
+    const onPageHide = () => finish(null);
     const events = ['breathingGuideChange', 'breathingTechniqueChange'];
     events.forEach((type) => target?.addEventListener?.(type, sync));
+    target?.addEventListener?.('pagehide', onPageHide);
     doc?.addEventListener?.('visibilitychange', sync);
     sync();
     return {
-        flush: () => {
-            flush();
-            sync();
-        },
+        flush: () => finish(currentWorld()),
         stop: () => {
-            flush();
             events.forEach((type) => target?.removeEventListener?.(type, sync));
+            target?.removeEventListener?.('pagehide', onPageHide);
             doc?.removeEventListener?.('visibilitychange', sync);
+            finish(null);
         },
     };
 }

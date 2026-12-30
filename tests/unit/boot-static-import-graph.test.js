@@ -76,4 +76,10 @@ describe('the menu boot path (src/main.js static imports)', () => {
         const reached = graph.modules.filter((module) => returnPassage.test(module)).map(graph.chainTo);
         expect(reached).toEqual([]);
     });
+
+    it('can show collection requirements and campaign progress without assembling playable levels', () => {
+        const campaign = /^src\/core\/odyssey\/(LevelRegistry|OdysseyStateManager|data\/levels)\.js$/;
+        const reached = graph.modules.filter((module) => campaign.test(module)).map(graph.chainTo);
+        expect(reached).toEqual([]);
+    });
 });

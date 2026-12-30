@@ -143,10 +143,13 @@ export function ownsLocalMultiplayerFixedTickRuntime(runtime, ownership) {
         || runtime.players.length !== ownership.players.length
     ) return false;
 
-    return runtime.players.every((player, index) => (
-        player === ownership.players[index]
-        && ownership.multiplayerState.players?.[index] === player
-    ));
+    for (let index = 0; index < runtime.players.length; index += 1) {
+        const player = runtime.players[index];
+        if (player !== ownership.players[index] || ownership.multiplayerState.players?.[index] !== player) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**

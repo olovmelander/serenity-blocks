@@ -1,4 +1,4 @@
-import { decodeBytes, encodeBytes } from './byte-base64.js';
+import { decodeBytes, encodeBytes } from '../network/byte-base64.js';
 
 // Recovery slots are disjoint across devices. A legacy client cannot replace them by
 // uploading its old shared snapshot. Read back the new slot before the old one is reused.

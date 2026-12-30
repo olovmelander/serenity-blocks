@@ -1,7 +1,7 @@
 // @ts-check
 
 import { predatesRespawn } from './respawn.js';
-import { clearLateComparison, observeConsumedBurst, tryLateGarbage } from './late-garbage.js';
+import { clearLateComparison, observeConsumedBurst, tryPeerBoardRepair } from './late-garbage.js';
 
 /**
  * The peer-owns-board backstop. A peer simulates its own board; the host keeps a copy
@@ -231,7 +231,7 @@ export function checkPeerBoardAgreement(game, state, now) {
         && !hostView.awaitingSpawn && hostView.currentPiece && !hostView.interruptedClear
         && hostView.piecesPlaced >= own.piecesPlaced && hostView.lastInputSeq >= (game.inputSequence || 0);
     let verdict = falseTopOut ? 'differ' : history.compare(hostView, own);
-    if (verdict === 'differ' && tryLateGarbage(game, state, hostView)) {
+    if (verdict === 'differ' && tryPeerBoardRepair(game, state, hostView)) {
         history.record(own, generation);
         verdict = history.compare(hostView);
     }

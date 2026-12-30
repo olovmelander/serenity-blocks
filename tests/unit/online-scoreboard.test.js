@@ -137,4 +137,80 @@ describe('online scoreboard', () => {
         expect(html).toContain('<span class="col-secondary" data-metric="frags">1</span>');
         expect(dom.header().innerHTML).toMatch(/col-primary" data-metric="score"/);
     });
+
+    it('keeps live rows through score changes, tiebreaks and respawns, then releases them', async () => {
+        const { OnlineScoreboard } = await import('../../src/ui/online-scoreboard.js');
+        const { container, list } = makeScoreboardDom();
+        const board = new OnlineScoreboard(container);
+        board.setGoal('lines', 20);
+        const first = {
+            id: 'a', lines: 5, frags: 1, score: 50,
+        };
+        const second = {
+            id: 'b', lines: 5, frags: 1, score: 10,
+        };
+        const makeRow = (rank) => {
+            const cells = {
+                '.col-rank': { textContent: String(rank) },
+                '.col-primary': { textContent: '5' },
+                '.col-secondary': { textContent: '1' },
+                '.col-status': { textContent: 'Alive' },
+            };
+            return {
+                parentElement: list,
+                dataset: { rank: String(rank) },
+                querySelector: (selector) => cells[selector],
+                classList: { toggle: vi.fn() },
+            };
+        };
+        const a = makeRow(1);
+        const b = makeRow(2);
+        list.children = [a, b];
+        list.insertBefore = (row, next) => {
+            list.children.splice(list.children.indexOf(row), 1);
+            list.children.splice(list.children.indexOf(next), 0, row);
+        };
+        const replace = vi.fn();
+        Object.defineProperty(list, 'innerHTML', { set: replace });
+        const update = () => board.updatePlayers([first, second]);
+        update();
+        second.score++; // Hidden in a lines match.
+        update();
+        expect(replace).toHaveBeenCalledOnce();
+        second.score = 60; // Still a tiebreaker.
+        update();
+        expect(list.children[0]).toBe(b);
+        expect(b.dataset.rank).toBe('1');
+        expect(a.querySelector('.col-rank').textContent).toBe('2');
+        Object.assign(second, {
+            lines: 7, frags: 2, isAlive: false, awaitingSpawn: true,
+        });
+        update();
+        expect(b.querySelector('.col-primary').textContent).toBe('7');
+        expect(b.querySelector('.col-secondary').textContent).toBe('2');
+        expect(b.querySelector('.col-status').textContent).toBe('Waiting');
+        second.awaitingSpawn = false;
+        update();
+        expect(b.classList.toggle).toHaveBeenCalledWith('dead', true);
+        second.isAlive = true;
+        update();
+        expect(b.querySelector('.col-status').textContent).toBe('Alive');
+        expect(replace).toHaveBeenCalledOnce();
+
+        board.destroy();
+        update();
+        expect(replace).toHaveBeenCalledTimes(3);
+        first.name = '<new>';
+        update();
+        expect(replace.mock.lastCall[0]).toContain('&lt;new&gt;');
+        board.setLocalPlayer('b');
+        board.setGoal('points', 100000);
+        expect(replace.mock.lastCall[0]).toContain('col-name__you');
+        second.score = 12345;
+        update();
+        expect(b.querySelector('.col-primary').textContent).toBe((12345).toLocaleString());
+        const duplicate = { ...second, score: 12344 };
+        board.updatePlayers([second, duplicate]);
+        expect(replace.mock.lastCall[0].match(/data-player-id="b"/g)).toHaveLength(2);
+    });
 });

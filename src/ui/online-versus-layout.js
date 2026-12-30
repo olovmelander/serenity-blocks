@@ -116,7 +116,7 @@ function fieldShares(count) {
 }
 
 /** Small stations show the next piece alone; large ones the whole queue. */
-function fieldSizeClass(block) {
+export function fieldSizeClass(block) {
     if (block >= 22) return 'l';
     if (block >= 13) return 'm';
     return 's';

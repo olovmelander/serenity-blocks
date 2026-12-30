@@ -36,6 +36,7 @@ export function createBackgroundScene(
 
             this.webglRenderer = null;
             this.themeManager = null;
+            this._releaseDriver = null;
             this.effectQuality = 'High';
             this.targetFrameRate = 60;
             this.targetFrameTime = 1000 / this.targetFrameRate;
@@ -48,6 +49,7 @@ export function createBackgroundScene(
          * @param {Object} data - Initialization data
          */
         init(data) {
+            this._releaseDriver?.();
             this.webglRenderer = data?.webglRenderer || null;
             this.themeManager = data?.themeManager || null;
             this.effectQuality = data?.effectQuality || 'High';
@@ -82,6 +84,7 @@ export function createBackgroundScene(
          * Sets up WebGL renderer integration with Phaser update loop
          */
         create() {
+            if (this._releaseDriver) return;
             if (!this.webglRenderer) {
                 console.warn(
                     '[BackgroundScene] No WebGL renderer provided. Scene will remain idle.',
@@ -89,6 +92,27 @@ export function createBackgroundScene(
                 return;
             }
 
+            // A stopped scene can start again before Phaser destroys it. Retire
+            // both hooks together and only release this run's driver. The app
+            // owns the renderer itself, including its shared GPU resources.
+            const { events, webglRenderer } = this;
+            const release = () => {
+                if (this._releaseDriver !== release) return;
+                this._releaseDriver = null;
+                events.off('shutdown', release);
+                events.off('destroy', release);
+                this.webglRenderer = null;
+                this.themeManager = null;
+                try {
+                    webglRenderer.enableExternalRenderLoop(false);
+                    webglRenderer.stop();
+                } catch (error) {
+                    console.error('[BackgroundScene] Failed to stop renderer:', error);
+                }
+            };
+            this._releaseDriver = release;
+            events.once('shutdown', release);
+            events.once('destroy', release);
             try {
                 // Enable external render loop (Phaser drives the WebGL renderer)
                 this.webglRenderer.enableExternalRenderLoop(true);
@@ -106,17 +130,9 @@ export function createBackgroundScene(
                     this.themeManager.webglRenderer = this.webglRenderer;
                 }
 
-                // Register cleanup on scene destruction (once to prevent listener stacking)
-                this.events.once('destroy', () => {
-                    console.log('[BackgroundScene] Cleaning up WebGL renderer');
-                    if (this.webglRenderer) {
-                        this.webglRenderer.enableExternalRenderLoop(false);
-                        this.webglRenderer.stop();
-                    }
-                });
-
                 console.log('[BackgroundScene] Created successfully, WebGL renderer active');
             } catch (error) {
+                release();
                 console.error('[BackgroundScene] Failed to create scene:', error);
             }
         }

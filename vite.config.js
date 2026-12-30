@@ -282,7 +282,7 @@ export default defineConfig(({ command }) => ({
     // Three.js repo ships extra HTML pages that reference optional example deps.
     entries: ['index.html', 'playground.html'],
     include: [
-      'phaser',
+      'fflate', 'phaser', // Prebundle the lobby codec so joining online cannot trigger a dev reload.
       'three',
       'three/webgpu',
       'three/tsl',

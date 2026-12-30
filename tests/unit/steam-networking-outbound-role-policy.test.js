@@ -89,6 +89,26 @@ describe('SteamNetworking outbound role enforcement', () => {
         expectOneEnvelope(broadcast, PEER_ID, messageType, payload);
     });
 
+    it.each([true, false])('keeps clear echoes off the owner queue (mock %s)', (mockMode) => {
+        const network = makeMockNetwork({ steamId: HOST_ID, isHost: true });
+        network.mockMode = mockMode;
+        network.connectedPeers.set('WATCHER', { steamId: 'WATCHER' });
+        network.connectedPeers.set('PENDING', { steamId: 'PENDING' });
+        network.seedNegotiatedProtocolPeers([PEER_ID, 'WATCHER']);
+        const clear = { playerSteamId: PEER_ID, rows: [23], clearSeq: 5 };
+        network.broadcastToAll(MessageTypes.GAME_LINES_CLEAR, clear, { excludePeer: PEER_ID });
+        expectOneEnvelope(network, 'WATCHER', MessageTypes.GAME_LINES_CLEAR, clear);
+
+        network._sendEnvelope.mockClear();
+        const feedback = { playerSteamId: PEER_ID, counter: { linesCanceled: 1, remainingGarbage: 0 } };
+        network.sendP2PMessage(PEER_ID, MessageTypes.GAME_LINES_CLEAR, feedback);
+        expectOneEnvelope(network, PEER_ID, MessageTypes.GAME_LINES_CLEAR, feedback);
+
+        network._sendEnvelope.mockClear();
+        network.broadcastToAll(MessageTypes.GAME_LINES_CLEAR, { ...clear, playerSteamId: HOST_ID });
+        expect(network._sendEnvelope.mock.calls.map(([id]) => id)).toEqual([PEER_ID, 'WATCHER']);
+    });
+
     it('prevents a host from sending or broadcasting a peer-to-host message', () => {
         const direct = makeMockNetwork({ steamId: HOST_ID, isHost: true });
         expect(direct.sendP2PMessage(PEER_ID, MessageTypes.GAME_INPUT_BATCH, { inputs: [] })).toBe(false);

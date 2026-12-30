@@ -1,6 +1,6 @@
 import { ThemeCollectionService } from '../core/progression/theme-collection-service.js';
-import { getLevelRegistry } from '../core/odyssey/LevelRegistry.js';
-import { migrateOdysseyProgressData } from '../core/odyssey/OdysseyStateManager.js';
+import { odysseyCatalog } from '../core/odyssey/odyssey-catalog.js';
+import { migrateOdysseyProgressData } from '../core/odyssey/odyssey-progress-schema.js';
 import { THEME_REGISTRY, resolveThemeId } from './theme-registry.js';
 import { packagedReleaseLocked } from '../ui/developer-surfaces.js';
 
@@ -36,7 +36,7 @@ export function getThemeCollection() {
     if (!collection) {
         collection = new ThemeCollectionService({
             catalog: THEME_REGISTRY,
-            levels: getLevelRegistry().getAllLevels(),
+            levels: odysseyCatalog.getAllLevels(),
             rules: ODYSSEY_COLLECTION_REWARDS,
             resolveThemeId,
             migrateProgress: migrateOdysseyProgressData,

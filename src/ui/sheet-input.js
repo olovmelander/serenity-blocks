@@ -111,6 +111,13 @@ function isVisible(element) {
     return element.offsetParent !== null;
 }
 
+function isAvailable(element) {
+    // A tabindex attribute also matches disabled controls. :disabled covers
+    // controls inside a disabled fieldset, and inert is inherited from parents.
+    if (!element || element.isConnected === false || element.disabled) return false;
+    return !element.matches?.(':disabled') && !element.closest?.('[inert]') && isVisible(element);
+}
+
 function sheetElement(sheet, doc) {
     return doc?.getElementById?.(sheet.id) || null;
 }
@@ -178,13 +185,13 @@ export function getSheetContainer(element) {
 /** Visible, focusable controls inside a sheet, in document order. */
 export function getSheetFocusables(element) {
     if (!element?.querySelectorAll) return [];
-    return Array.from(element.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isVisible);
+    return Array.from(element.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isAvailable);
 }
 
 /** The control a sheet should focus when it opens. */
 export function getSheetInitialFocus(sheet, element) {
     for (const selector of sheet?.focus || []) {
-        const candidate = Array.from(element?.querySelectorAll?.(selector) || []).find(isVisible);
+        const candidate = Array.from(element?.querySelectorAll?.(selector) || []).find(isAvailable);
         if (candidate) return candidate;
     }
     return getSheetFocusables(element)[0] || null;
@@ -228,7 +235,9 @@ export function installSheetInput(doc = globalThis.document) {
         }
 
         if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
-            const focusables = getSheetFocusables(open.element);
+            // Inactive tabs are still legitimate D-pad targets. Only the
+            // selected tab participates in the browser's sequential focus order.
+            const focusables = getSheetFocusables(open.element).filter((node) => (node.tabIndex ?? 0) >= 0);
             if (!focusables.length) return;
             const active = doc.activeElement;
             const inside = open.element.contains(active);
@@ -278,9 +287,10 @@ export function installSheetInput(doc = globalThis.document) {
         const focusLeftBehind = !active || active === doc.body || element.contains(active);
         if (!focusLeftBehind || hubOwnsInput()) return;
         const uncovered = getOpenSheet(doc);
-        if (uncovered && (!previous || !uncovered.element.contains(previous))) {
+        const canRestore = previous?.isConnected && isAvailable(previous);
+        if (uncovered && (!canRestore || !uncovered.element.contains(previous))) {
             getSheetInitialFocus(uncovered.sheet, uncovered.element)?.focus({ preventScroll: true });
-        } else if (previous?.isConnected && isVisible(previous)) {
+        } else if (canRestore) {
             previous.focus({ preventScroll: true });
         } else if (element.contains(active)) {
             active.blur();

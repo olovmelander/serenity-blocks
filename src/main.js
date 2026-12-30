@@ -2541,10 +2541,8 @@ class SerenityBlocks {
     }
 
     /**
-     * Warm the first gameplay theme's WebGPU pipelines during the idle window, so the
-     * first mode entry is an instant quick-resume instead of a ~1s cold createScene
-     * freeze. Heavy themes only (light ones already enter instantly). Best-effort +
-     * non-blocking; disable with ?noThemeWarm=1.
+     * Warm the selected world's pipelines for quick resume on first mode entry.
+     * Best-effort. Disable with ?noThemeWarm=1.
      * @returns {Promise<void>}
      */
     async warmInitialThemeForFirstEntry() {
@@ -2561,26 +2559,23 @@ class SerenityBlocks {
                 return;
             }
 
-            // The theme the first mode entry will resume — WHATEVER the user selected.
-            const themeName = tm.pendingThemeName || tm.activeThemeName;
-            if (!themeName) {
-                return;
-            }
-
             // Straight-into-Odyssey: stay out of the board's ~20s post-reveal compile window
             // (a concurrent second WebGPU scene compile = mid-play freezes; see startup-warm.js).
             await deferThemeWarmWhileOdysseyLoads(this.gameModeManager, 25000);
 
-            // Warm the selected theme regardless of its performance class. Heavy WebGPU
-            // themes avoid a ~0.4-0.8s cold-build freeze on first entry; light themes are
-            // already fast, but warming them too keeps first-entry uniform for ALL ~70
-            // themes and is robust to a theme being (mis)classified or growing heavier over
-            // time. Cost for light themes is small and absorbed by the ident-hold window;
-            // prewarmTheme() has its own guards and the resume safety-net makes the worst
-            // case identical to no-warm. (Disable everything with ?noThemeWarm=1.)
-            // Boots that skipped the intro never ran its preload; the warm and later loading
-            // surfaces need the backend prototype resolved to create pipelines async.
+            // A card owns the scene from the click, before its mode is imported or active.
+            // Leave an already running warm to the theme manager's adoption path.
+            const canWarm = () => !this.isCleaningUp && tm === this.themeManager && !tm.isDisposed
+                && tm.themesSuspended && !this.gameModeManager?.selection
+                && !this.gameModeManager?.getCurrentModeId?.();
+            if (!canWarm()) return;
+
+            // A skipped intro can still be loading the backend. Read the selection after
+            // that wait so a Hub pick cannot be replaced by the previous world's scene.
             await this._withStartupBudget(tm.preloadAsyncRenderPipelines?.(), 2000, 'async pipeline preload');
+            if (!canWarm()) return;
+            const themeName = tm.pendingThemeName || tm.activeThemeName;
+            if (!themeName) return;
             const warmStartedAt = typeof performance !== 'undefined' && performance.now
                 ? performance.now()
                 : Date.now();

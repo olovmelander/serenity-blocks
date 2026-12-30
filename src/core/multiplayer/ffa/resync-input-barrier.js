@@ -61,6 +61,8 @@ const recentPrepares = new WeakMap();
  * @property {number} preparedAt
  * @property {number|null} inputFence
  * @property {number|null} readyAt
+ * @property {boolean} [acceptsGzip]
+ * @property {boolean} [acceptsBoard]
  * @property {((steamId: string, payload: ResyncInputPrepare) => void)} sendPrepare
  * @property {any} retryTimer
  * @property {number} retryGeneration
@@ -493,6 +495,9 @@ export function acceptHostResyncReady(game, steamId, data) {
     clearHostPrepareRetry(game, barrier);
     barrier.status = 'requirement';
     barrier.inputFence = data.inputFence;
+    // Bind capabilities to the first accepted READY, never a later duplicate.
+    barrier.acceptsGzip = data.resyncGzip === 1;
+    barrier.acceptsBoard = data.boardRepair === 1;
     barrier.readyAt = timestamp;
     barrier.expiresAt = Math.min(
         Number.MAX_SAFE_INTEGER,

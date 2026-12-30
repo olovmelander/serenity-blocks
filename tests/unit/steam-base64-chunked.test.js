@@ -11,6 +11,7 @@ import {
     afterEach, describe, it, expect, vi,
 } from 'vitest';
 import { SteamNetworking } from '../../src/core/steam/steam-networking.js';
+import { decodeBase64, encodeBase64 } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
 
 // The encoder uses no instance state — invoke the prototype method against a bare object so we
 // don't run the (side-effectful) constructor.
@@ -40,6 +41,30 @@ describe('Steam snapshot byte conversion', () => {
     }
 
     afterEach(() => vi.unstubAllGlobals());
+
+    it.each([true, false])('encodes only the requested recovery slice in a browser (native %s)', (native) => {
+        const bytes = new Uint8Array(buildBytes(65536));
+        const part = bytes.subarray(5, 65534);
+        const expected = Buffer.from(part).toString('base64');
+        const write = vi.fn(function writeBytes() {
+            return btoa(String.fromCharCode(...this));
+        });
+        const read = vi.fn((text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+        installByteMethods(native ? write : undefined, native ? read : undefined);
+        const view = new Uint8Array(bytes.buffer, part.byteOffset, part.length);
+        vi.stubGlobal('Buffer', undefined);
+        try {
+            const text = encodeBase64(view);
+            const decoded = decodeBase64(text);
+            expect(text).toBe(expected);
+            expect(decoded.length).toBe(part.length);
+            expect(decoded.every((v, i) => part[i] === v)).toBe(true);
+            expect(write).toHaveBeenCalledTimes(native ? 1 : 0);
+            expect(read).toHaveBeenCalledTimes(native ? 1 : 0);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 
     it('uses the native typed array methods for both directions when available', () => {
         const buffer = buildBytes(1025);

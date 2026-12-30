@@ -1,0 +1,609 @@
+import {
+    afterEach, beforeEach, expect, it, vi,
+} from 'vitest';
+import { getGhostLandingY } from '../../src/core/game.js';
+import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
+import { MessageTypes } from '../../src/core/network/message-types.js';
+import { advanceFrames, startPlaying } from './helpers/session-play.js';
+import { buildSession, disposeSession, installSessionDom } from './helpers/session-wire.js';
+
+let session;
+let host;
+let peer;
+let seat;
+const advance = (ms) => advanceFrames(vi, session.wire, ms);
+const left = () => peer.sendInput('move', { direction: -1 });
+const hard = () => peer.sendInput('drop', { type: 'hard' });
+
+beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+    installSessionDom(vi);
+    vi.stubGlobal('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    session = await buildSession(vi, { peerIds: ['P1'] });
+    ({ host, peers: [peer] } = session);
+    await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never', startLevel: 1 }, 1);
+    seat = host.players.get('P1');
+    for (const board of [seat.gameState, peer.getLocalPlayer().gameState]) {
+        board.currentPiece.y = getGhostLandingY(board);
+    }
+    await advance(32);
+    expect(seat.gameState).toMatchObject({ isGrounded: true, currentPiece: { type: 'O', x: 4 } });
+});
+
+afterEach(() => {
+    if (session) disposeSession(session);
+    session = null;
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+it('lands the last move before gravity locks, then consumes the reliable originals exactly once', async () => {
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    const record = vi.spyOn(host, '_recordNetEvent');
+    peer.network.setNetworkImpairment({
+        enabled: true, minDelayMs: 160, maxDelayMs: 160, reliableDelayMs: 370,
+    });
+    left();
+    await advance(96);
+    hard();
+    await advance(144);
+    expect(seat.lastInputSeq).toBe(0);
+    await advance(32);
+    expect(seat.lastInputSeq).toBe(2);
+    await advance(960);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(seat.gameState.lockedPieces[0].x).toBe(3);
+    expect(seat.gameState.score).toBe(50);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(validate).toHaveBeenCalledWith('P1', 'move', expect.objectContaining({ seq: 1 }), expect.any(Number), {
+        exempt: false,
+    });
+    expect(record.mock.calls.filter(([name]) => name === 'input_drop_original')).toHaveLength(2);
+    expect(record.mock.calls.filter(([name]) => name === 'input_rejected')).toHaveLength(0);
+    expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+});
+
+// Keep the actual serialized batches in flight. Let the test choose their
+// delivery order without stopping the game clocks or altering either ACK.
+async function inFlight(moves = 1) {
+    for (let i = 0; i < moves; i++) peer.sendInput('move', { direction: i % 2 ? 1 : -1 });
+    peer.flushInputBatch();
+    await vi.advanceTimersByTimeAsync(96);
+    hard();
+    peer.flushInputBatch();
+    const packets = session.wire.pending.map(({ serialized }) => JSON.parse(serialized))
+        .filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH);
+    const hint = packets.find((msg) => msg.channel === 1);
+    const originals = packets.filter((msg) => msg.channel === 0);
+    expect(originals).toHaveLength(2);
+    return { hint, originals };
+}
+
+it('skips the acknowledged prefix and ignores both kinds of duplicate', async () => {
+    const { hint, originals } = await inFlight();
+    expect(hint.payload.inputs).toBeUndefined();
+    const apply = vi.spyOn(host, 'processPlayerInput');
+    host.network.handleMockP2PMessage(originals[0]);
+    expect(seat.lastInputSeq).toBe(1);
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    session.wire.drain();
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+});
+
+it('ignores a bounded suffix with a missing prefix until the original stream arrives', async () => {
+    const { hint } = await inFlight(7);
+    expect(hint.payload.dropHint).toHaveLength(6);
+    expect(Buffer.byteLength(JSON.stringify(hint))).toBeLessThan(1200);
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(0);
+    expect(seat.gameState.currentPiece.x).toBe(4);
+    expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    session.wire.drain();
+    expect(seat.lastInputSeq).toBe(8);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+});
+
+it('leaves host progress untouched across an invalid copy, rematch, handoff, rejoin or new life', async () => {
+    const { hint: { payload } } = await inFlight();
+    const [move, drop] = payload.dropHint;
+    const apply = vi.spyOn(host, 'processPlayerInput');
+    const receive = (fields) => host.processInputBatch('P1', { ...payload, ...fields }, Date.now());
+    for (const fields of [
+        { roundGeneration: payload.roundGeneration - 1 }, { migrationEpoch: payload.migrationEpoch + 1 },
+        { handshakeNonce: 'previous-client' }, { life: payload.life + 1 },
+        { placement: payload.placement - 1 }, { placement: payload.placement + 1 },
+        { fixedTickGroupId: 1 }, { inputs: [] }, { dropHint: [null] },
+        { dropHint: Array(7).fill(drop) }, { dropHint: [move] }, { dropHint: [drop] },
+        { dropHint: [move, move, drop] }, { dropHint: [[1, 'move', 3, 0, 0, 0], drop] },
+        { dropHint: [[1, 'drop', 'hard', 0, 0, 0], drop] },
+    ]) receive(fields);
+    host._fixedTickEnabled = true;
+    receive({});
+    host._fixedTickEnabled = false;
+    seat.isDisconnected = true;
+    receive({});
+    seat.isDisconnected = false;
+    expect(apply).not.toHaveBeenCalled();
+    expect(seat.lastInputSeq).toBe(0);
+    expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    session.wire.drain();
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(seat.lastInputSeq).toBe(2);
+});
+
+it('does not send an extra packet when the move was promptly acknowledged', async () => {
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+    left();
+    await advance(128);
+    expect(peer.inputHistory).toHaveLength(0);
+    hard();
+    await advance(96);
+    expect(send.mock.calls.some(([, type]) => type === MessageTypes.GAME_INPUT_BATCH)).toBe(false);
+    expect(seat.lastInputSeq).toBe(2);
+});
+
+it.each(['lost', 'throw', 'recovery'])('keeps reliable delivery without a shortcut (%s)', async (mode) => {
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay').mockImplementation(() => {
+        if (mode === 'throw') throw new Error('transport unavailable');
+        return false;
+    });
+    if (mode === 'recovery') {
+        left();
+        await vi.advanceTimersByTimeAsync(96);
+        hard();
+        peer._ffaInputRecoveryStaged = true;
+        peer.flushInputBatch();
+    } else await inFlight();
+    expect(send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_INPUT_BATCH))
+        .toHaveLength(mode === 'recovery' ? 0 : 1);
+    expect(peer.pendingInputs).toHaveLength(0);
+    session.wire.drain();
+    expect(seat.lastInputSeq).toBe(2);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+});
+
+it('cannot move a new spawn or mask a stale rejection after the host locks first', async () => {
+    const record = vi.spyOn(host, '_recordNetEvent');
+    const { hint } = await inFlight();
+    await vi.advanceTimersByTimeAsync(592);
+    expect(seat.gameState.piecesPlaced).toBe(2);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([4]);
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(0);
+    session.wire.drain();
+    expect(seat.lastInputSeq).toBe(2);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([4]);
+    expect(seat.gameState.currentPiece.x).toBe(4);
+    expect(record.mock.calls.filter(([name, data]) => name === 'input_rejected' && data.reason === 'stale_placement'))
+        .toHaveLength(2);
+});
+
+// The reliable batch, its recovery replay and reliable READY can all sit
+// behind one retransmission. Deliver only the no-delay READY until recovery.
+async function recoverBatch({
+    delay = 16, clockShift = 0, first = left, last = hard, busyMs = 0,
+} = {}) {
+    const { wire } = session;
+    first();
+    peer.flushInputBatch();
+    if (first === hard) await vi.advanceTimersByTimeAsync(32);
+    last();
+    peer.flushInputBatch();
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    function take(type, channel) {
+        const index = wire.pending.findIndex(({ serialized }) => {
+            const msg = JSON.parse(serialized);
+            return msg.msgType === type && msg.channel === channel;
+        });
+        expect(index).toBeGreaterThanOrEqual(0);
+        return JSON.parse(wire.pending.splice(index, 1)[0].serialized);
+    }
+    if (delay > 16) await vi.advanceTimersByTimeAsync(delay - 16);
+    if (clockShift) vi.setSystemTime(Date.now() + clockShift);
+    const board = peer.getLocalPlayer().gameState;
+    if (busyMs) board.isProcessingPhysics = true;
+    peer.network.handleMockP2PMessage(take(MessageTypes.GAME_STATE_RESYNC_PREPARE, 0));
+    if (busyMs) {
+        await vi.advanceTimersByTimeAsync(busyMs);
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC_READY)).toBe(0);
+        board.isProcessingPhysics = false;
+    }
+    await vi.advanceTimersByTimeAsync(16);
+    peer._processPendingResyncInputBarrier();
+    const ready = take(MessageTypes.GAME_STATE_RESYNC_READY, 1);
+    const reliable = wire.pending.splice(0).map(({ serialized }) => JSON.parse(serialized))
+        .filter((msg) => msg.from === 'P1' && msg.channel === 0);
+    expect(reliable.filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH)).toHaveLength(3);
+    expect(ready.payload.inputFence).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(true);
+    return { ready, reliable };
+}
+
+it('recovers the final drop before its queued originals without applying it twice', async () => {
+    const { ready, reliable } = await recoverBatch();
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    const receive = (msg) => host.network.handleMockP2PMessage(msg);
+    receive(reliable.shift()); // The move arrived. The drop is still in transit.
+    expect(seat.lastInputSeq).toBe(1);
+    receive(ready);
+    receive(ready);
+    await advance(128);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    reliable.forEach(receive);
+    await advance(128);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(validate).toHaveBeenCalledWith('P1', 'drop', expect.objectContaining({ seq: 2 }), expect.any(Number), {
+        exempt: false,
+    });
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(left()).toBe(true);
+    await advance(80);
+    expect(seat.lastInputSeq).toBe(3);
+});
+
+it.each(['placement', 'previous life', 'previous host', 'rejoin', 'wrong command', 'missing', 'wrong fence'])(
+    'waits for reliable input after a %s recovery hint',
+    async (fault) => {
+        const { ready, reliable } = await recoverBatch();
+        const receive = (msg) => host.network.handleMockP2PMessage(msg);
+        const duplicate = structuredClone(ready);
+        const data = ready.payload;
+        expect(data.dropHint.at(-1).slice(0, 3)).toEqual([2, 'drop', 'hard']);
+        expect(Buffer.byteLength(JSON.stringify(ready))).toBeLessThan(1200);
+        const originalReady = reliable.find((msg) => msg.msgType === ready.msgType);
+        expect(originalReady.payload.dropHint).toBeUndefined();
+        receive(reliable.shift());
+        if (fault === 'placement') data.placement += 1;
+        if (fault === 'previous life') data.life += 1;
+        if (fault === 'previous host') data.migrationEpoch += 1;
+        if (fault === 'rejoin') data.handshakeNonce = 'retired';
+        if (fault === 'wrong command') data.dropHint.at(-1)[2] = 'soft';
+        if (fault === 'missing') delete data.dropHint;
+        if (fault === 'wrong fence') data.dropHint.at(-1)[0] += 1;
+        receive(ready);
+        receive(duplicate); // A later duplicate cannot change the accepted offer.
+        await advance(64);
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(host.resyncTransfers.size).toBe(0);
+        expect(seat.lastInputSeq).toBe(1);
+        reliable.forEach(receive);
+        await advance(128);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(seat.lastInputSeq).toBe(2);
+        expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    },
+);
+
+it('applies the complete same-piece suffix if both inputs were delayed', async () => {
+    const { ready, reliable } = await recoverBatch();
+    expect(ready.payload.dropHint.map(([seq]) => seq)).toEqual([1, 2]);
+    host.network.handleMockP2PMessage(ready);
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.lastInputSeq).toBe(2);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+});
+
+it('never jumps over a missing command to apply the final drop', async () => {
+    const { ready, reliable } = await recoverBatch();
+    ready.payload.dropHint.shift();
+    host.network.handleMockP2PMessage(ready);
+    await advance(64);
+    expect(seat.lastInputSeq).toBe(0);
+    expect(peer.resyncInputFrozen).toBe(true);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.lastInputSeq).toBe(2);
+});
+
+it.each([-60000, 60000])('keeps a just-sent drop eligible through a %i ms wall clock jump', async (shift) => {
+    const { ready } = await recoverBatch({ clockShift: shift });
+    expect(ready.payload.dropHint?.at(-1)?.[0]).toBe(2);
+});
+
+it('keeps the fast reply small for an older drop', async () => {
+    const { ready, reliable } = await recoverBatch({ delay: 112 });
+    expect(ready.payload.dropHint).toBeUndefined();
+    host.network.handleMockP2PMessage(ready);
+    expect(seat.lastInputSeq).toBe(0);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+});
+
+it('keeps the normal reliable replay if the faster recovery packet is lost', async () => {
+    const { ready, reliable } = await recoverBatch();
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.lastInputSeq).toBe(2);
+    host.network.handleMockP2PMessage(ready);
+    await advance(64);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each(['move', 'rotate'])('recovers an in-flight %s once through the accepted READY', async (type) => {
+    const direction = type === 'move' ? 1 : 'right';
+    const { ready, reliable } = await recoverBatch({ last: () => peer.sendInput(type, { direction }) });
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    host.network.handleMockP2PMessage(ready);
+    await advance(128);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.gameState.currentPiece.x).toBe(type === 'move' ? 4 : 3);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(seat.gameState.lockedPieces).toHaveLength(0);
+    expect(seat.gameState.currentPiece.x).toBe(peer.getLocalPlayer().gameState.currentPiece.x);
+});
+
+it('measures recency at the freeze even when a clear delays READY', async () => {
+    const { ready, reliable } = await recoverBatch({ last: left, busyMs: 160 });
+    host.network.handleMockP2PMessage(ready);
+    await advance(128);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    expect(seat.gameState.currentPiece.x).toBe(2);
+});
+
+it('does not turn a stand-alone input hint into an unordered movement batch', async () => {
+    const { hint } = await inFlight();
+    hint.payload.dropHint.pop();
+    expect(hint.payload.dropHint[0][1]).toBe('move');
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(0);
+    expect(seat.gameState.currentPiece.x).toBe(4);
+    session.wire.drain();
+    expect(seat.lastInputSeq).toBe(2);
+});
+
+it('keeps an unconfirmed send out of the fast reply', async () => {
+    const send = peer.network.sendP2PMessage.bind(peer.network);
+    vi.spyOn(peer.network, 'sendP2PMessage').mockImplementation((id, type, ...args) => {
+        const queued = send(id, type, ...args);
+        return type === MessageTypes.GAME_INPUT_BATCH ? undefined : queued;
+    });
+    const { ready, reliable } = await recoverBatch();
+    expect(ready.payload.dropHint).toBeUndefined();
+    host.network.handleMockP2PMessage(ready);
+    expect(seat.lastInputSeq).toBe(0);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    await advance(128);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+});
+
+it('accepts a hard drop already in flight while preparing a board repair', async () => {
+    const { hint, originals } = await inFlight();
+    host.network.handleMockP2PMessage(originals[0]);
+    expect(seat.lastInputSeq).toBe(1);
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    const barrier = host.hostResyncInputBarriers.get('P1');
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(barrier).toMatchObject({ status: 'prepare', inputFence: null });
+    expect(host.resyncTransfers.size).toBe(0);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    await advance(320);
+    expect(validate).toHaveBeenCalledOnce();
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each(['gap', 'move', 'other repair'])('keeps the normal input path during prepare for %s', async (kind) => {
+    const { hint } = await inFlight();
+    const reason = kind === 'other repair' ? 'legacy_input_gap' : 'desync_detected';
+    expect(routeFfaResync(host, 'P1', reason)).toBe(true);
+    if (kind === 'gap') hint.payload.dropHint.shift();
+    if (kind === 'move') hint.payload.dropHint.pop();
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(0);
+    await advance(320);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+});
+
+it('ignores a stand-alone copy once READY has fixed the input fence', async () => {
+    const { ready, reliable } = await recoverBatch();
+    const { inputFence, ...hint } = ready.payload;
+    expect(hint.dropHint).toHaveLength(2);
+    delete ready.payload.dropHint;
+    host.network.handleMockP2PMessage(ready);
+    expect(host.hostResyncInputBarriers.get('P1')).toMatchObject({ status: 'requirement', inputFence });
+    host.processInputBatch('P1', hint, Date.now());
+    expect(seat.lastInputSeq).toBe(0);
+    reliable.forEach((msg) => host.network.handleMockP2PMessage(msg));
+    await advance(160);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(peer.resyncInputFrozen).toBe(false);
+});
+
+it('keeps a late drop and the canceled board out of a new repair after rematch', async () => {
+    const { wire } = session;
+    const { hint } = await inFlight();
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    // Let the drop finish and the peer send its fence. Hold the resulting board.
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+    await vi.advanceTimersByTimeAsync(32);
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+    expect(peer.resyncInputFrozen).toBe(true);
+    expect(host.resyncTransfers.size).toBe(1);
+    const delayed = wire.pending.splice(0);
+    expect(JSON.parse(delayed[0].serialized).msgType).toBe(MessageTypes.GAME_STATE_RESYNC);
+
+    host.forceEndMatch();
+    wire.drain();
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(peer.resyncInputFrozen).toBe(false);
+    host.restartFullGame();
+    wire.drain();
+    await advance(6500);
+    expect(peer.roundGeneration).toBe(hint.payload.roundGeneration + 1);
+    expect(peer.gamePhase).toBe('playing');
+
+    // The host is preparing again. Only this round's commands are eligible.
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    const current = host.players.get('P1');
+    expect(current.lastInputSeq).toBe(0);
+    expect(current.gameState.lockedPieces).toHaveLength(0);
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+    const fresh = wire.pending.splice(0);
+    expect(JSON.parse(fresh[0].serialized).msgType).toBe(MessageTypes.GAME_STATE_RESYNC);
+    const barrier = peer.peerResyncInputBarrier;
+    expect(barrier).toMatchObject({ roundGeneration: peer.roundGeneration, inputFence: 0 });
+    const apply = vi.spyOn(peer, '_applyResyncState');
+    wire.pending.push(...delayed);
+    wire.drain();
+    expect(peer.peerResyncInputBarrier).toBe(barrier);
+    expect(peer.resyncInputFrozen).toBe(true);
+    expect(apply).not.toHaveBeenCalled();
+
+    wire.pending.push(...fresh);
+    wire.drain();
+    await advance(128);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(host.resyncTransfers.size).toBe(0);
+    expect(left()).toBe(true);
+    await advance(96);
+    expect(current.lastInputSeq).toBe(1);
+    expect(current.gameState.currentPiece.x).toBe(peer.getLocalPlayer().gameState.currentPiece.x);
+});
+
+async function afterBoardArrives() {
+    const { wire } = session;
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    // Keep both the chunk receipt and final ACK on the slow, ordered lane.
+    wire.drain(5000, MessageTypes.GAME_STATE_RESYNC_ACK);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(peer.lastAppliedResyncFence?.roundGeneration).toBe(host.roundGeneration);
+    expect(host.resyncTransfers.size).toBe(1);
+    const barrier = host.hostResyncInputBarriers.get('P1');
+    expect(barrier).toMatchObject({ status: 'requirement', inputFence: 0 });
+    const [transfer] = host.resyncTransfers.values();
+    expect(transfer.inputBarrier.requestId).toBe(barrier.requestId);
+    const { hint } = await inFlight();
+    return { barrier, transfer, hint };
+}
+
+it('accepts new commands while the final board ACK is still in flight', async () => {
+    const { barrier, hint } = await afterBoardArrives();
+    const validate = vi.spyOn(host.inputValidator, 'validateInput');
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(host.hostResyncInputBarriers.get('P1')).toBe(barrier);
+    expect(barrier.inputFence).toBe(0);
+    expect(host.resyncTransfers.size).toBe(1);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    await advance(320);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(seat.gameState.lockedPieces.map((piece) => piece.x)).toEqual([3]);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(host.hostResyncInputBarriers.size).toBe(0);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each(['partial', 'unrelated', 'overlap', 'gap', 'move'])(
+    'keeps a %s copy out of the post-repair input stream',
+    async (kind) => {
+        const { hint, transfer } = await afterBoardArrives();
+        if (kind === 'partial') transfer.cursor = 0;
+        if (kind === 'unrelated') transfer.inputBarrier = { ...transfer.inputBarrier, requestId: 'earlier' };
+        if (kind === 'overlap') transfer.inputBarrier = { ...transfer.inputBarrier, inputAck: 1 };
+        if (kind === 'gap') hint.payload.dropHint.shift();
+        if (kind === 'move') hint.payload.dropHint.pop();
+        host.network.handleMockP2PMessage(hint);
+        expect(seat.lastInputSeq).toBe(0);
+        expect(seat.gameState.lockedPieces).toHaveLength(0);
+        expect(host.resyncTransfers.size).toBe(1);
+    },
+);
+
+async function delayedReceipt({ first = hard, wait = 320, delay = 16 } = {}) {
+    const { ready, reliable } = await recoverBatch({ first, last: left, delay });
+    const batches = reliable.filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH);
+    host.network.handleMockP2PMessage(batches[0]);
+    await vi.advanceTimersByTimeAsync(32);
+    host.network.handleMockP2PMessage(batches[1]);
+    expect(seat.lastInputSeq).toBe(2);
+    await vi.advanceTimersByTimeAsync(wait - 32);
+    session.wire.pending.splice(0);
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+    return { ready, reliable, send };
+}
+
+it('confirms a delayed two-piece acknowledgment before PREPARE retries, without replaying inputs', async () => {
+    const { ready, reliable, send } = await delayedReceipt();
+    expect(ready.payload.dropHint).toHaveLength(1);
+    expect(peer.inputHistory.map((input) => input.data.placement)).toEqual([1, 2]);
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(peer.inputHistory).toHaveLength(0);
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(send).toHaveBeenCalledTimes(1);
+    const original = reliable.find((msg) => msg.msgType === MessageTypes.GAME_STATE_RESYNC_READY);
+    expect(send).toHaveBeenCalledWith(host.localPlayerId, MessageTypes.GAME_STATE_RESYNC_READY, original.payload);
+    expect(original.payload).not.toHaveProperty('dropHint');
+    expect(peer.resyncInputFrozen).toBe(true);
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    for (const msg of reliable) host.network.handleMockP2PMessage(msg);
+    await advance(128);
+    expect(seat.lastInputSeq).toBe(2);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each([
+    ['one piece', { first: left }], ['prompt', { wait: 64 }], ['late', { wait: 512 }],
+    ['partial', {}], ['incoming repair', {}], ['host changed', {}], ['expired hint', { delay: 112 }],
+])('avoids another READY for a %s acknowledgment', async (scenario, options) => {
+    const { send } = await delayedReceipt(options);
+    if (scenario === 'partial') seat.lastInputSeq = 1;
+    if (scenario === 'incoming repair') peer.resyncBuffers.set('receiving', {});
+    if (scenario === 'host changed') peer.network.hostSteamId = 'new-host';
+    peer.syncFromHost(host.buildStateSnapshot());
+    if (scenario === 'prompt') {
+        await vi.advanceTimersByTimeAsync(256);
+        peer.syncFromHost(host.buildStateSnapshot());
+    }
+    expect(send).not.toHaveBeenCalled();
+});
+
+it('keeps reliable recovery working if a delayed confirmation fails to send', async () => {
+    const { send, reliable } = await delayedReceipt();
+    send.mockImplementationOnce(() => { throw new Error('unavailable'); });
+    peer.syncFromHost(host.buildStateSnapshot());
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(peer.resyncInputFrozen).toBe(true);
+    for (const msg of reliable) host.network.handleMockP2PMessage(msg);
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+});

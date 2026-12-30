@@ -1,9 +1,9 @@
 // @ts-check
 
 import {
-    calculateTopRow,
     checkInfinityGameOver,
     expandGridIfNeeded,
+    findHighestOccupiedRow,
 } from './infinity-grid.js';
 import { synchronizeInfinitySimulationCamera } from './infinity-spawn-policy.js';
 
@@ -20,20 +20,6 @@ export const INFINITY_EXPANSION_BATCH_ROWS = 10;
  * @property {boolean} gameOver
  * @property {boolean} gameOverTransitioned
  */
-
-/**
- * Find the top occupied board row without treating an empty board's last row
- * as occupied (the legacy calculateTopRow display convention does that).
- *
- * @param {unknown[][]} board
- * @returns {number} `board.length` when the board is empty
- */
-function findHighestOccupiedRow(board) {
-    for (let row = 0; row < board.length; row += 1) {
-        if (board[row].some((cell) => cell !== null)) return row;
-    }
-    return board.length;
-}
 
 /**
  * Advance Infinity-only simulation maintenance at a canonical tick boundary.
@@ -82,7 +68,9 @@ export function maintainInfinitySimulation(gameState) {
         ? rowCount
         : highestOccupiedRow + rowsAdded;
     synchronizeInfinitySimulationCamera(gameState, adjustedHighestOccupiedRow);
-    const currentTopRow = calculateTopRow(gameState);
+    // Expansion only prepends empty rows. The camera needs the empty sentinel,
+    // while the HUD uses the bottom row for an empty board.
+    const currentTopRow = Math.min(adjustedHighestOccupiedRow, rowCount - 1);
     gameState.currentTopRow = currentTopRow;
 
     if (rowsAdded > 0 && gameState.infinityStats) {

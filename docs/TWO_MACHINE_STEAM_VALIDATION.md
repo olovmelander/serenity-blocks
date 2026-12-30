@@ -72,11 +72,71 @@ a stuck one. In Survivor they wait for the next round. A rejoin after the hold h
 expired is a new drop-in with zero frags.
 
 ### E — Impairment matrix (dev-gated harness)
-On ONE machine set `?netImpair=lossy` (5 % loss) then a second pass with jitter ~100 ms
-(`?netDelay=100&netMinDelay=50&netMaxDelay=200`). Play 5 min per pass.
+Use a fresh profile with no stored impairment settings. Restart the joining client with
+`?netImpair=lossy` (5% loss) for the first pass and `?netImpair=1&netDelay=50-200`
+for the second. Play 5 min per pass. The explicit opt-in enables the delay range.
+Leave the host unimpaired. In a developer build, check both consoles after joining.
+
+```js
+window.serenityBlocks.gameModeManager.getCurrentMode().ffaGameState.network.getNetworkImpairmentStats()
+```
+
+Confirm `enabled` is true on the peer only. For the second pass check
+`config.minDelayMs` is 50, `config.maxDelayMs` is 200 and `config.lossPct` is 0.
+
 **Pass:** gameplay remains playable; `resyncRequestsSent ≤ 1` per 5-min pass;
 `deltaDecodeFailures == 0`; recovery always converges (no permanent drift). Confirm the
 harness reports **inert** on the unimpaired machine (Phase 1.4 gate).
+
+#### Additional hard-drop check
+
+On the default simulation clock, give the joining client
+`?netImpair=1&netDelay=160&netReliableDelay=370`. This adds 530 ms to reliable sends
+and 160 ms to the optional copy, before actual network transit. Move a piece sideways
+near the floor, then hard-drop about 100 ms later. Compare both wells before and
+after the reliable messages arrive. Repeat after a rematch. On the host, inspect
+the recent gameplay events while the match is still active. The filter excludes
+the initial lobby download. The first column identifies the round.
+
+```js
+window.serenityBlocks.gameModeManager.getCurrentMode().ffaGameState.getNetEventLogSnapshot()
+    .filter(({ phase, type }) => phase === 'playing'
+        && ['input_drop_original', 'input_rejected', 'resync_started'].includes(type))
+    .map(({ gen, type, data }) => [gen, type, data.count, data.reason])
+```
+
+An `input_drop_original` entry confirms that the host had already received those
+commands. Verify one lock, one score change and no repeated move on the new piece.
+A copy that misses the lock must leave the new piece untouched. Record any
+`stale_placement` or recovery alongside the video. The log holds 512 events, so an
+empty sample is inconclusive. Repeat with impairment off on both machines to
+separate native Steam delivery from artificial delays.
+
+#### Check a gravity lock on the joining computer
+
+Keep the same impairment. Let a piece rest on the edge of a stack.
+Just before gravity locks it, tap sideways off the edge and hard-drop
+immediately. A late move can leave the host's last piece one column
+over and a row or more higher. Repeat while another board is clearing
+lines and again after a rematch. In the joining client's developer
+console, run this while the match is active.
+
+```js
+window.serenityBlocks.gameModeManager.getCurrentMode().ffaGameState.getNetEventLogSnapshot()
+    .filter(({ phase, type }) => phase === 'playing'
+        && (type.startsWith('late_') || type.startsWith('resync_input_')))
+    .map(({ gen, at, type, data }) => [gen, at, type, data])
+```
+
+For `late_lock_applied`, check that the previous lock matches the host
+and that the next falling piece responds immediately. Confirm one score
+change and no second drop when the delayed input arrives. A late
+garbage repair has a separate `late_garbage_applied` entry. If the
+evidence is incomplete, expect normal recovery. Pair `resync_input_frozen`
+with `resync_input_completed` or `resync_input_barrier_cancelled` by
+`gen` and `data.requestId`. Subtract the two `at` timestamps on that
+computer to estimate the hold in milliseconds. An attempt where the
+move reached the host before lock does not test this correction.
 
 ### F — Spectator + drop-in join during an active cascade
 Third participant (or the rejoining machine) joins as watch-only spectator during a

@@ -48,6 +48,39 @@ function run(cameras, s, state, { start = 0, ms, hz = 60 }) {
 const top = (s) => s.cameraSettings.currentTopRow;
 
 describe('Last Standing play cameras', () => {
+    it('reads a stable summit once per board revision, even across extra physics draws', () => {
+        const state = player();
+        const read = vi.fn(() => null);
+        Object.defineProperty(state.boardGrid[1], 0, { get: read });
+        state.boardCacheDirty = false;
+        const view = scene(0);
+        const cameras = new LocalVersusCameras();
+        run(cameras, view, state, { ms: 1000, hz: 240 });
+        expect(read).toHaveBeenCalledOnce();
+        state.boardGrid[22][0] = { type: 'I' };
+        state.boardVersion += 1;
+        expect(LocalVersusCameras.home(state, VISIBLE)).toBe(16);
+        expect(read).toHaveBeenCalledTimes(2);
+        // A restore can replace every row while retaining the same version.
+        state.boardGrid = player(84, 55).boardGrid;
+        expect(LocalVersusCameras.home(state, VISIBLE)).toBe(49);
+    });
+
+    it.each(['isProcessingPhysics', 'boardCacheDirty', 'unversioned'])('rechecks %s boards', (flag) => {
+        const state = player();
+        state.boardCacheDirty = false;
+        expect(LocalVersusCameras.home(state, VISIBLE)).toBe(34);
+        if (flag === 'unversioned') delete state.boardVersion;
+        else state[flag] = true;
+        state.boardGrid[20][1] = { type: 'S' };
+        expect(LocalVersusCameras.home(state, VISIBLE)).toBe(14);
+        state.boardGrid[16][1] = { type: 'I' };
+        expect(LocalVersusCameras.home(state, VISIBLE)).toBe(10);
+        state.isProcessingPhysics = false;
+        state.boardCacheDirty = false;
+        expect(LocalVersusCameras.home(state, VISIBLE)).toBe(10);
+    });
+
     it('rests on the floor of a young well and holds a tower\'s top three tenths of the way down', () => {
         expect(LocalVersusCameras.home(player(44, 44), VISIBLE)).toBe(24);
         // Six rows of twenty above the tower's top (row 40), as in Infinity.

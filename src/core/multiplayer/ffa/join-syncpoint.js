@@ -1,5 +1,7 @@
 // @ts-check
 
+import { readVersusGameType } from '../versus-rules.js';
+
 /** @typedef {'download'|'busy'|'idle'} JoinSyncpointStatus */
 
 /**
@@ -190,6 +192,34 @@ export function outgoingResyncFor(game, steamId) {
     return null;
 }
 
+/** A repair can only replace the predicting player's current life in ordinary FFA.
+ * @param {Record<string, any>} game @param {string} id
+ * @param {boolean} [superseded] Only a receiver with a newer confirmed knockout may retire a dead board.
+ */
+export function supportsBoardRepair(game, id, superseded = false) {
+    const player = game.players?.get(id);
+    return !game._disposed && game.gamePhase === 'playing' && !game._pendingRoundStart
+        && game._peerLocalSimEnabled && !game._fixedTickEnabled && !game._downloadJoinEnabled
+        && readVersusGameType(game.matchConfig) === 'ffa' && !game.matchConfig?.hotPotato
+        && !game.hotPotatoState?.enabled && player?.isAlive === !superseded && !player.awaitingSpawn
+        && !player.isDisconnected && !player.gameState?.isProcessingPhysics;
+}
+
+// Peer board comparison and host placement rejection both correct one
+// predicted board. Connection, round, transport and retry repairs remain global.
+const BOARD_REPAIR_REASONS = new Set(['desync_detected', 'placement_expired', 'placement_limit']);
+
+/** Leave the global marker busy. Only unrelated physics may be outside the capture.
+ * @param {Record<string, any>} game @param {string} id @param {JoinSyncpointMarker} marker
+ */
+export function canCaptureBoardRepair(game, id, marker) {
+    const barrier = game.hostResyncInputBarriers?.get(id);
+    return game.isHost && barrier?.acceptsBoard && BOARD_REPAIR_REASONS.has(barrier.reason)
+        && barrier.status === 'requirement' && supportsBoardRepair(game, id)
+        && game.players.get(id).gameState?.currentPiece && marker.blockers.length > 0
+        && marker.blockers.every((blocker) => blocker.kind === 'active_physics' && blocker.playerId !== id);
+}
+
 /**
  * Drain at most one queued peer after recomputing the live eligibility marker.
  * @param {Record<string, any>} game
@@ -203,11 +233,11 @@ export function drainFfaPendingResyncs(game, send, trigger) {
     if (afterLock && (game._disposed || game._fixedTickEnabled || !game.unifiedLoop?.isRunning
         || game.gamePhase !== 'playing')) return null;
     const marker = refreshFfaJoinSyncpoint(game);
-    if (!marker.safe) return null;
     // Checking a fence can expire several requests and replace the queue.
     // Preserve the original order, but use only IDs that are still pending.
     for (const steamId of game.pendingResyncs.slice()) {
         if (!steamId || !game.pendingResyncs.includes(steamId)) continue;
+        if (!marker.safe && !canCaptureBoardRepair(game, steamId, marker)) continue;
         // At most one transfer per peer. A later request for the same
         // seat must wait, but other players can start their own windows.
         if (outgoingResyncFor(game, steamId)) continue;
@@ -219,6 +249,7 @@ export function drainFfaPendingResyncs(game, send, trigger) {
             ? game._getSatisfiedResyncInputRequirement?.(steamId) ?? null
             : null;
         if (hasInputBarrier && !inputBarrier) continue;
+        if (!marker.safe && (!inputBarrier || inputBarrier.inputAck !== inputBarrier.inputFence)) continue;
         if (send(steamId, marker, inputBarrier) === false) return null;
         const index = game.pendingResyncs.indexOf(steamId);
         if (index >= 0) game.pendingResyncs.splice(index, 1);

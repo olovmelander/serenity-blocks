@@ -23,7 +23,7 @@
  * view's `top` is its first row on screen, and rows grow DOWN the tower (row 0 is the grid's top).
  */
 
-import { INFINITY_TOWER_TOP_SHARE } from '../../core/infinity-spawn-policy.js';
+import { findHighestOccupiedInfinityRow, INFINITY_TOWER_TOP_SHARE } from '../../core/infinity-spawn-policy.js';
 import { springStep } from './ascent/tower-flight.js';
 
 export const PLAY_CAMERA = Object.freeze({
@@ -63,6 +63,30 @@ export const PLAY_CAMERA = Object.freeze({
 
 /** @param {number} value @param {number} min @param {number} max */
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** @type {WeakMap<unknown[][], {version: number, rows: number, top: number}>} */
+const summits = new WeakMap();
+
+/**
+ * Presentation only. Reuse a settled tower's summit across draws, never
+ * the moving piece, landing position or spring. Restores can replace the
+ * grid without changing its version. A lock can mark it dirty before writing.
+ * @param {unknown[][]} board
+ * @param {{boardVersion?: number, boardCacheDirty?: boolean, isProcessingPhysics?: boolean}} state
+ */
+export function cameraSummitRow(board, state) {
+    const version = state.boardVersion;
+    if (state.boardCacheDirty !== false || state.isProcessingPhysics
+        || typeof version !== 'number' || !Number.isSafeInteger(version)) {
+        summits.delete(board);
+        return findHighestOccupiedInfinityRow(board);
+    }
+    const cached = summits.get(board);
+    if (cached?.version === version && cached.rows === board.length) return cached.top;
+    const top = findHighestOccupiedInfinityRow(board);
+    summits.set(board, { version, rows: board.length, top });
+    return top;
+}
 
 /**
  * The first and last rows of a piece's shape that hold a cell (0-based, inside the shape).

@@ -1,6 +1,6 @@
 // @ts-check
 
-// Protocol v1 and compressed Steam Cloud records both use standard padded
+// Protocol v1, resync chunks and compressed Cloud records use standard padded
 // Base64. Recent Chromium can convert the bytes without an intermediate
 // binary string. Keep the same format in older browsers.
 /** @param {Uint8Array} bytes @returns {string} */

@@ -10,6 +10,17 @@ export const MUSIC_DUCK_HOLD_MS = 700;
 const CUE_WAIT_MS = 500;
 const VOICE_WAIT_MS = 4000;
 
+function releaseSource(audio) {
+    try {
+        if (audio.removeAttribute) audio.removeAttribute('src');
+        else audio.src = '';
+        audio.load();
+    } catch (error) {
+        // A failed media reset must not block other elements or queued clips.
+        console.warn('[AudioManager] Failed to release audio source', error);
+    }
+}
+
 /**
  * BreathworkAudioManager - the breathing voice: stage lines, short spoken cues, and preloading
  * so a stage never waits on the network. Two elements: the voice, and cues that yield to it (a
@@ -58,6 +69,7 @@ export class BreathworkAudioManager {
         this.audioCache = new Map();
         this.preloadLoads = new Map();
         this.preloadQueue = [];
+        this.drainingPreloads = false;
         this.activePreloadCount = 0;
         this.preloadGeneration = 0;
         this.voiceGeneration = 0;
@@ -219,6 +231,8 @@ export class BreathworkAudioManager {
         let timeout = null;
         entry.finish = (loaded = false) => {
             if (!finish) return;
+            const resolve = finish;
+            finish = null;
             if (loaded && !this.destroyed && generation === this.preloadGeneration) {
                 this.audioCache.set(relativePath, url);
             }
@@ -227,15 +241,15 @@ export class BreathworkAudioManager {
                 const { audio } = entry;
                 audio.oncanplaythrough = null;
                 audio.onerror = null;
-                audio.pause();
-                if (audio.removeAttribute) audio.removeAttribute('src');
-                else audio.src = '';
-                audio.load();
+                try {
+                    audio.pause();
+                } catch (error) {
+                    console.warn('[AudioManager] Failed to pause preload', error);
+                }
+                releaseSource(audio);
                 this.activePreloadCount -= 1;
             }
             if (this.preloadLoads.get(relativePath) === entry) this.preloadLoads.delete(relativePath);
-            const resolve = finish;
-            finish = null;
             resolve();
             this._drainPreloads();
         };
@@ -259,8 +273,21 @@ export class BreathworkAudioManager {
     }
 
     _drainPreloads() {
-        while (!this.destroyed && this.activePreloadCount < 4 && this.preloadQueue.length) {
-            this.preloadQueue.shift().start();
+        // A synchronous failure calls finish while this loop still owns the queue.
+        if (this.drainingPreloads) return;
+        this.drainingPreloads = true;
+        try {
+            while (!this.destroyed && this.activePreloadCount < 4 && this.preloadQueue.length) {
+                const entry = this.preloadQueue.shift();
+                try {
+                    entry.start();
+                } catch (error) {
+                    console.warn('[AudioManager] Could not start preload', error);
+                    entry.finish();
+                }
+            }
+        } finally {
+            this.drainingPreloads = false;
         }
     }
 
@@ -327,6 +354,7 @@ export class BreathworkAudioManager {
             if (completed || !isCurrent()) return;
             completed = true;
             this.cancelPlaybackWatch?.();
+            this.finishVoice = null;
             audio.onended = null;
             audio.onerror = null;
             this.isVoicePlaying = false;
@@ -349,7 +377,9 @@ export class BreathworkAudioManager {
     _startPlayback(audio, waitMs, fail) {
         this.cancelPlaybackWatch?.();
         let timeout;
+        let started = false;
         const ready = () => {
+            started = true;
             clearTimeout(timeout);
             timeout = null;
         };
@@ -361,7 +391,9 @@ export class BreathworkAudioManager {
         };
         this.cancelPlaybackWatch = cancel;
         const waiting = () => {
+            if (this.cancelPlaybackWatch !== cancel) return;
             timeout ??= setTimeout(() => {
+                if (this.cancelPlaybackWatch !== cancel) return;
                 audio.pause();
                 fail(new Error('Audio timed out'));
             }, waitMs);
@@ -369,7 +401,17 @@ export class BreathworkAudioManager {
         audio.onwaiting = waiting;
         audio.onplaying = ready;
         waiting();
-        Promise.resolve(audio.play()).then(ready, (error) => {
+        let playback;
+        try {
+            playback = audio.play();
+        } catch (error) {
+            playback = Promise.reject(error);
+        }
+        Promise.resolve(playback).then(() => {
+            // A playing event may already have cleared the initial deadline.
+            // A subsequent waiting event then owns a separate stall deadline.
+            if (!started) ready();
+        }, (error) => {
             // Pausing while play() is starting rejects the old attempt, even after a resume.
             if (this.cancelPlaybackWatch === cancel) fail(error);
         });
@@ -506,10 +548,8 @@ export class BreathworkAudioManager {
         this.stopAll();
         this.destroyed = true;
         this.audioCache.clear();
-        for (const audio of [this.voiceAudio, this.cueAudio]) {
-            audio.src = '';
-            audio.load();
-        }
+        releaseSource(this.voiceAudio);
+        releaseSource(this.cueAudio);
         this.voiceAudio = null;
         this.cueAudio = null;
     }

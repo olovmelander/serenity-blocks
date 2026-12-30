@@ -6,9 +6,11 @@ import { COLS } from '../../constants.js';
 import {
     GameState, applyGarbage, canPlacePiece, move, restoreBoardState, rotate,
 } from '../../game.js';
+import { bitsToColumns } from '../../garbage.js';
 import { isHotPotatoConfig } from '../hot-potato.js';
 import { VERSUS_GARBAGE_OPTIONS, VERSUS_MAX_PENDING_LINES } from '../versus-rules.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
+import { replayGravityLock } from './gravity-lock.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { predatesRespawn } from './respawn.js';
 
@@ -95,6 +97,46 @@ export function rememberLateAttack(game, msg) {
 }
 
 /**
+ * The host can receive and spend a whole burst between broadcasts.
+ * Require the reliable notice and the exposed rows on the previous
+ * placement, with our exact hard drop still outstanding.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ */
+function observeSkippedQueue(game, state, player, view) {
+    const notice = announcements.get(player);
+    if (!notice || notice.first !== state.attackSeq || notice.sequence !== state.attackSeq
+        || state.attackSeq !== game._attackSeq + 1) return;
+    const board = player.gameState;
+    const drop = game.inputHistory?.at(-1);
+    if (!game._garbageDrainAll || game.resyncInputFrozen || predatesRespawn(player, state)
+        || game.gamePhase !== 'playing' || state.gamePhase !== 'playing' || !player.isAlive || !view.isAlive
+        || !board.currentPiece || !view.currentPiece || view.interruptedClear || view.awaitingSpawn
+        || view.piecesPlaced + 1 !== board.piecesPlaced || view.nextPieces?.[0] !== board.currentPiece.type
+        || view.lines !== board.lines || notice.lines !== board.lines || notice.piece !== board.currentPiece
+        || notice.placement !== board.piecesPlaced || notice.input !== game.inputSequence
+        || drop?.type !== 'drop' || drop.data?.type !== 'hard'
+        || drop.data.placement !== view.piecesPlaced || drop.seq !== game.inputSequence
+        || !Number.isSafeInteger(view.lastInputSeq) || view.lastInputSeq < 0 || view.lastInputSeq >= drop.seq
+        || !Array.isArray(view.grid) || view.grid.length !== board.boardGrid.length) return;
+    const matched = notice.rows.every((row, i) => {
+        const cells = view.grid[view.grid.length - notice.rows.length + i];
+        if (!Array.isArray(cells) || cells.length !== COLS) return false;
+        const holes = bitsToColumns(row.holeMask);
+        for (let x = 0; x < COLS; x++) {
+            const cell = cells[x];
+            if (holes.includes(x)) {
+                if (cell) return false;
+            } else if (cell?.type !== 'GARBAGE' || cell.color !== row.color || cell.blind) return false;
+        }
+        return true;
+    });
+    if (matched) notice.liftSnapshot = state.snapshotSeq;
+}
+
+/**
  * Observe the host emptying a queue one placement either side of ours.
  * This runs before the snapshot replaces the local queue. Never enqueue
  * the displaced rows again, even if the host locked first.
@@ -105,10 +147,14 @@ export function rememberLateAttack(game, msg) {
  */
 export function observeConsumedBurst(game, state, player, view) {
     const queued = player.garbageQueue?.entries;
-    if (!queued?.length || view.garbageEntries?.length !== 0
+    if (!Array.isArray(queued) || view.garbageEntries?.length !== 0
         || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
         || state.roundGeneration !== game.roundGeneration
         || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
+    if (!queued.length) {
+        observeSkippedQueue(game, state, player, view);
+        return;
+    }
     const board = player.gameState;
     if (view.piecesPlaced === board.piecesPlaced + 1) {
         if (!game._garbageDrainAll || game.resyncInputFrozen || predatesRespawn(player, state)
@@ -162,7 +208,12 @@ function announcedRows(game, state, player, view) {
         if (notice.grid) {
             if (!game._desyncCount || state.snapshotSeq <= notice.snapshot
                 || !sameWell(notice.grid, view.grid)) return null;
-        } else if (!notice.consumedBehind) return null;
+        } else if (!notice.consumedBehind) {
+            // A conflicting queued burst always wins over a prior observation.
+            if (notice.consumedBehind === false || !Number.isSafeInteger(notice.liftSnapshot)
+                || state.snapshotSeq <= notice.liftSnapshot
+                || view.lastInputSeq !== notice.input || game.inputSequence !== notice.input) return null;
+        }
     }
     if (notice.placement === board.piecesPlaced) return notice.piece === board.currentPiece ? notice.rows : null;
 
@@ -210,13 +261,13 @@ function sameWell(trial, grid) {
  * detached well. We don't know where gravity interleaved with the taps,
  * so every intermediate pose must fit at every height, plus one free step.
  * A blocked move, kick or missing command requires exact recovery.
- * @param {Record<string, any>} game
  * @param {Record<string, any>} view
  * @param {Record<string, any>} local
  * @param {GameState} trial
+ * @param {any[]} history
+ * @param {number} gap Outstanding commands for the falling piece.
  */
-function matchesPredictedPose(game, view, local, trial) {
-    const gap = game.inputSequence - view.lastInputSeq;
+function matchesPredictedPose(view, local, trial, history, gap) {
     if (!Number.isSafeInteger(view.lastInputSeq) || view.lastInputSeq < 0
         || !Number.isSafeInteger(gap) || gap < 0 || gap > COLS) return false;
     const pose = { ...view.currentPiece, shapeKey: view.currentPiece.type };
@@ -230,7 +281,6 @@ function matchesPredictedPose(game, view, local, trial) {
     };
     if (!clearPath()) return false;
     trial.currentPiece = pose;
-    const { inputHistory: history } = game;
     for (let i = 0; i < gap; i++) {
         const input = history?.[history.length - gap + i];
         if (input?.seq !== view.lastInputSeq + i + 1 || input.data?.placement !== view.piecesPlaced) return false;
@@ -247,16 +297,62 @@ function matchesPredictedPose(game, view, local, trial) {
         && JSON.stringify(pose.shape) === JSON.stringify(local.shape);
 }
 
+/** @param {Record<string, any>} board @param {any[]} rows */
+function replayGarbage(board, rows) {
+    if (!rows?.length || rows.length > board.boardGrid.length
+        || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
+            || !Number.isInteger(e.holeMask) || !e.color)) return null;
+    const trial = new GameState();
+    restoreBoardState(trial, {
+        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
+    }, { adoptBoard: true });
+    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
+    if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length) return null;
+    return trial;
+}
+
 /**
- * A lock can cross an incoming burst on the wire. The peer has already
- * spawned when the queued rows reach it. On the next frame the host has
- * used those rows for that same spawn. Replay only this known burst on a
- * copy. Leave every ambiguous case to the normal exact resync.
+ * The host can lift the entire queue and receive another attack
+ * before broadcasting.
+ * Require disjoint, ordered attacks from this round on both sides.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {any[]} queued
+ * @param {any[]} pending
+ */
+function replacedQueue(game, state, queued, pending) {
+    const prior = game._attackSeq;
+    if (!game._garbageDrainAll || !Number.isSafeInteger(prior) || !Number.isSafeInteger(state.attackSeq)
+        || state.attackSeq <= prior) return false;
+    /** @param {any[]} entries @param {number} floor @param {number} ceiling */
+    const valid = (entries, floor, ceiling) => {
+        if (!Array.isArray(entries) || !entries.length || entries.length > VERSUS_MAX_PENDING_LINES) return false;
+        let last = floor;
+        let ended = true;
+        for (const row of entries) {
+            const seq = row?.attackSeq;
+            if (row?.type !== 'line' || !Number.isSafeInteger(seq) || seq > ceiling
+                || (ended ? seq <= last : seq !== last)
+                || row.attackId !== `r${game.roundGeneration}-a${seq}`
+                || !row.color || !Number.isInteger(row.holeMask) || row.holeMask <= 0
+                || row.holeMask >= (1 << COLS) - 1 || typeof row.isLastInBurst !== 'boolean') return false;
+            last = seq;
+            ended = row.isLastInBurst;
+        }
+        return ended;
+    };
+    return valid(queued, 0, prior) && valid(pending, prior, state.attackSeq);
+}
+
+/**
+ * A lock can cross a late move or an incoming burst on the wire. Require
+ * the same spawn and a complete reconstruction of the host's well.
+ * Leave every ambiguous case to the normal exact resync.
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
  * @param {Record<string, any>} view
  */
-export function tryLateGarbage(game, state, view) {
+export function tryPeerBoardRepair(game, state, view) {
     if (game.isHost || game.gamePhase !== 'playing' || state.gamePhase !== 'playing'
         || game.joinState !== JOIN_LIFECYCLE_STATES.LIVE
         || game.resyncInputFrozen || game._fixedTickEnabled || game._pendingRoundStart
@@ -284,14 +380,18 @@ export function tryLateGarbage(game, state, view) {
     // Require the host to have consumed our known queue on a non-clearing
     // lock, then verify every cell and the falling piece on a later frame.
     if (!confirmed && game.matchConfig?.garbageCancellation === 'full') return false;
-    const extra = confirmed ? ahead.rows : announcedRows(game, state, player, view);
+    // With a newer queue, the latest notice may describe rows still pending.
+    // Replay only the prior queue, even when both attacks look identical.
+    const pending = view.garbageEntries;
+    if (!Array.isArray(pending) || (pending.length && !replacedQueue(game, state, queued, pending))) return false;
+    let extra = null;
+    if (!pending.length) extra = confirmed ? ahead.rows : announcedRows(game, state, player, view);
     // A snapshot can have shown only the first of several consumed bursts.
     let rows = queued?.length === 0 ? extra : queued;
     if (queued?.length && extra && game._garbageDrainAll && queued.at(-1)?.isLastInBurst
         && queued.at(-1).attackSeq === game._attackSeq && queued.length + extra.length <= VERSUS_MAX_PENDING_LINES) {
         rows = queued.concat(extra);
     }
-    if (view.garbageEntries?.length !== 0) return false;
     if (!Number.isSafeInteger(view.piecesPlaced)
         || view.piecesPlaced !== board.piecesPlaced || !Number.isInteger(view.pieceCursor)
         || view.pieceCursor !== board.randomGenerator?.getState?.()
@@ -317,21 +417,17 @@ export function tryLateGarbage(game, state, view) {
             grid: view.grid.map((row) => row.map((cell) => cell && { ...cell })),
         });
     }
-    if (!rows?.length || rows.length > board.boardGrid.length
-        || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
-            || !Number.isInteger(e.holeMask) || !e.color)) return false;
-
     const hostY = view.currentPiece.y;
     if (!Number.isInteger(hostY) || hostY < -piece.shape.length
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
-    const trial = new GameState();
-    restoreBoardState(trial, {
-        lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
-    }, { adoptBoard: true });
-    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
-    if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length
-        || !sameWell(trial.boardGrid, view.grid)) return false;
-    if (!matchesPredictedPose(game, view, piece, trial)) return false;
+    const lock = !rows?.length && queued?.length === 0 && Number.isSafeInteger(state.attackSeq)
+        && state.attackSeq === game._attackSeq ? replayGravityLock(game, board, view.lastInputSeq) : null;
+    const trial = lock?.trial ?? replayGarbage(board, rows);
+    // For a verified gravity lock all outstanding inputs belong to the
+    // previous piece. Leave them in history until the real ACK arrives.
+    const gap = lock ? 0 : game.inputSequence - view.lastInputSeq;
+    if (!trial || !sameWell(trial.boardGrid, view.grid)
+        || !matchesPredictedPose(view, piece, trial, game.inputHistory, gap)) return false;
 
     if (announcements.get(player)?.sequence === state.attackSeq) announcements.delete(player);
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
@@ -339,7 +435,13 @@ export function tryLateGarbage(game, state, view) {
     });
     consumedAhead.delete(player);
     markBoardDirty(board);
-    // The same frame immediately adopts the host's empty queue.
+    if (lock) {
+        board.lastPlacedPieceX = board.lastPlacedPieceX.map((x) => x - lock.shift);
+        board.comboState.manualColumns = board.lastPlacedPieceX.slice();
+        game._recordNetEvent?.('late_lock_applied', { placement: board.piecesPlaced, shift: lock.shift });
+        return true;
+    }
+    // The same frame immediately adopts the host's queue, including newer attacks.
     emitMultiplayerEvent(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, {
         steamId: game.localPlayerId, playerName: player.name, linesInserted: rows.length, isLocal: true,
     });

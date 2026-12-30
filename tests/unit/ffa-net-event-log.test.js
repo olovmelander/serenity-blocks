@@ -45,6 +45,27 @@ describe('FFA net event log', () => {
         expect(state.getNetEventLogSnapshot()).toEqual([]);
     });
 
+    it('records local repairs and pairs frozen controls with their outcome on a peer', () => {
+        const state = makeEventLogStub({ isHost: false, _netEventLogLimit: 5 });
+        state._recordNetEvent('late_garbage_applied', { placement: 8, lines: 1 });
+        state._recordNetEvent('input_applied', { seq: 1 });
+        state._recordNetEvent('resync_input_frozen', { requestId: 'one' });
+        state._recordNetEvent('resync_input_completed', { requestId: 'one', inputAck: 12 });
+        state._recordNetEvent('resync_input_frozen', { requestId: 'two' });
+        state._recordNetEvent('resync_started', { steamId: 'other' });
+        state._recordNetEvent('resync_input_barrier_cancelled', { requestId: 'two', reason: 'timeout' });
+        state._netEventLogEnabled = false;
+        state._recordNetEvent('late_lock_applied', { placement: 9, shift: 2 });
+
+        expect(state.getNetEventLogSnapshot()).toMatchObject([
+            { id: 1, type: 'late_garbage_applied', data: { placement: 8 } },
+            { id: 2, type: 'resync_input_frozen', data: { requestId: 'one' } },
+            { id: 3, type: 'resync_input_completed', data: { requestId: 'one', inputAck: 12 } },
+            { id: 4, type: 'resync_input_frozen', data: { requestId: 'two' } },
+            { id: 5, type: 'resync_input_barrier_cancelled', data: { requestId: 'two', reason: 'timeout' } },
+        ]);
+    });
+
     it('records peer-local clock warps without opening other authoritative events', () => {
         const state = makeEventLogStub({
             isHost: false,

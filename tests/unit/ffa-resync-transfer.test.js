@@ -258,6 +258,63 @@ describe('FFA resync transfer characterization', () => {
         expect(transfer.timer).toBeNull();
     });
 
+    function startCompressedBoard(delay = 480) {
+        const state = makeHost({
+            _downloadJoinEnabled: false,
+            resyncChunkSize: RESYNC_CHUNK_SIZE,
+            resyncTimeoutMs: 300,
+            resyncMaxRetries: 5,
+            gamePhase: 'playing',
+            roundGeneration: 3,
+            hostResyncInputBarriers: new Map(),
+            players: new Map([['PEER', { isAlive: true, lastInputSeq: 4, gameState: {} }]]),
+        });
+        const body = state._buildResyncPayload();
+        body.payload = 'rows'.repeat(4096);
+        state._buildResyncPayload.mockReturnValue(body);
+        const prepare = prepareHostResyncBarrier(state, 'PEER', 'recovery', vi.fn());
+        vi.advanceTimersByTime(delay);
+        acceptHostResyncReady(state, 'PEER', { ...prepare, inputFence: 4, resyncGzip: 1 });
+        state.queueResync('PEER');
+        const transfer = getOnlyTransfer(state);
+        expect(transfer.chunks).toHaveLength(1);
+        expect(transfer.chunks[0].data.startsWith('H4sI')).toBe(true);
+        return { state, transfer };
+    }
+
+    it('receives the delayed ACK without retransmitting a compressed board already in transit', () => {
+        const { state, transfer } = startCompressedBoard();
+        vi.advanceTimersByTime(784);
+        const { resyncId } = transfer;
+        state._handleResyncAck({ from: 'PEER', data: { resyncId, chunkIndex: 0 } });
+        vi.advanceTimersByTime(150);
+        state._handleResyncAck({ from: 'PEER', data: { resyncId, isFinal: true } });
+        vi.advanceTimersByTime(4000);
+        expect(sentResyncChunks(state)).toHaveLength(1);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(transfer.timer).toBeNull();
+    });
+
+    it.each([
+        [96, [300, 600, 900, 900]],
+        [480, [900, 600, 600, 600]],
+    ])('keeps all five compressed sends and the same abort deadline after a %i ms handshake', (delay, waits) => {
+        const { state, transfer } = startCompressedBoard(delay);
+        waits.forEach((ms, index) => {
+            vi.advanceTimersByTime(ms - 1);
+            expect(sentResyncChunks(state)).toHaveLength(index + 1);
+            vi.advanceTimersByTime(1);
+            expect(sentResyncChunks(state)).toHaveLength(index + 2);
+        });
+        vi.advanceTimersByTime(899);
+        expect(getOnlyTransfer(state)).toBe(transfer);
+        vi.advanceTimersByTime(1);
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+        expect(transfer.timer).toBeNull();
+    });
+
     it('aborts after the final applied ACK never arrives', () => {
         const state = makeHost({
             resyncChunkSize: 1024,

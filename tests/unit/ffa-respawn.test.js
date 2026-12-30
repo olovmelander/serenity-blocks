@@ -244,6 +244,81 @@ describe('survivor', () => {
 });
 
 describe('asking to play again', () => {
+    it('shows the authoritative knockout after local physics without a full download', async () => {
+        session = await buildSession(vi, { peerIds: ['P1'] });
+        const { host, wire, peers: [peer] } = session;
+        await startSessionMatch(vi, session);
+        const remote = host.players.get('P1').gameState;
+        const local = peer.getLocalPlayer().gameState;
+        const before = wire.count(MessageTypes.GAME_STATE_RESYNC);
+        stackToTheTop(remote);
+        host._spawnNextPieceForPlayer('P1');
+        expect(host.players.get('P1').isAlive).toBe(false);
+        local.isProcessingPhysics = true;
+        host.broadcastGameState();
+        wire.drain();
+        expect(occupied(local)).toBe(0);
+        local.isProcessingPhysics = false;
+        await step(vi, wire, 300);
+        host.broadcastGameState();
+        wire.drain();
+        expect(peer.getLocalPlayer().isAlive).toBe(false);
+        expect(occupied(local)).toBe(occupied(remote));
+        expect(occupied(local)).toBeGreaterThan(0);
+        // The packed snapshot supplies a display fragment per cell. Even a
+        // repeated knockout frame must preserve the single connected slab.
+        expect(local.lockedPieces).toHaveLength(1);
+        host.broadcastGameState();
+        wire.drain();
+        expect(local.lockedPieces).toHaveLength(1);
+        expect(local.lockedPieces[0].shape.flat().filter(Boolean)).toHaveLength(occupied(remote));
+        expect(local.piecesPlaced).toBe(remote.piecesPlaced);
+        expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+        expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBe(before);
+        await step(vi, wire, RESPAWN_AFTER_MS);
+        expect(pressKey(peer)).toBe(true);
+        wire.drain();
+        expect(peer.getLocalPlayer().isAlive).toBe(true);
+        expect(occupied(local)).toBe(0);
+        expect(local.currentPiece.type).toBe(remote.currentPiece.type);
+    });
+
+    it.each(['desync_detected', 'partition_recovered'])(
+        'handles a delayed %s request when a knockout overtakes it',
+        async (reason) => {
+            session = await buildSession(vi, { peerIds: ['P1'] });
+            const { host, wire, peers: [peer] } = session;
+            await startSessionMatch(vi, session);
+            expect(peer._requestResync(reason)).toBe(true);
+            const delayed = wire.pending.splice(0);
+            expect(delayed.some((m) => JSON.parse(m.serialized).payload?.reason === reason)).toBe(true);
+            knockOut(session, peer, 'H0');
+            await step(vi, wire, RESPAWN_AFTER_MS);
+            const request = { roundGeneration: host.roundGeneration };
+            expect(respawnRefusal(host, 'P1', request)).toBeNull();
+
+            const before = wire.count(MessageTypes.GAME_STATE_RESYNC);
+            wire.pending.push(...delayed);
+            wire.drain(5000, MessageTypes.GAME_STATE_RESYNC);
+            host._processPendingResyncs();
+            if (reason === 'partition_recovered') {
+                expect(respawnRefusal(host, 'P1', request)).toBe('resync_on_the_way');
+                expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBeGreaterThan(before);
+                return;
+            }
+            expect(respawnRefusal(host, 'P1', request)).toBeNull();
+            expect(wire.count(MessageTypes.GAME_STATE_RESYNC)).toBe(before);
+            expect(host.passiveResyncBackoffByPeer?.has('P1')).toBeFalsy();
+            expect(pressKey(peer)).toBe(true);
+            wire.drain();
+            expect(peer.getLocalPlayer().isAlive).toBe(true);
+            expect(host.players.get('P1').isAlive).toBe(true);
+            expect(peer._requestResync()).toBe(true);
+            wire.drain();
+            expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(1);
+        },
+    );
+
     it.each([-3600000, 3600000])('waits the same second across a %i ms wall correction', async (jump) => {
         session = await buildSession(vi, { peerIds: ['P1'] });
         const { host, wire, peers: [peer] } = session;

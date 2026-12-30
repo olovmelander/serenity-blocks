@@ -23,6 +23,65 @@ afterEach(() => {
 });
 
 describe('Odyssey save validation', () => {
+    it.each([
+        { version: 5, completedLevels: { 1: { stars: 2 }, 2: { stars: '3' } } },
+        { version: 4, completedLevels: { 1: { stars: 2 }, 4: false } },
+        { version: 5, completedLevels: { 1: { stars: 2 } }, unlockedLevels: { 3: true } },
+        { version: 5, completedLevels: { 1: { stars: 2 } }, retiredCompletions: 'broken' },
+    ])('backs up partial progress before saving recovered clears from %j', (profile) => {
+        const raw = JSON.stringify(profile, null, 2);
+        localStorage.setItem(STORAGE_KEY, raw);
+        const state = new OdysseyStateManager();
+        expect(state.getTotalStars()).toBe(2);
+        expect(state.save()).toBe(true);
+        expect(localStorage.getItem(state.unreadableSaveKey)).toBe(raw);
+        const recovered = new OdysseyStateManager();
+        expect(recovered.getTotalStars()).toBe(2);
+        expect(recovered.unreadableSaveKey).toBeNull();
+    });
+
+    it('protects the original when a partial recovery cannot fit a backup', () => {
+        const raw = JSON.stringify({ version: 5, completedLevels: [{ stars: 3 }] });
+        localStorage.setItem(STORAGE_KEY, raw);
+        vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        });
+        const state = new OdysseyStateManager();
+        expect(state.saveBlockedByReadError).toBe(true);
+        expect(state.save()).toBe(false);
+        expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+        expect(state.load()).toBe(true);
+        expect(state.save()).toBe(true);
+        expect(localStorage.getItem(state.unreadableSaveKey)).toBe(raw);
+    });
+
+    it('reuses identical backups and never overwrites a different one under a frozen clock', () => {
+        vi.useFakeTimers();
+        try {
+            localStorage.setItem(STORAGE_KEY, '{bad');
+            const write = vi.spyOn(localStorage, 'setItem');
+            const state = new OdysseyStateManager();
+            const first = state.unreadableSaveKey;
+            state.load();
+            expect(write).toHaveBeenCalledOnce();
+            localStorage.setItem(STORAGE_KEY, '{broken');
+            state.load();
+            expect(localStorage.getItem(first)).toBe('{bad');
+            expect(localStorage.getItem(state.unreadableSaveKey)).toBe('{broken');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not flag an intact legacy clear moved to the retired archive', () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            version: 3, completedLevels: { 10: { stars: 3 } },
+        }));
+        const state = new OdysseyStateManager();
+        expect(state.retiredCompletions['v3:10'].stars).toBe(3);
+        expect(state.unreadableSaveKey).toBeNull();
+    });
+
     it('preserves progress after a failed read until a reload recovers it', () => {
         const original = JSON.stringify({
             version: ODYSSEY_SAVE_VERSION,

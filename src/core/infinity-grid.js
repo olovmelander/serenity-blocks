@@ -123,6 +123,20 @@ export function expandGridAndInvalidateCache(gameState, requiredRows) {
 }
 
 /**
+ * @param {unknown[][]} board
+ * @returns {number} First occupied row or board.length for an empty well.
+ */
+export function findHighestOccupiedRow(board) {
+    for (let r = 0; r < board.length; r++) {
+        const row = board[r];
+        for (let c = 0; c < row.length; c++) {
+            if (row[c] !== null) return r;
+        }
+    }
+    return board.length;
+}
+
+/**
  * Calculates the highest (topmost) row containing any blocks
  * This determines how high the player has built
  *
@@ -135,17 +149,8 @@ export function calculateTopRow(gameState) {
     }
 
     const board = gameState.board || gameState.boardGrid;
-    // Scan from top to bottom
-    for (let r = 0; r < board.length; r++) {
-        for (let c = 0; c < board[r].length; c++) {
-            if (board[r][c] !== null) {
-                return r; // Later rows cannot be higher than this first occupied row.
-            }
-        }
-    }
-
     // Preserve the bottom-row convention for empty boards (including an empty array).
-    return board.length - 1;
+    return Math.min(findHighestOccupiedRow(board), board.length - 1);
 }
 
 /**
