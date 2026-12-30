@@ -483,3 +483,112 @@ it('requires recovery when the same incoming rows cause a second wave under the 
     expect(remote).toMatchObject({ lines: 5, score: 1645 });
     expect(remote.comboState.complexity).toBe(2);
 });
+
+async function splitAcrossDrop(change) {
+    // The guest drops before seeing the second attack. The first burst
+    // clears two lines. The host spends both bursts before that same drop.
+    session.wire.dropOutgoing = host.localPlayerId;
+    for (const board of [local, remote]) {
+        const lockedPieces = [8, 9].map((x) => ({
+            x, y: 22, shape: [[1], [1]], pieceId: `setup-${x}`, type: 'I', shapeKey: 'I', color: '#00ffff',
+        }));
+        const grid = rebuildBoardGridFromPieces(lockedPieces);
+        restoreBoardState(board, { grid, lockedPieces }, { adoptBoard: true });
+    }
+    host._attackSeq = 1;
+    seat.garbageQueue.enqueue(rows('P2', 1, [1, 1, 768, 1]));
+    peer.syncFromHost(frame());
+    const warning = notice('P3', ['P1'], 2, 1);
+    change?.(warning);
+    rememberLateAttack(peer, warning);
+    dropAtColumn(peer, 2);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local).toMatchObject({ piecesPlaced: 2, lines: 2, score: 600 });
+    host._attackSeq = 2;
+    seat.garbageQueue.enqueue(rows('P3', 2, [1]));
+    peer.syncFromHost(frame());
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(1);
+    const sent = vi.spyOn(host.network, 'broadcastToAll');
+    host.insertPendingGarbage('P1');
+    expect(remote).toMatchObject({ piecesPlaced: 1, lines: 2, score: 550 });
+    expect(host._attackSeq).toBe(3);
+    const data = sent.mock.calls.find(([name]) => name === MessageTypes.GAME_GARBAGE_SENT)?.[1];
+    expect(data).toMatchObject({ attackId: 'r1-a3', from: 'P1', lineMasks: [1] });
+    rememberLateAttack(peer, { from: host.localPlayerId, data });
+    return frame();
+}
+
+it('keeps the last row of a split burst when a hard drop passed the host settle', async () => {
+    const first = await splitAcrossDrop();
+    const recover = vi.spyOn(peer, '_requestResync');
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const { currentPiece, dropCounter } = local;
+    const history = structuredClone(peer.inputHistory);
+    const cursor = local.randomGenerator.getState();
+    const pool = piecePool.active.size;
+    peer.syncFromHost(first);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(peer._desyncCount).toBe(0);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.randomGenerator.getState()).toBe(cursor);
+    expect(peer.inputHistory).toEqual(history);
+    expect(piecePool.active.size).toBe(pool);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.score).toBe(remote.score);
+    expect(local.lines).toBe(remote.lines);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+});
+
+it.each([
+    ['no early notice', (msg) => { delete msg.data; }],
+    ['a conflicting hole', (msg) => { msg.data.lineMasks = [512]; }],
+    ['a different attacker', (msg) => { msg.data.from = 'H0'; }],
+    ['a stale notice', (msg) => { msg.data.migrationEpoch++; }],
+    ['a non-host notice', (msg) => { msg.from = 'P3'; }],
+    ['a broken attack sequence', null, () => { peer.getLocalPlayer().garbageQueue.entries[0].attackSeq++; }],
+    ['an incomplete first burst', null, () => { peer._peerConsumedBursts.delete('r1-a1:1'); }],
+    ['an unspent row', null, (v) => { v.garbagePending = 1; }],
+    ['another spawn', null, (v) => { v.pieceCursor++; }],
+    ['a different host position', null, (v) => { v.currentPiece.x++; }],
+    ['a different body partition', null, (v) => { v.grid.at(-1)[0].id = 'different'; }],
+    ['a wrong garbage colour', null, (v) => { v.grid.at(-1)[0].color = '#112233'; }],
+    ['a different sender credit', null, (v) => { v.score++; }],
+    ['different clear counts', null, () => { local.lineClearCounts[2]++; }],
+    ['a gap in the input history', null, () => { peer.inputHistory.splice(-2, 1); }],
+    ['a drop on another piece', null, () => { peer.inputHistory.at(-1).data.placement++; }],
+    ['an extra movement', null, () => { peer.sendInput('move', { direction: 1 }); }],
+    ['a new life', null, () => { peer.getLocalPlayer()._respawnSeq++; }],
+    ['a buffered input', null, () => { local.inputQueue = [{ type: 'move', direction: 1 }]; }],
+    ['cancellation enabled', null, () => { peer.matchConfig.garbageCancellation = 'full'; }],
+])('requires full recovery for a split burst across a drop with %s', async (_, warning, change) => {
+    const state = await splitAcrossDrop(warning);
+    const recover = vi.spyOn(peer, '_requestResync');
+    change?.(view(state));
+    const capture = () => ({
+        grid: local.boardGrid,
+        score: local.score,
+        lines: local.lines,
+        cursor: local.randomGenerator.getState(),
+        counts: local.lineClearCounts,
+        history: peer.inputHistory,
+        piece: local.currentPiece,
+        pool: piecePool.active.size,
+    });
+    const before = structuredClone(capture());
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(capture()).toEqual(before);
+});
