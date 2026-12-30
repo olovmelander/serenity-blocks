@@ -1,5 +1,67 @@
 # Overnight handoff
 
+## 30 December 2026 · A rotation in flight when an incoming row clears
+
+### Summary
+
+- The reported **1328 ms pause disappeared**. P1 kept the rotated J and received the correct line and points once. Their worst wait across the three games fell to 768 ms.
+- In the first 1.5 seconds after each affected connection’s first correction, all 29 guests kept control. Later waits varied. The 0.44% drop in total waiting across 144 profiles is within noise.
+- All 1860 published results per version agreed with the host. Both mixed-version directions, rematches, host migration and partition checks passed.
+- A new profile exposed a **1664 ms pause in both versions**. A delayed batch of inputs held up the guest's ready message. Live Steam and controller feel remain unverified.
+- 34,057 tests passed with three existing skips. One initial Rainbow Terraces timing failure reproduced on both versions in a controlled probe. The unmodified file passed separately. The production build passed.
+- Local code commit `58580460` on `codex/serenity-smoothness-2026-12-30` from `992b768d`. No reversions, push or deployment.
+
+### Before versus after
+
+The simulation ran three two-minute games and two rematches per link. Four simulated players, 2 Mbps upload, 80–240 ms one-way delay, 8% loss plus bursts, 2% duplication and 15% reordering. Held input time excludes physics, death and absence of a playable piece.
+
+| Measure | Before | After |
+|---|---:|---:|
+| P1 on 374521680, total / worst time without control | 10016 / 1328 ms | 8368 / 768 ms |
+| P1 holds on that link | 18 | 19 |
+| Entire link, total / worst time without control | 20928 / 1328 ms | 18576 / 784 ms |
+| Entire link, holds / over one second | 44 / 2 | 42 / 0 |
+| First affected seat per changed profile, holds beginning within 1500 ms | 29 | 0 |
+| 144 links, cumulative time without control | 2573984 ms | 2562688 ms |
+| Holds / over one second | 5910 / 65 | 5890 / 63 |
+| 95th / 99th percentile | 752 / 1024 ms | 752 / 1008 ms |
+| Worst hold on 128 saved links / 16 new links | 1328 / 1664 ms | 1376 / 1664 ms |
+| Rejected movements on a previous piece | 145 | 140 |
+| Predicted final boards differing from host before publication | 543 | 534 |
+| Published outcomes agreed, including extra checks | 1860 of 1860 | 1860 of 1860 |
+
+**Trend.** On the same 128 saved profiles, time with input held went from 2290464 to 2279040 ms. On the 16 fresh profiles it went from 283520 to 283648 ms. Cumulative time improved on 15 links, was unchanged on 115 and worsened on 14. The mix of later events changes once a player keeps control. Both waits over one second disappeared on the reported link. A different seed, 5397347, had a longer worst wait later in the game.
+
+### Completed improvement
+
+**Tier A, guest board recovery, `58580460`.** The guest used to forget the incoming row when an unconfirmed turn prevented the board check. By the next drop the score could match even though the boards differed. Recovery then cost three retries. In `src/core/multiplayer/ffa/late-garbage.js` the guest can now reproduce a single known row and one pending left or right turn on a copy. The well, score, placement and piece must agree. The guest keeps its piece and awaits a real acknowledgement. A missing command, wall kick, buffered drop or contradictory state leaves normal recovery in charge. The fix changes no gameplay rules, graphics, network protocol or retry policy.
+
+### Verification
+
+- Two new rotation tests failed against the original code. Both pass now along with 13 rejection cases. All 357 targeted tests passed. Standard, Infinity and cascade replay output matched the original byte for byte.
+- 31 observed corrections matched the exact outgoing host board and counters. The host applied all 31 rotations. The next spawn matched immediately 28 times. In three cases another attack crossed the drop and the boards matched 416–656 ms after the first correction without losing control.
+- Each version completed 465 games with 310 rematches across 155 profiles. Zero stuck seats, failed rematches, send or decode failures. No pending timers remained 20 simulated seconds after disposal. The extra 12 mixed games matched the version used by the guests, with all 48 results in agreement.
+- All 20 winner partition cases, 168 host migration cases and two refresh tests passed. Type checking, architecture, lifecycle and CI lint gates passed. Both edited files lint cleanly. The existing project baseline remains 31 errors and 2773 warnings. The Odyssey performance check still lacks committed steady-state measurements.
+- Production build passed in 78 seconds. Startup, IP string and Pages artifact checks passed. Static dependencies total 12 KB for entry and 1249 KB for main. Eleven mixed-import warnings remain. Shifting Sands and Odyssey gameplay reveal exceed the 1700 kB warning threshold.
+
+### First checks on a gaming PC · 12 minutes
+
+1. **2 minutes.** Start timed four-player free-for-all on separate Steam clients at fixed level 1, normal attacks and cancellation off. Keep the usual theme and effects. Record the host and a guest.
+2. **6 minutes.** Play three two-minute games with two rematches. Have one player attack with a single row as the guest drops a piece. Rotate the next piece left or right immediately. When the incoming row completes a line, check that the turn stays visible, the line scores once and the next lock has the same board, holes, colors and points on both machines. Use the offline kit for exact packet timing.
+3. **4 minutes.** Repeat near a wall where the turn needs a kick, then transfer host and start a fresh round. Check authority, winner and queue reset. Allow normal recovery for ambiguous turns. Save the seat, round and recording for any repeatable regression. On a clean test branch, `git revert 58580460` isolates the change.
+
+### Remaining priorities
+
+1. **1664 ms on 946123191, P1 at 195184 ms.** Trace the preceding attack and the ready message's 631 ms wait behind a batch of inputs. Keep the host's sequence and physics requirements intact.
+2. **1376 ms on 5397347, P3 at 156688 ms.** Two missing rows from separate attacks and three delivery retries. Investigate individual attack IDs across the next drop.
+3. **1312 ms on 888754938, P2 at 78920 ms.** Separate 832 ms before the reply from 313 ms behind a full board update.
+4. Study the stale movements in level-9 duel simulations. The 11 additional profiles still reported 720 in both versions.
+5. Verify the real Steam session on separate computers, particularly mixed versions and a host departure. These tests cannot measure relay behavior, hardware input latency or GPU performance.
+
+The audit contains the exact commands and limitations. The companion `Serenity-Blocks-Rotation-Recovery-2026-12-30.zip` contains a local Git bundle, the replay tools and evidence.
+
+---
+
 ## 30 December 2026 · Correcting two incoming rows when the player already cleared one
 
 ### Summary

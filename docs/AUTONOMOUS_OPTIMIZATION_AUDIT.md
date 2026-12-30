@@ -1,5 +1,122 @@
 # Autonomous optimization audit
 
+## 30 December 2026 · Keeping a rotation pending across a late garbage clear
+
+- Targeted phone follow-up, started 2026-12-30T20:41:16+01:00 in Europe/Stockholm. No new overnight window.
+- Clean start on `codex/serenity-smoothness-2026-12-30` at `992b768d7c06953d30ec111c4e92ec7757707feb`. Local main and origin/main both `a99af958`.
+- Last verified code commit `58580460`. Verified offline at 2026-12-30T21:57:52+01:00. Use Git history for the latest report commit. Next investigate the 1664 ms pause on 946123191.
+
+### Finding
+
+| ID | Subsystem and ownership | Evidence and impact | Tier and risk | Correction and verification | Status |
+|---|---|---|---|---|---|
+| G4 | Four-player FFA. `src/core/multiplayer/ffa/late-garbage.js`, `tryPeerBoardRepair` | Snapshot 4938 confirmed the incoming clear. An outstanding rotation prevented local verification, then queue adoption lost the known row. The next lock left a different board and triggered 1328 ms of lost control. | A, moderate. Trusting an unconfirmed turn can move the piece, duplicate credit or hide a real disagreement. | Replay the one tap on a detached, verified well. Compare against host insertion, the next lock, repeated delivery, rejection paths, rematches and migration. | Verified in simulation, 58580460 |
+
+### Exact reproduction
+
+The archived follow-up record for link 374521680, P1, round 2 at 188800 ms and its three-game metrics reproduced byte for byte on the starting revision. Times below are simulated, relative to the original input hold. Both runs matched through 263 observations of this seat in the capture window.
+
+1. P1 dropped O number 87, then spawned J number 88. P2's attack 78 arrived one spawn late on P1, one row with hole mask 512. The host actually inserted it at 188160 ms and credited one extra line. P1 rotated the J left before hearing that result.
+2. At −480 ms snapshot 4938 acknowledged command 358. P1 still had 359, a left turn at placement 88. Both pieces were at x=4, y=2 with generator state 193769 and interval 720. The client had rotation 3, 35 lines, 14365 points, 14 lines remaining and rows `3,3,3,599,767`. The host showed rotation 0, 36 lines, 14640 points, 13 remaining and `3,3,3,599,766`.
+3. Originally, the pending command prevented a repair before normal snapshot adoption cleared the queue. At spawn 89 both sides showed 36 lines and 14690 points, yet P1 had `3,3,771,855` against the host's `3,3,771,855,1022`. Comparing just points or lines would miss the problem. A full recovery began at 188800 ms. The host sent the first reply 112 ms later. Its simulated delivery took 1204 ms, including 33 ms service and three retries, with no delay behind earlier traffic. The next simulation step accounts for the remaining 12 ms. All 1328 ms were playable time lost.
+4. With the change, the first different observation was the result of that same snapshot. The player received the missing row and 275 points exactly once. Sequence 359 remained pending, the J stayed rotated and the host applied 359 at 188432 ms. The correction matched the actual host's connected cells, types, garbage colors and scoring counters. At spawns 89, 90 and 91 both sides had 36 lines, scores 14690, 14740 and 14790, and rows `3,3,771,855,1022`, `3,387,899,983,1022` and `3,451,995,1015,1022`. No hold began for P1 within 1500 ms before or after the original incident.
+
+### Scope and tests
+
+Only the guest's prediction changes. The exception to the acknowledged-input requirement is one left or right turn at unchanged height with an actual change in orientation. Require a complete, known single row with the matching attack and attacker color, no pending host garbage, spent burst, deferred drop, buffered input or existing mismatch. Keep the existing round, life, authority, mode, spawn, next pieces, generator and scoring checks.
+
+The ordinary solver must reproduce exactly one line and the host's credit. The existing `sameWell` compares occupied and empty cells, connected body identity in both directions and garbage colors. `matchesPredictedPose` checks the contiguous input sequence, placement, direction, clearance including one step below, no kick and exact shape and pose on the reconstructed well. Ambiguous cases retain exact recovery. No change to host decisions, packet format, retry policy, timing, scoring rules, RNG or visuals.
+
+- Added 15 cases to `tests/unit/online-session-attack-parity.test.js`. Seed 102 opens O then J. Both turn directions failed at board equality against the unmodified implementation, with the other 80 cases passing. The updated file passed all 82. The tests keep the current piece, drop counter, generator and pending tap, repeat the snapshot, wait for the real host acknowledgement, drop again and check for duplicate credit, outgoing attacks and resync.
+- Negative cases cover a missing or wrong tap, sequence, placement, direction, command type, extra input, deferred drop, changed pose, color, spent row, wrong score, wrong cells and an actual wall kick. The twelve mutated cases retain their state through three disagreements and request recovery exactly once.
+
+### Controlled comparisons
+
+Linux cloud, Node 24.22.3, Vitest 4.1.12 with a simulated clock. No live Steam, GPU, audio, physical input or relay measurements. I verified the checksums in `Serenity-Blocks-Partial-Settle-2026-12-30.zip` and reused its simulation fixture. The original source was isolated from the working copy. I checked the source and test hashes during and after the comparisons.
+
+The main V1 panel uses four simulated endpoints, host plus three guests. Each network seed runs three two-minute timed free-for-all games with two rematches. Fixed level 1, default attacks, game seeds 517564, 525483 and 533402, 16 ms steps, per-endpoint link seed offset 541. Upload 2 Mbps, 80–240 ms one-way delay, 8% loss, 5% three-packet bursts, 2% duplication and 15% reordering. Active holds count suspended input while a live player has a piece and no physics work. Matched initial conditions and player policy. Later inputs and losses can diverge once a player keeps control.
+
+I reran all 128 prior profiles on the starting revision. Metrics, transport counters and timing summaries matched the previous archive byte for byte. Sixteen fresh links were chosen before comparison with Python `random.Random(301220262041).sample(range(900000000,1000000000),16)`. Their list in `fresh` has SHA-256 `2e3c039c824b95cbf453f0b48102b4ab38beac93d9b0a5587e50efe240614909`.
+
+| Four-player V1 | Holds | Active ms | p95 / p99 ms | Maximum ms | Over 1000 ms | Stale commands | Predicted final boards differing from host |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Previous 128 before | 5264 | 2290464 | 752 / 1024 | 1328 | 57 | 133 | 490 |
+| Previous 128 after | 5248 | 2279040 | 752 / 1008 | 1376 | 56 | 132 | 479 |
+| New 16 before | 646 | 283520 | 768 / 1040 | 1664 | 8 | 12 | 53 |
+| New 16 after | 642 | 283648 | 768 / 1008 | 1664 | 7 | 8 | 55 |
+| All 144 before | 5910 | 2573984 | 752 / 1024 | 1664 | 65 | 145 | 543 |
+| All 144 after | 5890 | 2562688 | 752 / 1008 | 1664 | 63 | 140 | 534 |
+
+- **Reported case.** P1's peak across three games fell from 1328 to 768 ms (−560 ms, −42.2%), total from 10016 to 8368 ms (−1648 ms, −16.5%). P1 had 19 holds versus 18. P2's peak stayed 784 ms. P3's rose from 704 to 736 ms. Link total 20928 → 18576 ms, 44 → 42 holds, peak 1328 → 784 ms, over one second 2 → 0, stale commands 1 → 0. I repeated the exact incident with the standalone kit. Both metrics files and the incident record matched byte for byte.
+- **All links.** Fifteen improved in total, 115 were identical and 14 worsened. Peak decreased on eight, held on 129 and increased on seven. The largest total increase was 5616 ms on 477945840 with a 640 → 1104 ms peak, even though its immediate 416 ms hold disappeared. On 5397347, P1 lost a 368 ms hold but P3 later hit 1376 ms. Treat −11296 ms (−0.44%) across the panel as noise. A paired bootstrap of 10000 samples, grouping all players and rounds by link in sorted order, gave a 95% change interval of −38432 to +15056 ms. The interval for the 20 fewer holds was −77 to +37. Holds of at least 750 ms rose from 326 to 333. These results establish a local fix only.
+- **Recovery traffic.** Host upload 3721752992 → 3720048522 bytes (−0.05%). Recovery chunks 6109 → 6098, retries 545 on both runs. Waiting for preceding reliable traffic 221147 → 221059 ms, of which full snapshots accounted for 98329 → 97726 ms. There is no evidence that retries are generally faster.
+- **Input protection.** The 145 → 140 stale commands covered 56 → 53 placement groups. The host was still on the intended piece at first send for 132 → 128, already one ahead for 13 → 12 and one ahead at rejection for every command. None was rejected during a hold. On the changed links no rejected movement was sent by the repaired seat later in the same round. The nearest across any seat was 18464 ms after a correction. No movement was forwarded to a later piece.
+
+### Independent checks and observer corrections
+
+For every changed profile I replayed both versions with test-only observers. The first corrections had identical prior holds and identical recorded action and delivery histories up to the correction (29407 trace entries, 3557 recovery traffic entries and 57343 link records). All 29 affected guests in the original runs had one active hold starting in the next 1500 ms, totaling 13824 ms. No such hold began for those guests after the change. The two later corrections on already changed timelines are excluded from that paired count.
+
+All 31 observed corrections matched the host's actual outgoing well, connected cells, colors, level, lines, score, counters and drop interval. Every input was applied on the host (15 left, 16 right). The piece, fall clock, preview, generator and outstanding tap survived. The next spawn matched immediately in 28 cases. On the other three, later incoming rows crossed the next lock. Host and guest agreed on rows, piece, lines and points after 416 ms on 564935414, 656 ms on 5937219 and 608 ms on 774138, with no hold in the observed 2200 ms. The kit includes all three traces.
+
+One early observer assumed the host always inserted on the repaired placement. On 703350521, P3's row 134 had arrived one lock earlier at the host, on 152. I tracked the exact attack key and compared the live host counters and bodies at the matching outgoing snapshot on all 29 changed profiles. Thirty matched at insertion as well. For 703350521, snapshot 6356 at placement 153 matched at 98 lines and 44130 points after another lock. Placements 154 and 155 also matched. No implementation change or exception for a particular link.
+
+The full comparison adds 11 paired profiles. V1 and V2 each include an eight-player level-5 link and two level-9 duel links. Five more four-player links use V2, including 374521680. All 11 pairs had identical timing, endpoint and traffic summaries, including 720 stale placement rejections per build. The 155 pairs covered 465 games and 310 rematches per version. All 1860 published results in each version agreed with that game’s host, with zero failed rematches, stuck seats, send failures or decode failures. Local predicted final rows differed from the host 583 → 574 times before results publication. Transient callbacks at disposal 223 → 249, zero remained after 20 simulated seconds. Mixed builds on 374521680 in both directions and both protocols matched the guest version byte for byte on all three summaries. Twelve games, eight rematches and 48 agreeing results. All 20 partition cases, 84 migration cases per protocol and both snapshot refresh tests passed.
+
+The aggregate envelope rejection count across the 155 pairs fell from 1152833 to 1152669. On the 29 changed profiles, older sequence 205267 → 205020, equal sequence 9467 → 9538 and other 56 → 68 (ping / pong 51 / 5 → 62 / 6). No other link's counters changed. The first comparison of mixed sessions needed the corresponding reference summaries generated first. A separate observer initially included one duplicate pong during teardown on 141108254. I reran it at the production counter sampling boundary immediately before cleanup. The 7607 rejections matched, with the original 7608 still reproducible after cleanup. Offline checks compare the complete counts without changing the validator.
+
+### Next investigations
+
+1. **1664 ms, 946123191, P1 at 195184 ms, round 2.** Both versions have this hold. The first changed action was later, at 234816 ms. P1 showed J 99 with 47 lines against the host's L 98 with 48 lines. The host needed sequence 404 and had 399. First ready message took 876 ms, including 631 ms behind an input batch from 194880 ms. The host recorded the requirement at 196064 ms and still needed to finish P1's own physics. The first reply at 196504 ms took 343 ms, including 156 ms behind a frag event. Inspect why the earlier board diverged and how much of the outstanding input transfer is avoidable in `ffa/resync-input-barrier.js`. Require the actual final input and a safe settled board before release.
+2. **1376 ms, 5397347, P3 at 156688 ms, round 2.** Different seat and attacks from the P1 correction at 153344 ms. P3 applied attack 63's four rows while the host also had 64. By placement 31 another attack, 66, had crossed the drop. Same score but two extra rows on the host. First reply after 160 ms, 1215 ms delivery including three retries and no prior blocking. Verify full row provenance before considering any additional prediction.
+3. **1312 ms, 888754938, P2 at 78920 ms, round 1.** The reply waited 832 ms before send and 313 ms behind a full snapshot in a 472 ms transfer. Separate input readiness from publication.
+4. Study the level-9 duel rejections first at original send, then receipt. Preserve stale-input protection and host authority.
+5. On separate gaming PCs, verify rotation feel, garbage colors and score, mixed versions, a host change and rematches. The automated fixtures cannot establish real network or frame latency.
+
+### Verification and reproduction
+
+- Typecheck, TypeScript ratchet (257), architecture checks, theme lifecycle and boundaries (2687 modules) passed. Two edited files clean under ESLint. CI lint passed at 31 existing errors, 2773 warnings and zero fatal errors. Release gates passed with missing Steam AppID and privacy contact warnings. The performance budget shape passed. The Odyssey steady-state check skipped for lack of baselines.
+- The twelve targeted test files passed all 357 tests. The original and patched verification output for Standard and Infinity at seed 8088 over 10800 ticks plus the cascade fixture matched byte for byte. No golden fixtures, compatibility manifests or baselines changed.
+- All 1765 tracked test files verified by path, 34057 passed, 3 existing skips, zero failures in the final groups. The first run had 34056 passes and one failure in Rainbow Terraces. I kept the successful five resource-heavy and timing files (41 tests), ran Rainbow Terraces separately (75 passes) and reran all 1759 other files with four workers (33941 passes, three skips). The skips are two existing Three.js checks and a Crystal Cave shader check.
+- The original code and the updated version each passed all 75 Rainbow Terraces tests in isolation. I reproduced the same failure on both by holding the layout step until the director existed in temporary copies. The test at `tests/unit/rainbow-terraces-theme.test.js:1234` can read base 0 instead of 5 at line 1252. The director exists before `resizeBreathing` and `world.seek` finish. An additional wait for `theme.built` in the test helper passed on both copies. The kit includes a disposable probe. I left unrelated theme code and tests unchanged.
+- Production build passed in 78 s, 2489 modules. Entry static closure 12 KB, main 1249 KB. Boot closure, IP string and Pages artifact checks passed. Eleven mixed-import warnings. Shifting Sands 1971.19 kB and Odyssey gameplay reveal 2295.30 kB exceed 1700 kB. No Electron packaging or other hardware-dependent validation claimed.
+
+- 20:41 Stockholm. Checked branch, status, history, instructions, prior report, runner checksums and the original incident.
+- 20:45. Captured the red and green rotation cases and froze the two changed files for comparison.
+- 20:53–21:04. Passed the static gates, targeted tests, replay repeat, recovery and mixed-version sessions.
+- 21:17–21:23. Finished the full network panel, checked every changed link against live host broadcasts and reconciled the observer sampling points.
+- 21:42–21:45. The production build passed. After a session interruption I rechecked the patch and file hashes, then verified the local code commit `58580460` while the final test group continued.
+- 2026-12-30T21:57:52+01:00. Confirmed all 1765 test files and the final handoff. No reversions, changes to main, push or deployment.
+
+Use `Serenity-Blocks-Rotation-Recovery-2026-12-30.zip` and its README with the existing dependencies. The archive includes the replay inputs, evidence, Git bundle and checksums. Run `bash evidence.sh` after extraction. For the incident run `bash run.sh "$BEFORE" "$AFTER" incident`. For the next case use `bash run.sh "$BEFORE" "$AFTER" follow 946123191 195184 P1`. The two trees refer to `992b768d` and `58580460`.
+
+Repository checks used a bounded foreground command per group. The first two test groups ran separately to limit contention. After the initial three-worker run I isolated Rainbow Terraces and reran the other 1759 files. The audit checks the union of file paths against all tracked tests. The sparse cloud checkout had limited write space. I used a disposable build copy with the same code and existing dependencies. The playtest artifact restored there matched the tracked Git blob.
+
+```bash
+node_modules/.bin/eslint src/core/multiplayer/ffa/late-garbage.js tests/unit/online-session-attack-parity.test.js
+node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/{ffa-peer-board-agreement,ffa-garbage-recovery,ffa-net-event-log,online-session-attack-parity,online-session-gravity-recovery,online-session-board-recovery,online-session-crossed-garbage,garbage-settle-clears,garbage-settle-grid,versus-rules,match-compatibility,ffa-resync-input-barrier-integration}.test.js
+npm run typecheck
+npm run lint:ci
+node scripts/ts-ratchet-check.mjs
+node scripts/architecture-fitness-check.mjs
+npm run audit:theme-lifecycle
+npm run check:boundaries
+npm run check:release-gates
+npm run perf:budgets:gate
+node --single-threaded scripts/bench-offline-simulation.mjs --verify-only
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/high-coast-prepared-session.test.js tests/unit/painted-ages-prepared-session.test.js
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/rainbark-bake.test.js tests/unit/protocol-wire-source-contract.test.js tests/unit/session-geometry.test.js
+npm test -- --maxWorkers=3 --no-cache --reporter=verbose --exclude='tests/unit/high-coast-prepared-session.test.js' --exclude='tests/unit/painted-ages-prepared-session.test.js' --exclude='tests/unit/rainbark-bake.test.js' --exclude='tests/unit/protocol-wire-source-contract.test.js' --exclude='tests/unit/session-geometry.test.js'
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/rainbow-terraces-theme.test.js
+npm test -- --maxWorkers=4 --no-cache --reporter=verbose --exclude='tests/unit/high-coast-prepared-session.test.js' --exclude='tests/unit/painted-ages-prepared-session.test.js' --exclude='tests/unit/rainbark-bake.test.js' --exclude='tests/unit/protocol-wire-source-contract.test.js' --exclude='tests/unit/session-geometry.test.js' --exclude='tests/unit/rainbow-terraces-theme.test.js'
+GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=4096 npm run build
+npm run check:boot-closure
+install -D -m 644 reports/gravity-bot-rebuild/blind-review.html dist/playtests/opponent-movement.html
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+---
+
 ## 30 December 2026 · One incoming row already cleared when the host still showed both
 
 - Targeted phone follow-up, started 2026-12-30T19:20:39+01:00 in Europe/Stockholm. No new overnight window.
