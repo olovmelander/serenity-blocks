@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 23:58 CET, 8 h 02 min remaining. N1 passed targeted tests, replay, build and static gates. Next check the full suite and the paired 160 links before committing the two working files. N2 is a separate experiment outside the checkout.
+- Phase 2, 00:16 CET, 7 h 44 min remaining. Last verified code commit `1cb4571d`. Next assess the single-line pilot, reconcile the end-of-round captures and check late commands before adoption. All trials are outside the checkout.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -17,7 +17,7 @@
 
 | ID | Subsystem and file | Evidence and impact | Tier and risk | Proposed action and verification | Status |
 |---|---|---|---|---|---|
-| N1 | Guest prediction, ffa/late-garbage.js | P3 on 5397347, 156688 ms. 1376 ms of suspended input despite matching score | A, high for speculative repair | Verify placement order, exact state and adversarial counterexamples before changing behavior | Reproduced |
+| N1 | Guest prediction, ffa/late-garbage.js | P3 on 5397347, 156688 ms. 1376 ms of suspended input despite matching score | A, high for speculative repair | Verify placement order, exact state and adversarial counterexamples before changing behavior | Verified in 1cb4571d |
 | N2 | Single-line flash, ffa/late-garbage.js | A rigid lift during a single-line flash can force an avoidable pause. Red test on N1 | A, high | Require both event orders to agree and check the next input | Trial only |
 | N5 | Recovery, ffa/resync-input-barrier-adapter.js and transfer path | 63 of 69 long holds involved retries or earlier traffic | A, moderate | Test delivery and readiness separately under loss, never relax the fence | Inspect next |
 | N3 | Late input, ffa input batching | Previous 868 stale placements across configurations | A, high | Compare send and consumption on equivalent pieces, include duels and eight players | Pending |
@@ -35,6 +35,10 @@
 - 23:45–23:58. Replaying all primary links against N1. Verified the SHA-256 of both modified files against the tested patch. No code checkpoint until the full suite completes. Inspect `N1-ci/time`, run `python3 "$N/checksuite.py" N1` and `python3 "$N/stats.py" all baseline n1` before committing.
 - 23:48–23:58. Separate prototype in `$N/proto` for N2. Single-line test forced a resync without the change. The pilot observer caught a missing counterpart on 4652596 round 3. P3 sent drop 678 at 385848, the round ended at 385912 with acknowledgment 674 and the guest finished flashing at 386068. Even minimum latency was 80 ms. Record unprocessed drops separately from matched or mismatched host locks. Continue checking all published results.
 
+- 23:59–00:10. Verified working log `b52234cf`. N1 reproduced all three incidents on the original code. The revised 160-link primary panel changed exactly one link. Separately ran the original 48 reserved links, saving their results for final comparison. All 208 controls passed. Primary control counters matched the archive.
+- 00:10–00:15. Full N1 gates complete. 34097 passed, three existing skips, 1765 distinct tracked files. No failures. Verified the staged patch against the checksummed source, committed `1cb4571d` and confirmed clean status. The simulation also passed all 20 partition cases, 84 migration scenarios per protocol and two refresh tests.
+- 00:14. Re-ran the original cross checks on 12 additional configurations. 720 stale commands in 36 games, including 440 across level-9 duels and 274 in level-5 eight-player games. Of those 714, 152 were in a group already late when the first rejected command was sent and 159 were in groups where the optional drop copy was lost. Keep the protocol and validation unchanged while testing mitigations.
+
 ### N1 · The guest already dropped when the host inserted two bursts
 
 At −912 ms relative to the 1376 ms interruption, the guest had spent the four rows of attack 63 after dropping the L. The host had spent 63 and 64 together before receiving that drop. Both credited the same two lines. Attack 65 was the host's notice of that player's outgoing row. At snapshot 3993 the guest was on piece 30 at sequence 122, the host still on 29 at 118. Three differences triggered full recovery. Another incoming row, 66, crossed the next lock. Equal scores hid two missing rows.
@@ -42,6 +46,9 @@ At −912 ms relative to the 1376 ms interruption, the guest had spent the four 
 - Before changing the code, the new split-burst test observed one unnecessary call to `_requestResync`. The normal path remains required in all 20 negative tests.
 - `src/core/multiplayer/ffa/late-garbage.js` saves a detached pre-insertion board only for an eligible incoming notice, possible settle and pending hard drop. Requires the host's queued row, reliable counter, original board, exact score and line counts, both orders of settlement, matching body groups and colours, a legal tap and landing replay, the next piece, preview and RNG. No host, rules, wire, quality, clock or acknowledgment changes.
 - The narrower replay preserved all 40 recorded observations before 3993 and the same inputs through that snapshot. The guest now reaches the host's board at placements 30 and 31, including all body identities, counters, attack state and preview. No active hold occurred at 156688 ms. Three games on this link had 35 → 31 holds and 15792 → 14304 ms active wait, peak 1376 → 752 ms. Stale commands increased 2 → 3 and host uploads 25181353 → 25609109 bytes. No broad performance claim from one connection.
+
+- Across 160 simulated V1 four-player links, three 120 s rounds each, all 1920 published views agreed per version. Active waits 6547 → 6543, time lost 2853088 → 2851600 ms (−0.052%, noise), p95/p99 752/1008 ms both, peak 1376 → 1312 ms, over 1000 ms 69 → 68. Stale 148 → 149. Host upload 4131070826 → 4131498582 bytes. Queued behind earlier traffic 244849 → 245896 ms. Predicted final rows differing before publication 585 → 584. No decode or send failures. No delayed work left at the 20 s probe.
+- Checks with `N=/workspace/night-1231`. Ran `bash "$N/target.sh" N1c`, `bash "$N/static.sh" N1`, `bash "$N/built.sh" N1 game`, the three partitions of `npm test -- --no-cache --reporter=verbose` in `suite.sh` (117.00, 47.06 and 1600.64 s) and `python3 "$N/checksuite.py" N1`. Standard and Infinity 10800 ticks per seed plus the 995-step cascade matched the untouched output. CI lint 31 pre-existing errors and 2773 warnings. Type ratchet 257, boundaries 2687 modules. No production changes outside FFA guest prediction.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
