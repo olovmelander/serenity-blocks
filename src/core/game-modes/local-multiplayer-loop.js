@@ -390,62 +390,67 @@ function startFixedLoop(mode) {
             return createLocalMultiplayerFixedPhysicsCallbacks(callbacks, gameState, ownsRound);
         });
         const soundPlayer = mode.deps?.soundManager?.sfxPlayer;
+        // A round owns these bindings. Pause, bot and seat state are still read
+        // inside the callbacks, including on updates that only run bot precomputation.
+        const playDrop = () => soundPlayer?.playDrop?.();
+        /** @type {Parameters<typeof runLocalMultiplayerFixedTicks>[2]} */
+        const tickOptions = {
+            ownership,
+            advanceInput: (index, context) => {
+                if (mode.botManager?.isBotPlayer(index)) mode.botManager.advanceFixedInput(index, context);
+                else inputBinding.advanceInput(index, context);
+            },
+            applyInput: (playerIndex, command) => applyLocalMultiplayerFixedCommand(command, {
+                gameState: ownership.players[playerIndex],
+                isEnabled: () => (
+                    ownsRound()
+                    && multiplayerState.playerPaused?.[playerIndex] !== true
+                ),
+                juice: mode[`boardJuiceP${playerIndex + 1}`],
+                physicsCallbacks: physicsCallbacks[playerIndex],
+                soundPlayer,
+            }),
+            getPlayDropCallback: () => playDrop,
+            getPhysicsCallbacks: (playerIndex) => physicsCallbacks[playerIndex],
+            shouldContinue: ownsRound,
+            afterTick: () => {
+                if (!ownsRound()) return;
+                // The hot potato's hand-off clock runs on the match's fixed ticks.
+                multiplayerState.updateHotPotato?.(ownership.players[0]?.simTickMs || FIXED_TICK_MS);
+                if (pendingTopOuts.size === 0) {
+                    // Judge all seats together, before another catch-up tick can change the lead.
+                    mode._checkMatchEndMidRound?.();
+                    return;
+                }
+                // The top-out batch judges the same goals after crediting every death.
+                const playerIndices = Array.from(pendingTopOuts).sort(
+                    (left, right) => left - right,
+                );
+                pendingTopOuts.clear();
+                const resolution = mode._handleFixedTickTopOutBatch(
+                    playerIndices,
+                    roundOwner,
+                );
+                Promise.resolve(resolution).catch((error) => {
+                    const ownedAtFailure = ownsRound();
+                    loopOwner?.stop?.();
+                    if (ownedAtFailure) {
+                        console.error(
+                            '[LocalMultiplayer] Fixed top-out batch resolution failed:',
+                            error,
+                        );
+                    }
+                });
+            },
+            onClockWarp: (clockWarp) => {
+                loopState.lastClockWarp = clockWarp;
+                console.warn('[LocalMultiplayer] Fixed simulation clock rebased:', clockWarp);
+            },
+        };
         const logicUpdate = (_time, delta) => {
             loopState.fixedTickBarrierActive = true;
             try {
-                const result = runLocalMultiplayerFixedTicks(loopState.fixedRuntime, delta, {
-                    ownership,
-                    advanceInput: (index, context) => {
-                        if (mode.botManager?.isBotPlayer(index)) mode.botManager.advanceFixedInput(index, context);
-                        else inputBinding.advanceInput(index, context);
-                    },
-                    applyInput: (playerIndex, command) => applyLocalMultiplayerFixedCommand(command, {
-                        gameState: ownership.players[playerIndex],
-                        isEnabled: () => (
-                            ownsRound()
-                            && multiplayerState.playerPaused?.[playerIndex] !== true
-                        ),
-                        juice: mode[`boardJuiceP${playerIndex + 1}`],
-                        physicsCallbacks: physicsCallbacks[playerIndex],
-                        soundPlayer,
-                    }),
-                    getPlayDropCallback: () => () => soundPlayer?.playDrop?.(),
-                    getPhysicsCallbacks: (playerIndex) => physicsCallbacks[playerIndex],
-                    shouldContinue: ownsRound,
-                    afterTick: () => {
-                        if (!ownsRound()) return;
-                        // The hot potato's hand-off clock runs on the match's fixed ticks.
-                        multiplayerState.updateHotPotato?.(ownership.players[0]?.simTickMs || FIXED_TICK_MS);
-                        if (pendingTopOuts.size === 0) {
-                            // Judge all seats together, before another catch-up tick can change the lead.
-                            mode._checkMatchEndMidRound?.();
-                            return;
-                        }
-                        // The top-out batch judges the same goals after crediting every death.
-                        const playerIndices = Array.from(pendingTopOuts).sort(
-                            (left, right) => left - right,
-                        );
-                        pendingTopOuts.clear();
-                        const resolution = mode._handleFixedTickTopOutBatch(
-                            playerIndices,
-                            roundOwner,
-                        );
-                        Promise.resolve(resolution).catch((error) => {
-                            const ownedAtFailure = ownsRound();
-                            loopOwner?.stop?.();
-                            if (ownedAtFailure) {
-                                console.error(
-                                    '[LocalMultiplayer] Fixed top-out batch resolution failed:',
-                                    error,
-                                );
-                            }
-                        });
-                    },
-                    onClockWarp: (clockWarp) => {
-                        loopState.lastClockWarp = clockWarp;
-                        console.warn('[LocalMultiplayer] Fixed simulation clock rebased:', clockWarp);
-                    },
-                });
+                const result = runLocalMultiplayerFixedTicks(loopState.fixedRuntime, delta, tickOptions);
                 if (result.tickPlan && result.plannedSteps === 0) {
                     mode.botManager?.precomputeFixedSearch?.(delta, result.tickPlan.tickMs);
                 }
@@ -649,14 +654,17 @@ export function captureLocalMultiplayerRound(mode) {
 /** @param {LocalMultiplayerModeLike} mode @param {Record<string, any>|null} round */
 export function ownsLocalMultiplayerRound(mode, round) {
     const loopState = ensureLoopState(mode);
-    return Boolean(
-        round
-        && mode.isRunning
-        && loopState.transitionGeneration === round.generation
-        && mode.multiplayerState === round.multiplayerState
-        && mode.multiplayerState.rngDescriptor === round.rngDescriptor
-        && round.players.every((player, index) => mode.multiplayerState.players[index] === player),
-    );
+    if (
+        !round
+        || !mode.isRunning
+        || loopState.transitionGeneration !== round.generation
+        || mode.multiplayerState !== round.multiplayerState
+        || mode.multiplayerState.rngDescriptor !== round.rngDescriptor
+    ) return false;
+    for (let index = 0; index < round.players.length; index += 1) {
+        if (mode.multiplayerState.players[index] !== round.players[index]) return false;
+    }
+    return true;
 }
 
 /**
