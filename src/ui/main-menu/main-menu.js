@@ -24,6 +24,7 @@ import { driftOption } from '../serenity-mode/serenity-options.js';
 import { sukhaSessionName } from '../effects/breathing/breath-openings.js';
 import { formatPracticeTime, readPracticeLog, summarizePractice } from '../effects/breathwork-practice-log.js';
 import { statisticsForMode } from '../../core/progression/score-statistics.js';
+import { odysseyCatalog } from '../../core/odyssey/odyssey-catalog.js';
 import { MENU_ART_DIR, StageArt } from './stage-art.js';
 import { landingIllustration } from './landing.js';
 import { MenuLight } from './menu-light.js';
@@ -229,25 +230,10 @@ export function readOdysseyProgress(raw = readStorage(ODYSSEY_PROGRESS_KEY)) {
     }
 }
 
-/** The level/chapter shape of the journey, loaded only when Odyssey is first shown. */
-let odysseyShapePromise = null;
-function loadOdysseyShape() {
-    if (!odysseyShapePromise) {
-        odysseyShapePromise = import('../../core/odyssey/LevelRegistry.js')
-            .then(({ getLevelRegistry }) => {
-                const registry = getLevelRegistry();
-                const chapters = registry.getAllChapters().map((chapter) => ({
-                    id: chapter.id,
-                    name: chapter.name,
-                    levels: registry.getLevelsInChapter(chapter.id).map((level) => level.id),
-                }));
-                const levelCount = chapters.reduce((sum, chapter) => sum + chapter.levels.length, 0);
-                return { chapters, levelCount };
-            })
-            .catch(() => null);
-    }
-    return odysseyShapePromise;
-}
+const odysseyShape = {
+    chapters: odysseyCatalog.getAllChapters(),
+    levelCount: odysseyCatalog.getAllLevels().length,
+};
 
 /**
  * The chapter the player's next level is in, from the journey's shape: the first chapter on
@@ -359,8 +345,8 @@ class MainMenu {
 
     ensureOdysseyShape() {
         if (this.odysseyShape) return Promise.resolve(this.odysseyShape);
-        return loadOdysseyShape().then((shape) => {
-            if (shape && !this.odysseyShape) {
+        return Promise.resolve(odysseyShape).then((shape) => {
+            if (!this.odysseyShape) {
                 this.odysseyShape = shape;
                 if (this.current === 'odyssey') this.renderStage();
             }

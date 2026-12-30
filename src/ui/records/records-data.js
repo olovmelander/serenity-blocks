@@ -3,7 +3,7 @@
  * game already keeps. Nothing here writes, and nothing new is saved for Records.
  *
  *   Single Player, Infinity   the saved games (high-scores.js, up to SCORES_PER_MODE a mode)
- *   Odyssey                   the saved journey against the level registry
+ *   Odyssey                   the saved journey against the orb catalog
  *   Stillfall                 the solved puzzles against the puzzle bank and its tiers
  *   Sukha                     the practice log against the session catalogue
  *   Versus                    the online matches in the record book (mode 'ffa')
@@ -12,6 +12,7 @@
  * lots; records-view.js draws each lot's page.
  */
 import { SCORES_PER_MODE, statisticsForMode } from '../../core/progression/score-statistics.js';
+import { odysseyCatalog } from '../../core/odyssey/odyssey-catalog.js';
 import { validRun } from '../../core/progression/record-book.js';
 import { buildSkyline } from './skyline-model.js';
 
@@ -23,26 +24,23 @@ const recordNumber = (value) => (Number.isFinite(Number(value)) && Number(value)
  */
 export async function loadOdysseyRecords() {
     const [
-        { getLevelRegistry },
         { readSavedOdysseyProgress },
         { getValidCompletedLevels },
         { getOdysseyCampaignSummary },
     ] = await Promise.all([
-        import('../../core/odyssey/LevelRegistry.js'),
         import('../effects/breathing/breath-collection.js'),
         import('../../core/progression/theme-collection-model.js'),
         import('../../core/odyssey/odyssey-campaign-summary.js'),
     ]);
-    const registry = getLevelRegistry();
     const progress = readSavedOdysseyProgress();
-    const completed = getValidCompletedLevels(progress, registry.getAllLevels());
+    const completed = getValidCompletedLevels(progress, odysseyCatalog.getAllLevels());
     const starsOf = (id) => Math.max(0, Math.min(3, recordNumber(completed.get(id)?.stars)));
-    const summary = getOdysseyCampaignSummary(registry, {
+    const summary = getOdysseyCampaignSummary(odysseyCatalog, {
         isLevelCompleted: (id) => completed.has(id),
         getLevelStars: starsOf,
     });
-    const chapters = registry.getAllChapters().map((chapter) => {
-        const levels = registry.getLevelsInChapter(chapter.id).map((level) => level.id);
+    const chapters = odysseyCatalog.getAllChapters().map((chapter) => {
+        const levels = [...chapter.levels];
         return {
             id: chapter.id,
             name: String(chapter.name || '').split(' & ')[0],
