@@ -1,5 +1,29 @@
 # Autonomous optimization audit
 
+## 30 December 2026 · Post-merge performance and stability
+
+- Session start 2026-12-30T11:40:30+01:00, Europe/Stockholm. The proposed ten-hour schedule is a planning estimate. No new fixed end time requested.
+- Phase one, reproductions and measurement. Current item is the CPU cost of cascade landings.
+- Verified starting point a99af9580f805cb36baadeb42f4e5b5a525fda1c, both main and origin/main. Previous branch ca5ec677 had the identical tree and no staged, unstaged or untracked work.
+- Local task branch `codex/serenity-smoothness-2026-12-30`. No changes to either published branch. Next compare event traces and stress repeated modes.
+- Use Git history for subsequent checkpoints. Keep the two older reports below intact.
+
+### Priorities and controls
+
+1. Trace frame work on both small and deep boards. Preserve every landing, timing boundary and drawing command.
+2. Run long seeded replays, repeated restart and transition stress, input focus, saves and audio lifecycle tests. Check CPU work, callbacks and retained references.
+3. Investigate deferred startup and stale deployment paths. Check the real production artifact offline.
+4. Separately replay multiplayer recovery, including late commands, rematches, migration and the four-player outlier. No gameplay or authority changes.
+5. Reduce proven lint errors without changing rules. Recheck all work before handoff.
+
+The release verification for this exact tree passed 33,920 tests with three existing skips, both package jobs and the full Pages workflow. The CI lint ceiling is 56. This is a reference result from the preceding deployment. Fresh local checks follow below. Local Node 24.22.3, Linux x64, four CPU quota, sparse checkout. Use disposable files in memory for builds because the workspace has only 222 MiB free. No claims about GPU, live Steam or physical devices.
+
+### Checkpoints
+
+- 11:41 CET. Read AGENTS.md, architecture index, ADRs 0011/0016, handoff and multiplayer fence results. Source reference copied before editing. Baseline replays in progress. Original deadlines and publishing instructions belonged to completed sessions.
+
+---
+
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 4, complete

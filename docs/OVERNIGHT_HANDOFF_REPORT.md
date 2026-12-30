@@ -1,5 +1,11 @@
 # Overnight handoff
 
+## 30 December 2026 · Post-merge performance and stability
+
+The local follow-up starts from a99af958 on `codex/serenity-smoothness-2026-12-30`. CPU profiling and deterministic stress tests are in progress. The production version is unchanged. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and Git history for checkpoints.
+
+---
+
 ## 30 December 2026 · Single-player and local modes
 
 ### TL;DR
