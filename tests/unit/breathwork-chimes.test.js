@@ -44,6 +44,66 @@ const soundManager = (overrides = {}) => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Sukha session bells', () => {
+    it.each(['bell', 'tone'])('releases only the failed %s on a partial device failure', (kind) => {
+        const unsubscribe = vi.fn();
+        const sound = soundManager({ onVolumeChange: () => unsubscribe });
+        const ctx = sound.audioContext;
+        const chimes = new BreathworkChimes({ getSound: () => sound });
+        expect(chimes.tone('in', 2)).toBe(true);
+        const [ringing] = chimes.voices;
+        const gains = vi.spyOn(ctx, 'createGain');
+        const filters = vi.spyOn(ctx, 'createBiquadFilter');
+        const create = ctx.createOscillator.bind(ctx);
+        const sources = vi.spyOn(ctx, 'createOscillator')
+            .mockImplementationOnce(create)
+            .mockImplementationOnce(() => {
+                const source = create();
+                source.start.mockImplementation(() => { throw new Error('device lost'); });
+                return source;
+            });
+        expect(kind === 'bell' ? chimes.bell() : chimes.tone('out', 2)).toBe(false);
+        expect([...chimes.voices]).toEqual([ringing]);
+        expect(unsubscribe).toHaveBeenCalledOnce();
+        for (const { value } of [...gains.mock.results, ...filters.mock.results, ...sources.mock.results]) {
+            expect(value.disconnect).toHaveBeenCalledOnce();
+        }
+        expect(sources.mock.results[0].value.stop).toHaveBeenCalledTimes(2);
+        expect(sources.mock.results[1].value.onended).toBeNull();
+        expect(chimes.tone('in', 2)).toBe(true);
+        chimes.silence();
+        expect(unsubscribe).toHaveBeenCalledTimes(3);
+    });
+
+    it('releases a master gain when the next audio node cannot be allocated', () => {
+        const sound = soundManager();
+        const gains = vi.spyOn(sound.audioContext, 'createGain');
+        sound.audioContext.createBiquadFilter = () => { throw new Error('context lost'); };
+        const chimes = new BreathworkChimes({ getSound: () => sound });
+        expect(chimes.bell()).toBe(false);
+        expect(gains.mock.results[0].value.disconnect).toHaveBeenCalledOnce();
+        expect(chimes.voices.size).toBe(0);
+    });
+
+    it('allocates no voices on a closed context and accepts the replacement', () => {
+        const sound = soundManager();
+        sound.audioContext.state = 'closed';
+        const chimes = new BreathworkChimes({ getSound: () => sound });
+        expect(chimes.bell()).toBe(false);
+        expect(chimes.tone('in', 2)).toBe(false);
+        expect(sound.audioContext.oscillators).toHaveLength(0);
+        sound.audioContext = fakeContext();
+        expect(chimes.bell()).toBe(true);
+        chimes.silence();
+    });
+
+    it('keeps the session running if the effects bus becomes unavailable', () => {
+        const sound = soundManager({ getToneDestination: () => { throw new Error('bus unavailable'); } });
+        const chimes = new BreathworkChimes({ getSound: () => sound });
+        expect(chimes.bell()).toBe(false);
+        expect(chimes.tone('out', 2)).toBe(false);
+        expect(chimes.voices.size).toBe(0);
+    });
+
     it('strikes a singing bowl on the game\'s effects bus, and lets every partial go when it ends', () => {
         const sound = soundManager();
         const chimes = new BreathworkChimes({ getSound: () => sound, getNavigator: () => null });
@@ -54,6 +114,10 @@ describe('Sukha session bells', () => {
         expect(oscillators.every((osc) => osc.start.mock.calls.length === 1)).toBe(true);
         expect(chimes.voices.size).toBe(1);
         oscillators.forEach((osc) => osc.onended());
+        for (const osc of oscillators) {
+            expect(osc.disconnect).toHaveBeenCalledOnce();
+            expect(osc.onended).toBeNull();
+        }
         expect(chimes.voices.size).toBe(0);
     });
 
