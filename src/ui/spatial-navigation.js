@@ -111,8 +111,8 @@ export class SpatialNavigation {
             y: candidate.top + candidate.height / 2,
         };
 
-        let distance = 0;
-        let alignment = 0;
+        let distance;
+        let alignment;
 
         switch (direction) {
         case 'up':
@@ -127,6 +127,8 @@ export class SpatialNavigation {
             distance = Math.abs(currentCenter.x - candidateCenter.x);
             alignment = Math.abs(currentCenter.y - candidateCenter.y);
             break;
+        default:
+            return 0;
         }
 
         // Weight alignment heavily to prefer items directly in line

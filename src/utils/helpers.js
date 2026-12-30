@@ -89,7 +89,7 @@ export function hexToRgb(hex) {
  * @returns {string} Formatted time string
  */
 export function formatTime(ms) {
-    if (!ms || isNaN(ms)) return '00:00';
+    if (!ms || Number.isNaN(Number(ms))) return '00:00';
     const totalSeconds = Math.floor(ms / 1000);
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
