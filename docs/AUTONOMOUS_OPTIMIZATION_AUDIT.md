@@ -3,10 +3,10 @@
 ## 30 December 2026 · Post-merge performance and stability
 
 - Session start 2026-12-30T11:40:30+01:00, Europe/Stockholm. The proposed ten-hour schedule is a planning estimate. No new fixed end time requested.
-- Implementation. Last verified code e7c8b7f7. Checking mode ownership, gamepad, audio and Stillfall as a single working tree, with separate staged path groups.
+- Phase 4 complete. Last verified code commit 3c781b72. No remaining timed work. Next run the 14-minute hardware checklist in OVERNIGHT_HANDOFF_REPORT.md.
 - Verified starting point a99af9580f805cb36baadeb42f4e5b5a525fda1c, both main and origin/main. Previous branch ca5ec677 had the identical tree and no staged, unstaged or untracked work.
-- Local task branch `codex/serenity-smoothness-2026-12-30`. No changes to either published branch. Next verify the multiplayer packet comparison and lint cleanup.
-- Use Git history for subsequent checkpoints. Keep the two older reports below intact.
+- Local task branch `codex/serenity-smoothness-2026-12-30`. No changes to either published branch.
+- The handoff includes each commit and evidence. Use the Git log to locate the latest documentation checkpoint.
 
 ### Priorities and controls
 
@@ -16,18 +16,20 @@
 4. Separately replay multiplayer recovery, including late commands, rematches, migration and the four-player outlier. No gameplay or authority changes.
 5. Reduce proven lint errors without changing rules. Recheck all work before handoff.
 
-The release verification for this exact tree passed 33,920 tests with three existing skips, both package jobs and the full Pages workflow. The CI lint ceiling is 56. This is a reference result from the preceding deployment. Fresh local checks follow below. Local Node 24.22.3, Linux x64, four CPU quota, sparse checkout. Use disposable files in memory for builds because the workspace has only 222 MiB free. No claims about GPU, live Steam or physical devices.
+The previous release verification for the base tree passed 33,920 tests with three existing skips, both package jobs and the full Pages workflow. The CI lint ceiling is 56. This is a reference result from the preceding deployment. Fresh local checks follow below. Local Node 24.22.3, Linux x64, four CPU quota, sparse checkout. Use disposable files in memory for builds because the workspace has only 222 MiB free. No claims about GPU, live Steam or physical devices.
 
 ### Checkpoints
 
 - 11:41 CET. Read AGENTS.md, architecture index, ADRs 0011/0016, handoff and multiplayer fence results. Source reference copied before editing. Baseline replays in progress. Original deadlines and publishing instructions belonged to completed sessions.
 - 11:58 CET. Verified 5a704adf. First ten-minute inspection and implementation pass. A1 staged for full verification. Typecheck, ratchet, architecture, lifecycle, boundaries, budget and release scripts, CI lint and Vite including boot closure, IP strings and Pages validation passed. Full Vitest running. Scratch candidates tested separately under /dev/shm/sb-20261230/dev, outside the release build. Next verify board ownership, gamepad focus, audio and Stillfall boot separately.
-
 - 12:08 CET. Verified 130d37d7 and e7c8b7f7. First full check passed 33,922 with three skips in 1,222.84 s. Vite took 69 s. Main 1,305.95 kB, gzip 388.33 kB. A2, A3, A4 and B1 staged, integrated suite and build started. Separate, disposable multiplayer candidate under test.
 - 12:11 CET. A1 commands were `npm run typecheck`, `node scripts/ts-ratchet-check.mjs`, `node scripts/architecture-fitness-check.mjs`, `npm run audit:theme-lifecycle`, `npm run check:boundaries`, `npm run check:release-gates`, `npm run perf:budgets:gate`, `node --single-threaded scripts/bench-offline-simulation.mjs --verify-only`, `npm run lint:ci`, `npm run build`, boot closure, IP strings and Pages validation plus `npm test -- --maxWorkers=2 --no-cache --reporter=verbose`. Vite runs on an isolated copy of the indexed paths with the local dependencies and the Git-verified playtest page. Omitted private MCP configuration and unshipped old music. Budget declaration check passed. The budget tool skips steady-state comparison without a committed idle capture.
-
 - 12:25 CET. A2–A4 and B1 integrated build passed in 67 s. B1 deferred a 57.64 kB chunk (14.77 kB gzip). Main measured 1,255.47 kB (375.98 kB gzip), 50.48 kB smaller than A1. Closure 1,298 → 1,248 KB. TS coverage 255 → 256 files. CI lint unchanged. Full suite in progress. Disposable A5–A11 not committed yet. Stage each group from the scratch source only after the integrated pass. The second group has its own complete gate.
 - Input and profile repeat pass included controller hotplug, corrupt and unreadable settings, Odyssey, Stillfall, local scores, replay writes, Steam preference coalescing and Breathwork. 264 passes across 21 files. No user profiles accessed. Rechecked stale Vite failure handling in src/utils/release-observability.js and importer retry in src/themes/theme-manager.js. Preserve the current live game when preload fails.
+- 12:34 CET. Verified 5e90857a. A two-worker run passed 33,937 tests with three existing skips before reporting a killed High Coast worker. The cgroup recorded one new OOM kill. Repeated the single missing file with `npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/high-coast-prepared-session.test.js`. It passed in 55.35 s. Comparing counts per file confirmed all 33,922 A1 cases plus 16 additions. Committed and verified A2 9df5020c, A3 0af0b360, A4 005a9822, B1 18eee027. The reverse patch for B1 applies cleanly after the other changes.
+- 12:35 CET. A5–A12 integrated verification. Run the High Coast and Painted Ages prepared-session files serially, then run all other files with two workers. Check the combined set against the first full pass. No changes to test configuration, timeouts or assertions. A 35-error disposable lint run preceded the final texture fix and is not an authoritative gate count. Keep the primary checkout's ratchet result.
+- 12:40 CET. Both heavy tests passed in 124.56 s on one worker. The remaining files are running on two workers. All 85,346 packet bodies across the V1 and V2 comparisons matched. Queue analysis found 535 ms ordered waiting in the four-seat case. Simulation verification matched the merge for 124,835 placements and 12 drawing traces.
+- 12:47 CET. Fresh lint passed at 31 after lowering the cap. Verified an independent B1 rollback with a reverse patch in a disposable copy. The first attempt lacked Git metadata for the ratchet. Running in a temporary Git repository passed typecheck, TS coverage at 256 and 88 tests in 10 files. No modifications to the actual checkout. The final check still needs the two-worker suite, extended network comparison of initial sends and resends, and isolated CPU runs.
 
 ### Measured findings
 
@@ -37,17 +39,18 @@ The release verification for this exact tree passed 33,920 tests with three exis
 | A2 | GameModeManager.activateMode | Standard, Infinity and Stillfall each lost the active mode on immediate reselection during teardown. | A, medium | Join the shared board exit and recheck selection. Actual modes with simulated DOM and rendering. Five checks including 1,503 starts, 1,002 restarts and 500 switches. 299 focused tests passed. A first, broader command expired at 95 seconds in the slow puzzle group. |
 | A3 | GamepadController.enableMenuNavigation, destroy | Four failures. Earlier sheets could take focus, even after teardown. 500 openings left 500 callbacks. | A, low | Retire the previous timer, preserve 100 ms delay and clear the Settings cooldown on destroy. 500 → 1 pending → 0 on close. 236 targeted passes. |
 | A4 | SoundManager.startOneShotBuffer, createTone and createRichTone | A failed start retained the sound, and partial layered setups escaped cleanup. | A, low | Disconnect only failed voice nodes. 2,000 fault injections retained 2,000 → 0 voices. Disconnections 0 → 4,000. Four red tests fixed, 136 related passes after including index.html in the disposable fixture. |
-| B1 | Stillfall, main menu and Records | Static import graph reached the full 92,439-byte puzzle source before selecting the mode. | B, medium | Separate tier and save IDs with parity guards. New static import assertion failed before the split. 39 focused tests passed after. Production sizes and first-play handoff pending. |
-| A5 | FFA snapshot-codec, host broadcast and SteamNetworking | The default binary broadcast discarded 1,835,351 per-piece record copies across 42,573 broadcasts. | A, medium | Build the second representation only if needed. A v2-only prototype did not reduce work on v1. Default v1 and opt-in v2 need separate fallback checks. |
+| B1 | Stillfall, main menu and Records | Static import graph reached the full 92,439-byte puzzle source before selecting the mode. | B, medium | Separate tier and save IDs with parity guards. New static import assertion failed before the split. 39 focused tests passed after. Main 50.48 kB smaller on the isolated change. Reverting B1 independently passed type checks and 88 tests. Confirm first play on a PC. |
+| A5 | FFA snapshot-codec, host broadcast and SteamNetworking | The default binary broadcast discarded 1,835,351 per-piece record copies across 42,573 broadcasts. | A, medium | Build the second representation only if needed. A v2-only prototype did not reduce work on v1. Full V1 and V2 replay and protocol-specific failure tests passed. |
 | M1 | FFA host recovery, reliable queue | 992 ms active wait in the four-seat fixture. A reliable keyframe already in flight blocked the repair. | C, high | No wire changes. Protect the shared baseline and exact ACK. A physical transport priority change needs independent testing on live clients. |
 | A6 | src/utils/cache and performance-utils | Cache module had no users. The only consumers of performance-utils imported throttle. | A, low | Remove unused caches and three eager batching or monitoring singletons with their classes. Preserve the active performance-monitor and throttle. Checked module, symbol, dynamic and glob references across 5,140 tracked source, test, tool and configuration files. |
-| A7 | SpatialNavigation, formatTime, texture cleanup, warp transition, playground vegetation setup | Existing lint debt includes coercion, switch defaults and ambiguous JS grouping. | A, low | Make each explicit. No TSL edits. Compare 18 timer inputs, 6,000 scores, 10,001 camera and iris states, 312 scene objects and 273 geometries. CPU output matched. No shader or GPU validation implied. |
+| A7 | SpatialNavigation, formatTime, warp transition, playground vegetation setup | Existing lint debt includes coercion, switch defaults and ambiguous JS grouping. | A, low | Make each explicit. No TSL edits. Compare 18 timer inputs, 6,000 scores, 10,001 camera and iris states, 312 scene objects and 273 geometries. CPU output matched. No shader or GPU validation implied. |
 | A8 | GamepadController poll, checkConnectedGamepads, onGamepadDisconnected | Same model on the same index triggered an unintended hard drop, or stopped polling after a late disconnect. Three failed cases. | A, medium | Reset the old input in its own seat and latch held buttons. Three fixed cases and 500 player-two reconnects with an open player-one seat. 202 focused tests. |
 | A9 | BoardJuice frame ownership | A wrapped RAF ID of zero escaped destruction. Consumed IDs could be cancelled again. | A, low | Track pending handles only. Isolate unchanged spring math from the DOM driver. Six original motion hashes retained. |
 | A10 | CustomCursor.scheduleAnimationFrame | Zero scheduled twice. 241 distinct callbacks for 240 pointer samples. | A, low | Reuse callbacks and check explicitly for null. One callback, same request count and final CSS. 300 focused tests including A9. |
 | A11 | repeated-resource-lifecycle.test.js | Scratch stress lacked permanent repeat coverage. | A, low | Real Three objects with a simulated renderer, scene event emitter and audio graph. Two passing tests enforce balanced 1,000 scene starts and 2,000 failed sound starts. |
+| A12 | WebGL TextureManager, BufferManager | Five failures using fake GL. Duplicate loads could overwrite a handle. Late images survived cleanup. Upload errors leaked untracked handles, outdated cache order evicted a reloaded texture, and bulk release counters were stale. | A, low | Share uploads by existing URL key. Reject stale completions with AbortError. Delete failed handles and track bulk releases. Buffer manager moved to a dedicated file with its existing export retained. All six cases including null allocations pass. These APIs are exposed by the renderer. Frequency in live themes unknown. |
 
-### A1 measurement
+### A1 initial measurement
 
 Node 24.22.3, CPU 1, same harness on the merge and the working revision. Seven alternating pairs, one whole warm-up workload each. Run `taskset -c 1 node --single-threaded --expose-gc /path/to/bench-settle-landings.mjs` from each checkout. The script checks the six actual landing decisions every wave. The supplemental seed 23357 differential exercised mixed shapes, label types, stationary and moving pieces over 1,000 waves. No input, physics, frame cap, effect, shader or render API changes.
 
@@ -61,9 +64,9 @@ These CPU costs cover snapshot capture and two observations only. Sparse p99 ran
 
 ### Multiplayer trace controls
 
-Used the existing offline session-wire lab from the preceding multiplayer work. Three 120-second rounds per case, round seeds offset by 7,919, 16 ms steps, per-link impairment seeds offset by 541, 2 Mbps, 80–240 ms, 8% loss, 2% duplication, 15% reordering, 5% burst loss of length three. All actors are simulated in one process. No Steam or LAN verification. Observed result agreement on 48/48 player views, eight rematches, zero decoder and send failures and zero remaining timers after disposal.
+Used the existing offline session-wire lab from the preceding multiplayer work. Three 120-second rounds per case, round seeds offset by 7,919, 16 ms steps, per-link impairment seeds offset by 541, 2 Mbps, 80–240 ms, 8% loss, 2% duplication, 15% reordering, 5% burst loss of length three. All actors are simulated in one process. No Steam or LAN verification. On the default protocol observed result agreement on 48/48 player views, eight rematches, zero decoder and send failures and zero remaining timers after disposal.
 
-| Players, level | First seed, link seed | Max active recovery ms | Late move / rotate / drop | Host past the placement at send |
+| Players, level | First seed, link seed | Max active recovery ms | Late move / rotate / drop | Host past the placement at last reliable send |
 | --- | --- | --- | --- | --- |
 | 2, 9 | 7938, 1217 | 1,008 | 62 / 14 / 26 | 47 / 102 |
 | 2, 9 | 7938, 855436 | 720 | 81 / 20 / 32 | 58 / 133 |
@@ -75,6 +78,82 @@ At rejection the host was already one to three placements beyond the requested o
 ### A5 packet comparison
 
 V1 control and revised, 42,573 broadcasts across four cases. 1,835,351 per-piece copies → 0. All 42,682 framed bodies (9,356,113 payload bytes including repairs) identical. V2 control and revised, 42,551 broadcasts. 1,708,214 copies → 0. 42,664 bodies, 9,114,777 payload bytes identical. Full JSON, debug, first broadcasts and repairs retained. A forced v1 encoding error exercised the complete JSON fallback. No change in simulated stall times, packet sizes, input traces or late rejection totals. Only randomly assigned handshake and record IDs differed in diagnostic metadata. The first V2 fixture selected a fixed eight-player seed in a four-player test and failed the seed assertion before play. Generated the same controlled rounds as v1 before selecting the transport. Assertions intact. 204 focused tests, 20 partition cases without conflicting awards and 84 migration/election checks on each protocol passed.
+
+### Final verification and residual risk
+
+**Multiplayer timing.** Repeated all four link cases on the starting and revised code with both protocols. Each group played 12 games with eight rematches. The candidate had 96 agreeing views and 16 rematches in 24 games. All 85,346 framed bodies and 18,470,890 payload bytes were identical to the controls. These counts cover encoder output only. V1 and V2 combined removed 3,543,565 per-piece copies from the broadcast arguments. Normal garbage, grid, blind and repair paths remain covered. This is a work reduction. No improvement in transfer latency was observed.
+
+A second scheduler used a private copy of the RNG state and the same send instant with an empty reliable queue. Each delivery preserved the actual draw count and loss result. Time attributed to ordering is the observed delay minus the independent packet's delay under these controls. It does not predict the behavior of a different transport.
+
+| Replay | Total repair packets | Ordered behind others | Ordering ms / total packet ms | Resends of the repair itself |
+| --- | ---: | ---: | ---: | ---: |
+| V1 | 111 | 24 | 2,991 / 27,645 | 13 |
+| V2 | 116 | 22 | 3,566 / 29,133 | 12 |
+
+- Default V1 four-seat case, link 7434684. P2's 992 ms active interruption included a repair sent at 193,024 ms. Of its 780 ms, 19 ms were upload and service, 226 ms delivery and 535 ms ordered waiting. It needed no resend. The outstanding keyframe already held the queue.
+- Default duel, link 1217. P1's 1,008 ms active interruption included a repair at 380,344 ms. Its 888 ms comprised 24 ms service and 864 ms delivery including two resends, zero ordered wait.
+- Optional V2. The same worst four-seat duration arose on P1 and included two resends of the repair itself. Eight seats peaked at 1,104 ms for P3 at 251,232 ms. The READY delivery took 195 ms. The host sent the repair 656 ms after the start of the interruption. The repair took 446 ms including one retry. Investigate the interval before the repair separately.
+- Of the 369 V1 rejections, the host had already left the requested placement at first reliable send for 121, and by the last send for 132. V2 recorded 104 and 107 respectively out of 370. The matched placement traces disambiguate first from last reliable transmission. All rejections targeted a placement the host had already left. No rejection, resend, scoring or physics policy changes.
+- A later transport experiment needs an authenticated independent delivery path and strict epoch and placement checks. The current native Steam P2P path in `src/core/steam/steam-networking.js` exposes one transport channel. Simply changing an envelope number cannot promise different delivery order. Keep retries, keyframes and host authority intact.
+
+### Reproduction
+
+The supplemental offline kit `Serenity-Blocks-Smoothness-2026-12-30.zip` contains the Linux harness and an incremental Git bundle based on a99af958. The control matched all 3,433 tracked blobs under src, scripts, package.json and vitest.config.js. Use the same installed dependencies on both checkouts. Run the scripts from the extracted kit directory. The script prints the temporary run directory and preserves the generated results there.
+
+```bash
+QA_CPU=2 bash run.sh "$BEFORE" "$AFTER" sim
+QA_CPU=2 bash run.sh "$BEFORE" "$AFTER" network
+BENCH_CPU=1 bash run.sh "$BEFORE" "$AFTER" cpu
+```
+
+- Five seeds 17, 8088, 2135, 99137, 18013, 124,835 placements total across canonical workloads and 100 cross-cadence comparisons with no mismatches. Standard and local four-seat drawing streams at 60/144/240 Hz matched all 12 command digests with two repeats, 5 s warmup, 12 s measurement. Nine deep runs each ended at 1,000 rows, 1,997 locks, 96 expansions and digest 16896105.
+- A separate artificial asynchronous-clear driver differed across cadences in 32 of 52 comparisons on both revisions. The output matched the original at each cadence. This finding does not establish a new game timing defect. Variable-driver records matched the control. Standard, Infinity and cascade verification JSON matched exactly.
+- The in-repo check `node --single-threaded scripts/bench-offline-simulation.mjs --verify-only` uses seed 8088. The 10,800-tick digest prefixes are aa8d69080427 for Standard, 68cdfc30c4ec for Infinity and 2dbb1be2a334 for the separate cascade with steps [995, 0]. The supplemental replay uses disposable profiles and in-process network actors.
+- Confirmed setup and cleanup with stub devices. No GPU capture, real controller replug, Steam relay or audio output test. Offline Electron lacks node_modules/electron/dist. Native packaging would need additional assets and was deferred. No changes inside a theme or Odyssey chapter. No quality, shader function, default, lockfile, golden, dependency or testing policy changes.
+
+### Final matched CPU pass
+
+| Workload | Median µs | p99 µs | GC events |
+| --- | ---: | ---: | ---: |
+| Landing, 24 rows, 32 pieces | 22.81 → 5.34 | 141.76 → 59.23 | 65 → 13 |
+| Landing, 1,000 rows, 32 pieces | 48.06 → 16.28 | 221.95 → 108.73 | 66 → 10 |
+| Landing, 1,000 rows, 1,920 pieces | 2,122.40 → 425.54 | 5,655.08 → 1,639.96 | 22 → 18 |
+| Standard, 10,800 ticks | 1.132 → 1.122 | 9.454 → 5.688 | 4 → 4 |
+| Infinity, 10,800 ticks at 1,000 rows | 6.870 → 6.810 | 98.156 → 88.742 | 5 → 5 |
+| Cascade, 200 runs | 662.245 → 626.201 | 2,645.983 → 1,960.644 | 4 → 4 |
+
+Final paired run against a99af958, Node 24.22.3 on Linux x64, AMD EPYC 9V45, four-CPU quota. Seven alternating pairs pinned to CPU 1, full warm-up, single-threaded Node, explicit GC. The three landing medians fell 76.6%, 66.1% and 80.0%. Simulation median changes were below 10% and within noise. Cloud tail timings varied widely. No claim about desktop FPS or GPU time.
+
+Landing median ranges in µs were 21.35–23.90 → 5.14–5.71, 47.19–50.25 → 15.03–16.77 and 2,009.00–3,179.41 → 381.29–477.05. Dense p99 ranged from 3,853 to 139,616 µs on the control and 1,526 to 51,555 µs on the candidate. Treat that percentile as noisy. Net post-GC JS heap changes in bytes, median of seven, were −108,472 → −108,528 Standard, +258,856 → +258,808 Infinity and −91,336 → −90,784 cascade. Small negative deltas can occur when warm-up objects are collected. No claim of permanent memory savings. Per-run timings are included in the comparison kit.
+
+### Verification commands and commits
+
+Executed the earlier type, CI lint, architecture, lifecycle, boundary, release, budget and simulation commands on the final source. `npm run lint:ci -- --update` lowered the cap to 31, then `npm run lint:ci` independently passed with 31 errors, 2,773 warnings and zero fatals. No rule relaxation. TS pragma coverage 257. No boundary violations across 2,687 modules and 10,205 dependencies. The Vite build and boot, IP string and Pages checks passed. The post-build playtest page was matched by Git blob before copying. The final source built in 69 s. A second build with the reports staged took 70 s and matched the full emitted file and size listing. Both passed boot, IP strings and Pages validation. The final gate separates memory-heavy tests, retaining every file.
+
+```bash
+npm test -- --maxWorkers=1 --no-cache --reporter=verbose tests/unit/high-coast-prepared-session.test.js tests/unit/painted-ages-prepared-session.test.js
+npm test -- --maxWorkers=2 --no-cache --reporter=verbose --exclude='tests/unit/high-coast-prepared-session.test.js' --exclude='tests/unit/painted-ages-prepared-session.test.js'
+npm run build
+npm run check:boot-closure
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+The two serial tests passed in 124.56 s. Another 33,956 passed and three skipped in 1,264.61 s. Combined, 33,958 passed across 1,764 files with zero failures. A test name and file comparison found every A1 test, 36 additional passes and exactly the same two Three and one Crystal Cave skips. No new memory interruption. Direct ESLint on all 23 added or modified source files returned zero errors. The 31 remaining project errors match the untouched groups from the initial scan, 21 Wolfhour, seven Odyssey and one each in core/constants, utils/object-pool and the chapter six playground. Hold rendering work for the required visual checks. Avoid splitting other working APIs for lint alone.
+
+B1 rollback was applied only to a disposable copy using `git diff 18eee027^ 18eee027` and `git apply --reverse`. The first run needed a temporary Git repository for the TS coverage file scan. With Git metadata, the reverse patch passed typecheck, 256-file coverage and 88 tests in 10 files. The actual checkout retains B1. Reproduce in a separate review checkout after reversing B1.
+
+```bash
+npm run typecheck
+node scripts/ts-ratchet-check.mjs
+npm test -- --maxWorkers=1 --no-cache tests/unit/{boot-static-import-graph,records-*,high-scores-modal-records,stillfall-atlas-model,stillfall-mode,stillfall-hud,stillfall-rename-migration,stillfall-save-retry,local-session-ownership}.test.js
+```
+
+- 12:50 CET. Extended network check passed including first and repeated reliable sends, validated separately on each protocol. No changes to the game after starting the final gate.
+- 13:01 CET. Final suite passed. Verified 1,764 distinct test files and preserved all previous cases and skips. Repeated isolated timings after the test workers stopped.
+- 13:03 CET. Verified A5 73cbb0c8, A6 fcf01b50, A8 60b1b3ae, A9 2ac8bd92, A10 cea45660, A11 5421e829, A12 28d37092 and A7 3c781b72. Each commit contains only its reviewed paths. The combined Git tree matches the tested index (d7aa80964f165be4fccde9bab4594da84f3275a0). No reverts or failed commits. See the latest Git log for the subsequent documentation commit.
+
+**Follow-up order.** Capture first Stillfall opening and cold loading, verify native audio and a player-two hot swap, measure real frame delivery and renderer ownership, gather live repair transport timings, and resolve remaining lint debt under visual checks. See the [morning report](OVERNIGHT_HANDOFF_REPORT.md) for precise hardware steps.
 
 ---
 

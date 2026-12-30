@@ -2,9 +2,86 @@
 
 ## 30 December 2026 · Post-merge performance and stability
 
-The local follow-up starts from a99af958 on `codex/serenity-smoothness-2026-12-30`. CPU profiling and deterministic stress tests are in progress. The production version is unchanged. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and Git history for checkpoints.
+### TL;DR
 
-The first candidate reduced the dense Infinity landing probe from 1.996 ms to 0.378 ms across seven paired Node runs. Rapid reselection, focus, failed Web Audio starts and menu imports have separate reproductions. Check the newest commit before relying on any candidate. The first complete suite passed 33,922 tests with three existing skips. The landing change is committed as e7c8b7f7. A four-player replay reproduced 992 ms of recovery delay. All 48 result views agreed across twelve impaired matches. The queue issue remains open.
+- Rapidly reselecting Standard, Infinity or Stillfall no longer lets an old session close the new board. Reconnecting an identical controller no longer repeats an old press or steals a seat.
+- On a dense synthetic 1,000-row board, matching falling pieces to their previous cells took 2.122 → 0.426 ms, down 80%. This measures one CPU task. Desktop FPS remains unverified.
+- The main script is 49.22 kB smaller than the first local build. Verify the first Stillfall opening on hardware.
+- Packet output matched after removing 3,543,565 redundant piece copies in the network replay. Long recovery waits remain.
+- All 33,958 executed tests passed, with three existing skips. No changes reverted. Local branch `codex/serenity-smoothness-2026-12-30` from `a99af958`. The live site and main are unchanged.
+
+### Before versus after
+
+The first local gate included the two new A1 tests. The release before this work had passed 33,920 with three skips in its own CI. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for all commands, controls and earlier results.
+
+| Measure | First local gate | Final |
+| --- | ---: | ---: |
+| Vitest passes / failures / skips | 33,922 / 0 / 3 | 33,958 / 0 / 3 |
+| Typechecked files with pragmas / import boundary violations | 255 / 0 | 257 / 0 |
+| ESLint errors / warnings / fatal | 56 / 2,773 / 0 | 31 / 2,773 / 0 |
+| Vite seconds / transformed modules | 69 / 2,486 | 69 / 2,489 |
+| Entry / main static closure, KB | 12 / 1,298 | 12 / 1,249 |
+| Main JS / gzip, kB | 1,305.95 / 388.33 | 1,256.73 / 376.34 |
+| Mixed import warnings / chunks over 1,700 kB | 11 / 2 | 11 / 2 |
+| Stale focus timers after 500 openings then close | 500 | 0 |
+| Failed sound starts still retained after 2,000 tries | 2,000 | 0 |
+
+The main script shrank 3.8% overall, saving 11.99 kB compressed. The separate puzzle chunk is 57.64 kB, 14.77 kB gzip. This shifts work to Stillfall. A repeat build took 70 s and listed identical output files and sizes. Build durations are individual observations. Shifting Sands and the Odyssey reveal remain large at 1,971.19 and 2,295.30 kB. The budget checker validated its own rules and skipped comparison because no idle baseline is committed.
+
+| Workload | Median µs | p99 µs | GC events |
+| --- | ---: | ---: | ---: |
+| Landing, 24 rows, 32 pieces | 22.81 → 5.34 | 141.76 → 59.23 | 65 → 13 |
+| Landing, 1,000 rows, 32 pieces | 48.06 → 16.28 | 221.95 → 108.73 | 66 → 10 |
+| Landing, 1,000 rows, 1,920 pieces | 2,122.40 → 425.54 | 5,655.08 → 1,639.96 | 22 → 18 |
+| Standard, 10,800 ticks | 1.132 → 1.122 | 9.454 → 5.688 | 4 → 4 |
+| Infinity, 10,800 ticks at 1,000 rows | 6.870 → 6.810 | 98.156 → 88.742 | 5 → 5 |
+| Cascade, 200 runs | 662.245 → 626.201 | 2,645.983 → 1,960.644 | 4 → 4 |
+
+Final paired run against a99af958, Node 24.22.3 on Linux x64, AMD EPYC 9V45, four-CPU quota. Seven alternating pairs pinned to CPU 1, full warm-up, single-threaded Node, explicit GC. The three landing medians fell 76.6%, 66.1% and 80.0%. Simulation median changes were below 10% and within noise. Cloud tail timings varied widely. No claim about desktop FPS or GPU time.
+
+**Trend since the merged overnight release.** 38 more passing tests, the same three skips, 25 fewer lint errors and two more files under TypeScript checks.
+
+### Completed improvements
+
+| Commit | Tier | Verified change |
+| --- | --- | --- |
+| e7c8b7f7 | A | Phaser landing lookup avoids transient strings and coordinate arrays. 38,796 distances and 11,000 effect observations matched. |
+| 9df5020c | A | Joined outstanding local board teardown. Three reproducible selection failures fixed. 1,503 starts, 1,002 restarts and 500 switches completed. |
+| 0af0b360 | A | Menu focus callbacks went from 500 to one to zero at close. Released the Settings cooldown on destruction. |
+| 005a9822 | A | Partial Web Audio setup now releases only failed voices. Fault injection recorded 4,000 disconnects and no retained failed voices. |
+| 18eee027 | B | Split Stillfall metadata from playable definitions. Matched 138 puzzle IDs, 12 tiers and Records at 139 solve prefixes. Independent rollback passed typecheck and 88 tests. |
+| 73cbb0c8 | A | Binary broadcasts skip a redundant board copy. 85,346 encoded bodies matched byte for byte. Forced JSON fallback retains full boards. |
+| fcf01b50 | A | Removed unused browser caches and three eager utility instances after a reference check. Preserved the used throttle and monitoring implementation. |
+| 60b1b3ae | A | Controller replacement now releases repeats and latches held controls. Three reproduced failures fixed. 500 player-two reconnects kept the right seat. |
+| 2ac8bd92 | A | Retired consumed Phaser frame handles, including zero. Six existing motion digests unchanged. |
+| cea45660 | A | Cursor callback identities dropped from 241 to one for 240 samples. Prevented a duplicate frame on wrapped IDs. |
+| 5421e829 | A | Repeat tests protect setup and teardown. Each tracked resource released 1,000 times for 1,000 starts with real Three objects and a stub renderer. |
+| 28d37092 | A | WebGL helpers share pending loads, reject stale completion and free failed handles. Five failure cases fixed and six fake-GL tests passed. |
+| 3c781b72 | A | Made navigation, number conversion and expression order explicit. CPU outputs matched. Lowered the lint ceiling by 25 across this branch. |
+
+### What remains slow
+
+- All 20 partition cases agreed on winners. Both protocols passed 84 migration checks each. All 96 views agreed over 24 simulated impaired matches, including 16 rematches. The change reduces packet creation work. Transfer time and rejection counts were unchanged.
+- Under 2 Mbps, 80–240 ms latency and loss, the default four-player 992 ms pause included 535 ms waiting for an earlier reliable keyframe. The 1,008 ms duel pause included two repair retries and zero queued time for that repair. Optional V2 reached 1,104 ms with eight players. No live Steam run.
+- Of the 369 V1 rejections, the host had already left the requested placement at first reliable send for 121, and by the last send for 132. V2 recorded 104 and 107 respectively out of 370. Running a rejected command against another piece would break the rules. No timing, placement or authority changes.
+
+### Morning verification on a gaming PC · 14 minutes
+
+1. **4 min, Stillfall.** Use a disposable profile. Cold launch on High, visit Records, open Stillfall → First light and solve the opener. Return to Records, leave and reenter twice. Check for an empty board, first-load delay, progress loss or style changes. If this regresses, test `git revert 18eee027` on a separate local review branch.
+2. **3 min, modes.** Choose High Coast. Quickly restart Standard, Infinity and Stillfall while exiting each. Trigger a multi-row clear, pause and resume. Expect one responsive board and unchanged landing effects.
+3. **3 min, local versus.** Disconnect player two with a direction and drop held. Reconnect an identical device at the same index. Release and press once. Expect no unintended drop, stuck repeat or seat transfer. Open and dismiss Settings rapidly and check focus.
+4. **2 min, audio.** In Serenity start Breathwork, switch away, resume, return to Standard. Check uninterrupted music, one cue per action and no ghost voices.
+5. **2 min, frame delivery.** On High at native resolution record a fixed busy board and a theme change. Record GPU, resolution, refresh rate, frame cap, p95/p99 frame times and slow frames. A short run can flag a regression. Use matched repeated runs for performance claims.
+
+### Recommendations and remaining work
+
+1. **Recovery.** In `src/core/steam/steam-networking.js` and `src/core/multiplayer/ffa/`, trace real send, resend and delivery times on two PCs, then on four clients. Retest the same seeds after any change. Logical channel numbers alone cannot split a single Steam transport. Require stable delta baselines, rematches, migrations and winner agreement.
+2. **Frame pacing, Tier C.** Profile `src/rendering/phaser/shared-effects.js` and the renderer on real High Coast cascades at 144 and 240 Hz. Compare identical inputs, five captures each and actual slow-frame counts before touching effects.
+3. **Loading.** Compare five cold and warm starts for `src/core/game-modes/StillfallMode.js`. If a hitch is visible, consider prefetch on deliberate mode focus. Measure the extra startup work and ensure retry after an interrupted load.
+4. **Resources, Tier C.** In `src/themes/base-theme.js` audit actual shared versus owned renderer lifetimes. Alternate High Coast and Painted Ages 20 times on hardware. Track texture counts and device loss. Never dispose a shared renderer from an individual theme.
+5. **Build and lint.** Run the native Electron release and hardware budget capture on a prepared PC. The offline Electron executable is absent here. Review remaining errors in grouped utilities and rendering with mandatory visual checks before touching theme or Odyssey files.
+
+No gameplay or display settings were changed. No physical GPU, sound output, Steam relay, controller hardware, native package or fresh deployment was verified. The simulated audio and renderer counts establish ownership only. For recovery use the local Git history, the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and the incremental bundle supplied with this session.
 
 ---
 
