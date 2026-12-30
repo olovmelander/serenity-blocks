@@ -1,5 +1,53 @@
 # Overnight handoff
 
+## 30 December 2026 · Incoming rows during a hard drop
+
+### Summary
+
+- The saved four-player **1664 ms pause disappeared**, even when the rotation still took 1180 ms to arrive. The guest kept control and reached the host's board.
+- On that connection P1's longest wait fell from 1664 to 656 ms across three games. The other 159 four-player profiles were unchanged on the measured counters. Overall p99 stayed at 1008 ms.
+- The next reproducible pause is 1376 ms for P3 on 5397347. It involves attacks spent across different placements.
+- All published outcomes agreed. Mixed versions, partitions, rematches, host migration, the full test suite and the production build passed. Steam and physical controls still need a live check.
+
+### What changed
+
+**Tier A, `51c86215`.** While the guest was showing a double clear, the host had already inserted four incoming rows and credited a line. The guest discarded those rows, then started a recovery that waited 631 ms behind an earlier rotation. Both fast copies of the readiness message were lost. The guest now checks both orders on a copy, including the outgoing attack. If they agree it applies the missing credit once at the next spawn. Ambiguous cases still use full recovery. No change to gameplay rules, visuals or network protocol.
+
+### Before and after
+
+| Simulated measure | Starting build | Updated build |
+|---|---:|---:|
+| P1 input held during the exact incident | 1664 ms | 0 ms |
+| P1 total active wait, three games | 8784 ms | 6384 ms |
+| All guests on that link, total active wait | 16048 ms | 13904 ms |
+| All 160 four-player V1 profiles, maximum | 1664 ms | 1376 ms |
+| Holds over a second | 70 | 69 |
+| p95 / p99 | 752 / 1008 ms | 752 / 1008 ms |
+| Commands rejected for a stale placement | 148 | 148 |
+| Total board transfer wait behind prior traffic | 244334 ms | 244849 ms |
+
+The broader change in lost input time was −0.08%, within noise. P3's peak on the specific link rose from 560 to 656 ms. Later traffic changes when P1 keeps playing. A separate controlled replay confirmed that commands 400–404 arrived at the same instant in both builds. Only the original guest froze.
+
+- **Trend, 30 December.** Across 172 profiles per build, all 2064 published views agreed in each version over 516 games and 344 rematches. Predicted final rows differing from the host went from 629 to 627 before publication. Separate mixed-version runs passed 12 games. All 20 partitions, 168 migrations and two refresh tests passed.
+- **Tests.** Added 19 cases. 376 targeted tests passed. The full suite passed 34076 with three existing skips and zero failures. Deterministic Standard, Infinity and cascade results matched. CI lint stayed at its 31-error baseline. Changed files had no lint errors.
+- **Build.** 70 s, 2489 modules. Entry and main closures were 12 KB and 1249 KB. Boot, IP and Pages artifact checks passed. Mixed-import and large-chunk warnings remain. Odyssey has no committed steady-state baseline. No live hardware results.
+
+### Quick live check, about 12 minutes
+
+1. On Steam, start a private four-player timed FFA, two minutes, standard attacks, fixed level 1, cancellation disabled. Keep the usual theme and High quality. On a guest, prepare a double and hard-drop just as two other seats send garbage. Keep moving and rotating through the next spawn.
+2. Repeat twice, swapping the guest who receives the attacks. Expect uninterrupted line flashes, one set of incoming rows, matching score and board after settlement, and responsive next-piece input. Compare all results screens and confirm only the host can start the rematches.
+3. On a disposable match, have the host leave during a clear. Verify the successor can finish, the next round starts without old rows, and everyone sees the same winner. Save the seat, round, time and both players' logs for any stall. A local rollback is `git revert 51c86215` on a clean review branch.
+
+### Remaining priorities
+
+1. Replay `bash run.sh "$BEFORE" "$AFTER" follow 5397347 156688 P3` from the kit. Confirm the ordering of attacks 63, 64 and 66. The 1376 ms hold includes three retries on a 1215 ms reply. Equal scores hid different boards.
+2. Replay `bash run.sh "$BEFORE" "$AFTER" follow 888754938 78920 P2`. Of the 1312 ms pause, 832 ms preceded the reply and 313 ms were spent behind a full snapshot.
+3. Review the 372 ms of waiting behind a line-clear event on 525138935 at 303816 ms. Preserve ordered delivery, host authority and the exact recovery fallback.
+
+Local branch `codex/serenity-smoothness-2026-12-30`, starting commit `283a4eb9`. No pushes, deployment or reversions. See the latest Git log for the report commit. The audit has reproduction commands and detailed counters. The replay kit is `Serenity-Blocks-Crossed-Clear-2026-12-30.zip`.
+
+---
+
 ## 30 December 2026 · A rotation in flight when an incoming row clears
 
 ### Summary
