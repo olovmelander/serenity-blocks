@@ -1,5 +1,31 @@
 # Autonomous optimization audit
 
+## 30–31 December 2026 · Overnight multiplayer responsiveness
+
+- Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
+- Phase 0, 23:23, 8 h 37 min remaining. Reproduced the 1376 ms incident. Next run the control panel and inspect attacks 63, 64 and 66.
+- Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
+- Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
+
+### Evidence and scope
+
+- Linux x64, Node 24.22.3, four CPU quota, 16 GiB memory, 212 MiB free on checkout filesystem at start. Use bounded captures and disposable build output. Preserve prior reports and user files. No live Steam, GPU or physical controls available for verification here.
+- Archived primary panel to recheck, 160 four-player V1 profiles, three two-minute games each. 69 holds over 1000 ms, 2853088 ms active time lost, p95/p99 752/1008 ms. Analyzing the stored records identified 36 with retries and 28 queued behind earlier traffic, one overlapping. 25 took at least 500 ms before the reply. Triggers and added latency need separate controls.
+- Reserved 48 unseen links before implementation, Python `random.Random(301220262321).sample(range(1100000000,1500000000),48)`, newline-delimited SHA-256 `9a9a4e0b2cea8729bdfc2a3c006199973344f16d543a8be239cccfc857f02f27`. Report these separately. Preserve two protocols, mixed hosts, partition and migration checks. Use tests and deterministic comparisons before accepting changes.
+
+### Priorities
+
+| ID | Subsystem and file | Evidence and impact | Tier and risk | Proposed action and verification | Status |
+|---|---|---|---|---|---|
+| N1 | Guest prediction, ffa/late-garbage.js | P3 on 5397347, 156688 ms. 1376 ms of suspended input despite matching score | A, high for speculative repair | Verify placement order, exact state and adversarial counterexamples before changing behavior | Reproduced |
+| N2 | Recovery, ffa/resync-input-barrier-adapter.js and transfer path | 63 of 69 long holds involved retries or earlier traffic | A, moderate | Test delivery and readiness separately under loss, never relax the fence | Inspect next |
+| N3 | Late input, ffa input batching | Previous 868 stale placements across configurations | A, high | Compare send and consumption on equivalent pieces, include duels and eight players | Pending |
+| N4 | CPU, allocations and lifecycle | Hypotheses only | A, low | Profile repeated boards, rematches, timers and cleanup | Pending |
+
+### Session history
+
+- 23:21–23:23. Checked instructions, history, status, dependency availability, available disk, architecture decisions and CI. Verified the prior archive manifest and source hashes. From the extracted kit ran `bash run.sh "$ROOT" "$ROOT" follow 5397347 156688 P3`. Both incident JSON and three-game counters matched byte for byte. 160 ms to first reply, transfer 1215 ms with three retries and no earlier packet blocking it.
+
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
 - Phone follow-up on the 1664 ms pause, started 2026-12-30T22:04:57+01:00 in Europe/Stockholm. No new overnight window.

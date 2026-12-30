@@ -1,5 +1,13 @@
 # Overnight handoff
 
+## 31 December 2026 · Overnight multiplayer responsiveness
+
+**In progress.** Started at 23:21 CET on 30 December, due by 08:00 CET on 31 December. Local branch `codex/serenity-smoothness-2026-12-30` at start `0e960b9c`. No publication.
+
+The saved 1376 ms interruption reproduced exactly. The host started replying after 160 ms, then the reply took 1215 ms with three retries. Investigating board disagreement and transfer delays separately. New measurements and verification are pending. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and recent commits for recovery.
+
+---
+
 ## 30 December 2026 · Incoming rows during a hard drop
 
 ### Summary
