@@ -392,6 +392,17 @@ function quant(s, r) {
 }
 const us = (ns) => (ns === null ? null : Math.round(ns / 100) / 10);
 const clock = process.hrtime.bigint;
+// Phaser can replay cached drawing commands without calling the graphics
+// methods again. Include the retained layers on each frame in seat order.
+function traceBoard(scene) {
+    const layers = [
+        scene.boardGraphics.commandBuffer, scene.pieceGraphics.commandBuffer,
+        scene.effectsGraphics.commandBuffer, scene.blindGraphics.commandBuffer,
+    ];
+    for (const layer of layers) metrics.commandWords += layer.length;
+    fold(JSON.stringify(layers));
+}
+
 export function run({
     kind, n, hz, scenario, warm, secs, aligned, host, trace,
 }) {
@@ -416,6 +427,7 @@ export function run({
     let snap = -1;
     const start = warm * hz;
     const total = (secs + warm) * hz;
+    const traceBoards = trace && (kind === 'solo' || kind === 'local');
     for (let i = 0; i < total; i++) {
         now = 10000 + i * (1000 / hz);
         const tick = Math.floor((i * 30) / hz);
@@ -460,7 +472,10 @@ export function run({
             }
         }
         // Warm-up state survives. Counters and timings start at the measurement boundary.
-        if (i === start) reset();
+        if (i === start) {
+            reset();
+            if (traceBoards) metrics.commandWords = 0;
+        }
         if (i >= start && !threadStart) threadStart = process.threadCpuUsage();
         const nPaint = metrics.paint;
         const before = clock();
@@ -500,6 +515,7 @@ export function run({
         }
         const dt = Number(clock() - before);
         if (i >= start) {
+            if (traceBoards) scenes.forEach(traceBoard);
             samples.push(dt);
             (metrics.paint > nPaint ? peak : rest).push(dt);
         }
@@ -508,6 +524,7 @@ export function run({
     close();
     samples.sort((a, b) => a - b);
     assert.ok(metrics.dynamic > 0);
+    if (traceBoards) assert.ok(metrics.commandWords > 0, 'Empty Phaser command trace');
     if (watch) {
         assert.ok(metrics.hash > 0);
         if (scenario !== 'idle') assert.ok(metrics.paint > 0);

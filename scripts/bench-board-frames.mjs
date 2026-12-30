@@ -32,7 +32,7 @@ if (values.help) {
   --warm 5 --seconds 12 --repeats 4      Compare medians after dropping rep 0
   --host                                 Skip client snapshot interpolation
   --sync                                 Synchronize changes across seats
-  --digest                               Trace canvas commands, disregard timings
+  --digest                               Trace canvas or offline Phaser commands, disregard timings
 
 Default palette, High, seed 0x5EED23, 1920x1080 layout, 30 Hz scripted motion.
 CPU excludes snapshot generation and includes instrumentation between ticks.
