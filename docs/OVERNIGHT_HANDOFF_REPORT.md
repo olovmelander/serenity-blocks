@@ -1,5 +1,64 @@
 # Overnight handoff
 
+## 30 December 2026 · Giving a slow recovery reply time to arrive
+
+### TL;DR
+
+- At the same simulated network delay, the reported four-player pause fell from 1520 to 992 ms. A redundant request no longer held up the repair for 531 ms.
+- The first retry and five-second timeout are unchanged. Only the second retry can move by 100 ms. The host still needs the player's reply.
+- Across 64 connections the total time without control was essentially unchanged. The longest remaining pause was 1440 ms. Two fast replies were lost and the reliable reply needed three retransmissions.
+- All 33973 executed tests passed, with three existing skips. The next local check is a four-player match over real Steam relays.
+- Code commit `a0b263a0` on `codex/serenity-smoothness-2026-12-30`. No reversions, pushes or deployment.
+
+### Before versus after
+
+| Four players, three rounds per link | Starting commit 79b88dd4 | Revised |
+|---|---:|---:|
+| Original player's pause with the same repair delay | 1520 ms | 992 ms |
+| Original player's pause in ordinary simulation | 1520 ms | 896 ms |
+| Maximum in that three-round run | 1520 ms | 1024 ms |
+| Total active hold time in that run | 15264 ms | 16256 ms |
+| All 64 connections, total loss of active control | 1214064 ms | 1212320 ms |
+| Pauses longer than a second | 22 | 19 |
+| p95 / p99 / maximum hold | 752 / 992 / 1520 ms | 752 / 976 / 1440 ms |
+| Repairs waiting behind PREPARE | 69 | 59 |
+| Published match results agreed, 192 rounds | 768 / 768 | 768 / 768 |
+| Stale inputs rejected | 62 | 63 |
+| Predicted end boards with different rows from host capture | 246 | 251 |
+
+The controlled incident improved by 34.7%. Across all connections the 0.14% difference in total interruption was noise. Pauses above one second decreased in this run, with too few observations to establish a general effect. The 16 new links recorded five additional stale inputs. All stale placement rejections were for a piece that had already locked. Local predictions can differ at round end even when the published results agree.
+
+Vite completed in 73 s. Main script 1256.73 kB, 376.33 kB gzip. Static entry and main totaled 12 KB and 1249 KB respectively. Eleven mixed-import warnings and two large chunks remain. Boot closure, IP and local Pages artifact checks passed. Type checking, architecture, lifecycle and import checks passed. CI lint matched the existing 31-error baseline. Changed JavaScript files had zero findings.
+
+| Trend | Passed / failed / skipped | Matched incident | First changed pauses with matched network draws |
+|---|---|---|---|
+| 30 December, recovery reply | 33973 / 0 / 3 | 1520 → 992 ms | 6 shorter, 14 equal, 0 longer |
+
+### Completed improvement
+
+- H1, Tier B, `a0b263a0`. The host gives the first retry's response more time only after new input arrived and the transport accepted the retry. This leaves space for a repair on the same connection. It takes the extra 100 ms from the following wait. A lost reply can delay the second retry, but every retry still fits in the original window.
+- Seven new tests. The 207 targeted tests, 20 partition cases, 84 election and recovery checks per protocol and both refresh cases passed. Eight additional network comparisons covering two, four and eight players matched the control metrics exactly. Single-player and Infinity replays and a deep cascade matched the control byte for byte.
+- Twenty connections showed a changed retry. In ordinary simulation the first affected hold was shorter seven times, unchanged three times and longer ten times. Changing packet order also changes later random delays. After matching the original retry draws, the same 20 holds totaled 10576 → 9872 ms. Treat that sample as a check of the mechanism.
+- The companion archive `Serenity-Blocks-Handshake-2026-12-30.zip` includes scripts, summaries and a Git bundle. Command details and the full comparison are in `docs/AUTONOMOUS_OPTIMIZATION_AUDIT.md`.
+
+### Morning verification on a prepared PC
+
+Allow 12 minutes with four clients already set up. Leave graphics and frame caps as they are.
+
+1. In two minutes, create a private timed free-for-all with the default protocol, level 1 and two-minute rounds. Keep the same theme on all clients. Enable existing network diagnostics. Confirm all four seats agree on the roster.
+2. Play three rounds with two rematches. Have one player move, rotate and hard-drop repeatedly while another clears lines. If available, use a test connection with 2 Mbps upload and loss. Check the first and last pieces of each round, other players' boards, the final stats and the winner.
+3. In the last four minutes, compare the affected peer's input hold with the host's PREPARE, READY and repair timestamps. Expect the first retry near 500 ms, a possible second at 1100 ms, and no new request for that token after READY. Verify that a missing reply still times out and control returns after a repair. If the change causes a regression, save both traces and run `git revert a0b263a0` on a test branch.
+
+### Recommendations and remaining work
+
+1. Reproduce the 1440 ms hold on 9443919. Test one bounded extra fast reply in `ffa/resync-input-barrier-adapter.js` with duplicate, wrong-round and lost packets. Measure bytes, queue delay and the full panel before considering it. Extra traffic can make other holds worse.
+2. Trace the full update on 94828 in `ffa/snapshot-codec.js`. It held up P3's repair by 599 ms. Check that other boards keep receiving full updates if prioritizing a repair.
+3. Align local and host snapshots at the same simulation tick before classifying remaining row differences. Compare placement, round, life and sequence on 1688759 and 9443919.
+4. Inspect the cases already behind at first send in `ffa/input-defer.js`. Preserve the guard that stops old inputs from moving the next piece.
+5. Check native relay timing and high-refresh responsiveness on hardware. The cloud run used simulated clients and did not verify real rendering, Steam or packaged Electron. The Electron binary and an idle performance baseline were unavailable offline. No graphics, gameplay, dependency or save changes.
+
+---
+
 ## 30 December 2026 · Four-player recovery follow-up
 
 ### TL;DR
