@@ -3,10 +3,10 @@
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 3, implementation
-- Current item Checkpoint 1 · replay and Infinity workload
-- Last verified code commit 150cb614
-- Next action Reuse offline single-player replay drivers and check scope before engine work
-- Remaining time 7h 37m 03s at 2026-12-30T01:22:57+01:00
+- Current item Checkpoint 2 · startup and long sessions
+- Last verified code commit 369a6f7a
+- Next action Check Stillfall and Serenity persistence, then lifecycle and startup work
+- Remaining time 6h 22m 32s at 2026-12-30T02:37:28+01:00
 
 ## Night of 29–30 December 2026
 
@@ -39,6 +39,9 @@ No online, Steam networking or matchmaking investigation.
 
 ID | Subsystem | File or symbol | Evidence | Impact | Tier | Risk | Proposed fix | Verification | Status
 ---|---|---|---|---|---|---|---|---|---
+N06 | Infinity and local versus | LocalVersusCameras.home and InfinityMode._calculatePieceCameraPosition | 241 prefix reads on stable board | repeated board traversal per draw | A | low | reuse only stable versioned summit with weak ownership | camera traces and local-versus-cameras | verified 369a6f7a
+N05 | Core | board.updatePiecePositionInGrid | 3,992 distinct objects for four falling cells | GC and frame pressure on deep cascades | A | moderate | move unchanged cells in overlap-safe order and construct newly visible or changed ones | board-piece-identity, randomized gravity, deterministic replays | verified cebd7c38
+N04 | Infinity | maintainInfinitySimulation | empty prefix cell read twice on 1,000-row boards | linear duplicate scan per tick | A | low | reuse exact top after expansion with empty-board clamp | state replay, deep expansion and tick benchmark | verified 33203336
 N03 | Breathwork | BreathworkChimes.bell, tone and _partial | 5 failing assertions including thrown bus lookup and retained voice after oscillator error | session interruption, retained gain graph and callback | A | low | own nodes before configuring them and release on failure or completion | breathwork-chimes injected Web Audio failures | verified 150cb614
 N02 | Local controls | GamepadController.rescan, poll, setRuntimeFocused | 4 failures after transient SecurityError | controls remain dead after focus or manual rescan | A | low | reinitialize hotplug listener on manual retry, rescan stopped loop on focus | gamepad-controller-ux with injected faults | verified 1849e497
 N01 | Odyssey | OdysseyStateManager.load and _keepUnreadableSave | 5 red cases including lost partial records and repeated backup writes | loss on autosave or re-entry | A | low | compare clear counts across migration including archives, guard backups and correct warning | odyssey-save-validation and migration tests | verified a74614cc
@@ -107,3 +110,35 @@ The bus was looked up outside the exception guard. Failure to start the second o
 #### Checkpoint 1
 
 All three full gates passed on their respective new changes. v03 at 01:22:36 had 33,848 passed, three existing skips, 1,049 s of tests and a 65 s build. Main closure 1,403 KB. Existing lint errors and warnings unchanged. Reattached after a tool connection interruption. No reversions. Tier B count zero. Next rank deep board scans, deterministic fixtures, local HUD work, scene lifecycle, data persistence and boot.
+
+### 2026-12-30T01:24:46+01:00 · N04
+
+Checkpoint 47ff0fd8 verified clean. Three red cases read a cell in the empty prefix twice per maintenance pass. findHighestOccupiedRow and calculateTopRow traversed the same unchanged board, separated only by possible row prepending and simulation camera synchronization. The display convention for a fully empty board is the last row. No cross-tick caching. Capture control before changing engine logic. Use the existing offline replay harness plus a narrow portable command for repeated 10,800-tick comparisons and a 995-step gravity fall.
+
+- 2026-12-30T01:29:19+01:00 · Captured controls at 47ff0fd8 before engine edits. Prior local longplay and deep-well drivers reused from /workspace/scratch/qa35/replays with today’s game sources. All before/after hashes matched. For each of canonical and asynchronous-clear paths 63,475 locks. Canonical showed zero of 52 cross-cadence mismatches. Legacy asynchronous clear showed 32 of 52 both before and after. No timing edits. Standard variable clock matched across versions at levels 1 and 40, seeds 17 and 8088. Nine 1,997-lock deep runs reached 1,000 rows via 96 expansions, digest 16896105.
+- First trial with a shared predicate for Array.some regressed the 1,000-row median from 14.361 to 37.175 µs. Discarded it before commit. The retained version shares an indexed scan. In three cases at 1,000 rows prefix reads fell from two to one. 377 tests passed across 32 files including golden fixtures and callback order.
+- Run `taskset -c 1 node --single-threaded --expose-gc scripts/bench-offline-simulation.mjs` from each checkout using the same script. Node 24, 7 runs per version alternating order. Each run warms one full workload, measures 10,800 60 Hz ticks or 200 two-wave cascades with a 995-step fall. Hash all serializable GameState fields except wall-clock start times plus RNG every simulated second, outside the timing loop. Seed 8088, 60/144/240 Hz and 4/29/60/7 ms irregular frames agree, all 14 runs. Standard aa8d69080427, Infinity 68cdfc30c4ec, cascade 2dbb1be2a334.
+- Medians of run medians and p99 in microseconds. Infinity 14.381 → 6.349 (−55.9%, ranges 14.301–14.832 and 6.279–6.730), p99 81.101 → 68.733 (−15.3%). Standard 1.032 → 1.011 and 3.585 → 3.465. Cascade 627.903 → 622.634 and 1,685.504 → 1,502.192. The latter two workloads are noise or overlapping. GC counts 5/4/53 respectively on both. Median heap deltas after forced GC in bytes 264,264 → 259,016, −115,456 → −111,240, −100,160 → −93,744. These include runtime and measurement noise. No heap savings or GPU performance claimed.
+
+- 2026-12-30T01:49:26+01:00 · 33203336 passed v04 with 33,851 tests, three existing skips, 1,003 s, build 63 s and all static gates. No new lint issues. The first prototype of the input tape topped out before the measurement window. The committed tape alternates direction and spaces hard drops to complete all 10,800 ticks. The no-top-out assertion stays in the CLI.
+
+### 2026-12-30T01:51:01+01:00 · N05
+
+InfinityHUD already change-detects numbers and the minimap checks board identity, version, blindness and geometry. Shifted to the fall loop. updatePiecePositionInGrid allocated another object per moved cell per row and traversed each shape twice. One four-cell fragment retained for inspection over 997 rows exposed 3,992 distinct cells. Ten single cells over 995 steps exposed 9,915. The only production call site is createGravityStep. Use no pooling or sharing across coordinates.
+
+- 2026-12-30T01:52:03+01:00 · 420 targeted tests across 36 files. Four-cell movement 3,992 → 4 distinct cells. Ten cells during 995 gravity steps 9,915 → 10. A seed-2135 differential run matched 56,762 projected positions, grids and movement masks across 1,500 boards plus 3,000 direct moves (zero IDs, blind changes, overhangs, horizontal clipping, reversal, replaced cells). Digest 0ec66dbb153b. Same canonical, asynchronous-clear and deep trajectories as N04 control.
+- Same 7-run CLI protocol against 33203336. Cascade median 645.239 → 526.953 µs (−18.3%, ranges 620.372–672.760 and 509.598–533.794), p99 1,651.856 → 1,375.505 µs overlaps. GC events 53 → 4 (−92.5%) per measured 200-resolve window. Retained bytes −93,760 → −91,888 are noise. Standard 1.032 → 1.032, Infinity 6.350 → 6.470 µs are noise.
+
+- 2026-12-30T02:12:04+01:00 · cebd7c38 passed v05 with 33,853 tests, three existing skips, 1,002 s. Build 61 s. Static gates passed at baseline.
+
+### 2026-12-30T02:14:32+01:00 · N06
+
+A frame loop probe at 240 Hz touched the same empty prefix cell 241 times in one inclusive second on an unchanged, versioned board. The camera target needs updated piece and landing state every frame, while the top occupied row depends only on the settled grid. Limit reuse to presentation, never spawn, clears, locks or expansion. Check replacement grids, version collisions and manual changes on dirty and unversioned states.
+
+- 2026-12-30T02:15:16+01:00 · 341 focused tests, state hashes unchanged. Four isolated cameras on seed 17–20 game states, different heights, tower move every 72 frames and grid replacement every 360. Node single-threaded CPU 1, simulated 240 Hz, 2,400 warm-up and 7,200 measured frames, nine runs per version alternating order. 100-row fixture median 1.592 → 0.581 µs for all four cameras (−63.5%), 1,000-row stress fixture 12.148 → 0.581 µs (−95.2%). p99 7.411 → 7.240 and 55.442 → 52.608 µs overlap. 28,800 binary camera positions per fixture matched (0a78d58c98b0 and 3e6490c98091). The same sequence through solo InfinityMode matched for both sizes (cfb37aa5521b, 3c74615fef72). Reads per stable 241 draws went from 241 to 1. Frame rendering and GPU excluded.
+
+- 2026-12-30T02:37:28+01:00 · 369a6f7a passed v06 with 33,857 tests, three existing skips, 1,117 s. Build 67 s. Static gates passed at baseline.
+
+#### Checkpoint 2
+
+Verified the six Tier A improvements and baseline comparison. No Tier B or reverts. The known cross-cadence difference remains confined to the forced legacy asynchronous path in this test. No gameplay or timing change proposed without a separate repro and decision. More work is needed on menu storage, Stillfall, startup, Electron ownership, scene shutdown, audio analysis and accessibility.

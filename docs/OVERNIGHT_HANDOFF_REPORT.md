@@ -24,3 +24,11 @@ Read AUTONOMOUS_OPTIMIZATION_AUDIT.md for current status and verification.
 - 150cb614 · A · Breathwork releases failed voices without disturbing active sounds. In 2,000 failed strikes, retained voices and volume subscriptions each fell from 2,000 to zero in stubs. 120 focused tests passed.
 
 Checkpoint 01:22 · 33,848 passed with the same three skips, production and post-build checks passed, no reversions. Check Odyssey reload, controller focus recovery and Breathwork output on a real device.
+
+- 33203336 · A · Infinity now scans the empty prefix once per tick. The seven-run median fell 14.381 → 6.349 µs, p99 81.101 → 68.733 µs for 1,000-row simulation. Fixed replay hashes matched at all tested cadences. Standalone benchmark in scripts/bench-offline-simulation.mjs.
+
+- cebd7c38 · A · Cascades reuse unchanged cells. Four cells over 997 rows used 4 objects instead of 3,992. Cascade median fell 645 → 527 µs, measured GC events 53 → 4. 56,762 randomized gravity snapshots matched.
+
+- 369a6f7a · A · Solo and four-seat Last Standing cameras reuse stable tower heights. 241 reads → 1 with matching camera position traces. 341 targeted tests passed.
+
+Checkpoint 02:37 · 33,857 passed, three existing skips, release checks and build passed at baseline. All six changes are Tier A. Test the tower view and a deep clear in addition to the earlier checks.
