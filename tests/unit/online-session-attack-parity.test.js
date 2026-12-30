@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
+import { checkPeerBoardAgreement } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
 import { seededRandom } from '../../src/utils/helpers.js';
 import {
@@ -436,6 +437,144 @@ describe('online attack parity with independent production loops', () => {
         expect(peer.network.packetStats.resyncRequestsSent).toBe(corrupt ? 1 : 0);
         expect(wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE, (m) => m.to === 'P1')).toBe(corrupt ? 1 : 0);
         expect(player.gameState.boardGrid).toEqual(remote.boardGrid);
+    });
+
+    async function lockBeforeGarbage() {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' });
+        await dropSequence([host], [0, 2, 6, 8, 0], 352);
+        host.network.setNetworkImpairment({ enabled: true, minDelayMs: 96, maxDelayMs: 96 });
+        peer.network.setNetworkImpairment({ enabled: true, minDelayMs: 320, maxDelayMs: 320 });
+
+        // Both O pieces use the centre columns. P1 locks before learning
+        // about the incoming row, then the host drops that O into its holes.
+        dropAtColumn(host, 4);
+        await advance(160);
+        dropAtColumn(peer, 4);
+        await advance(224);
+        const player = peer.getLocalPlayer();
+        const local = player.gameState;
+        const remote = host.players.get('P1').gameState;
+        expect(player.garbageQueue.getTotalLines()).toBe(1);
+        expect(local.lines).toBe(0);
+        return {
+            host, peer, player, local, remote,
+        };
+    }
+
+    it('replays a late settle once without pausing the next piece', async () => {
+        const {
+            host, peer, player, local, remote,
+        } = await lockBeforeGarbage();
+        const piece = local.currentPiece;
+        const cursor = local.randomGenerator.getState();
+        const events = vi.spyOn(peer, '_recordNetEvent');
+        await advance(352);
+        expect(remote.lines).toBe(1);
+        expect(local.lines).toBe(remote.lines);
+        expect(local.score).toBe(remote.score);
+        expect(local.boardGrid).toEqual(remote.boardGrid);
+        expect(local.currentPiece).toBe(piece);
+        expect(local.randomGenerator.getState()).toBe(cursor);
+        expect(player.garbageQueue.entries).toEqual([]);
+        expect(peer.resyncInputFrozen).toBe(false);
+
+        const seq = peer.inputSequence;
+        peer.sendInput('move', { direction: -1 });
+        expect(peer.inputSequence).toBe(seq + 1);
+        expect(piece.x).toBe(3);
+        await advance(1200);
+        expect(remote.currentPiece.x).toBe(piece.x);
+        expect(local.linesUntilNextLevel).toBe(remote.linesUntilNextLevel);
+        expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+        expect(local.lines).toBe(1);
+        expect(local.score).toBe(remote.score);
+        expect(host._attackSeq).toBe(1);
+        expect(events.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+        expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE, (m) => m.to === 'P1')).toBe(0);
+    });
+
+    it('matches a four-row late settle at a fixed-level boundary even on repeat delivery', async () => {
+        const {
+            host, peer, player, local, remote,
+        } = await lockBeforeGarbage();
+        const queue = host.players.get('P1').garbageQueue;
+        const first = queue.entries[0];
+        // Three supporting rows under the hole stop the O after one clear.
+        const rows = [first.holeMask, 1, 2, 4].map((holeMask, lineIndex) => ({
+            ...first, holeMask, lineIndex, isLastInBurst: lineIndex === 3,
+        }));
+        queue.entries.splice(0, 1, ...rows);
+        for (const board of [local, remote]) {
+            // Preserve the hard-drop points P1 has earned ahead of the host.
+            board.score += 6200;
+            board.lines = 14;
+            board.linesUntilNextLevel = 1;
+            board.lineClearCounts[1] = 14;
+        }
+        await advance(160);
+        expect(remote.lines).toBe(15);
+        expect(local.lines).toBe(14);
+        expect(player.garbageQueue.getTotalLines()).toBe(4);
+        const state = structuredClone(host.buildStateSnapshot());
+        state.snapshotSeq++;
+        const before = structuredClone(state);
+        const piece = local.currentPiece;
+        const { dropCounter } = local;
+        for (let i = 0; i < 2; i++) {
+            expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('agree');
+            expect(local.boardGrid).toEqual(remote.boardGrid);
+            expect(local.lineClearCounts[1]).toBe(15);
+            expect(local.linesUntilNextLevel).toBe(15);
+            expect(local.level).toBe(1);
+            expect(local.score).toBe(remote.score);
+            expect(local.currentPiece).toBe(piece);
+            expect(local.dropCounter).toBe(dropCounter);
+        }
+        expect(state).toEqual(before);
+    });
+
+    it.each([
+        ['wrong score', ({ view }) => { view.score++; }],
+        ['stale frame', ({ state, peer }) => { state.snapshotSeq = peer.snapshotSeq - 3; }],
+        ['different host epoch', ({ state }) => { state.migrationEpoch++; }],
+        ['wrong line total', ({ view }) => { view.lines++; }],
+        ['wrong level progress', ({ view }) => { view.linesUntilNextLevel--; }],
+        ['changed speed', ({ view }) => { view.dropInterval++; }],
+        ['changed cell', ({ view }) => { view.grid.at(-1)[4].type = 'L'; }],
+        ['unacknowledged input', ({ view }) => { view.lastInputSeq--; }],
+        ['wrong hole', ({ row }) => { row.holeMask = 1; }],
+        ['partial attack', ({ row }) => { row.lineIndex++; }],
+        ['old round', ({ row }) => { row.attackId = 'r0-a1'; }],
+        ['another attack', ({ state }) => { state.attackSeq++; }],
+        ['cancellation', ({ peer }) => { peer.matchConfig.garbageCancellation = 'full'; }],
+    ])('leaves a late settle to exact recovery with %s', async (_, change) => {
+        const {
+            host, peer, player, local, remote,
+        } = await lockBeforeGarbage();
+        // Inspect the completed lock before its snapshot reaches the peer.
+        await advance(160);
+        expect(remote.lines).toBe(1);
+        expect(local.lines).toBe(0);
+        const state = structuredClone(host.buildStateSnapshot());
+        const view = state.players.find((p) => p.steamId === 'P1');
+        change({
+            state, view, row: player.garbageQueue.entries[0], peer,
+        });
+        const recover = vi.spyOn(peer, '_requestResync');
+        const read = () => [
+            local.lines, local.score, local.linesUntilNextLevel, local.lineClearCounts,
+            local.boardGrid, local.lockedPieces, local.boardVersion, local.currentPiece,
+            local.dropCounter, local.randomGenerator.getState(), player.garbageQueue.entries,
+        ];
+        const before = structuredClone(read());
+        for (let i = 0; i < 3; i++) {
+            state.snapshotSeq++;
+            expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+        }
+        expect(recover).toHaveBeenCalledTimes(1);
+        expect(read()).toEqual(before);
     });
 
     it.each([2, 3])('checks the full fall past a delayed lift with an O at column %i', async (column) => {

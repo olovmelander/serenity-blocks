@@ -297,8 +297,27 @@ function matchesPredictedPose(view, local, trial, history, gap) {
         && JSON.stringify(pose.shape) === JSON.stringify(local.shape);
 }
 
-/** @param {Record<string, any>} board @param {any[]} rows */
-function replayGarbage(board, rows) {
+/**
+ * A line clear can come from the lift itself. Only credit it for one
+ * complete, previously queued attack with no other input or attack in flight.
+ * Notices alone do not prove which rows the host actually spent.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {any[]} rows
+ */
+function isCompleteBurst(game, state, rows) {
+    const seq = state.attackSeq;
+    return game._garbageDrainAll && Number.isSafeInteger(seq) && seq > 0 && seq === game._attackSeq
+        && Array.isArray(rows) && rows.length > 0 && rows.length <= VERSUS_MAX_PENDING_LINES
+        && rows[0]?.attackerId && rows[0].attackerId !== game.localPlayerId
+        && rows.every((row, i) => row?.attackSeq === seq && row.attackId === `r${game.roundGeneration}-a${seq}`
+            && row.attackerId === rows[0].attackerId && row.color === rows[0].color
+            && row.lineIndex === i && row.isLastInBurst === (i === rows.length - 1)
+            && row.variant === 'normal' && row.holeMask > 0 && row.holeMask < (1 << COLS) - 1);
+}
+
+/** @param {Record<string, any>} board @param {any[]} rows @param {boolean} settle */
+function replayGarbage(board, rows, settle) {
     if (!rows?.length || rows.length > board.boardGrid.length
         || !rows.at(-1).isLastInBurst || rows.some((e) => e.type !== 'line' || !e.attackId
             || !Number.isInteger(e.holeMask) || !e.color)) return null;
@@ -306,8 +325,17 @@ function replayGarbage(board, rows) {
     restoreBoardState(trial, {
         lockedPieces: board.lockedPieces.map((p) => ({ ...p, shape: p.shape.map((row) => row.slice()) })),
     }, { adoptBoard: true });
-    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: false });
-    if (!result?.success || result.topOut || result.overflowCells || result.settleClearedRows.length) return null;
+    if (settle) {
+        trial.level = board.level;
+        trial.score = board.score;
+        trial.lines = board.lines;
+        trial.linesUntilNextLevel = board.linesUntilNextLevel;
+        trial.disableLevelProgression = board.disableLevelProgression;
+        trial.lineClearCounts = { ...board.lineClearCounts };
+    }
+    const result = applyGarbage(trial, rows, { ...VERSUS_GARBAGE_OPTIONS, creditSettleClears: settle });
+    if (!result?.success || result.topOut || result.overflowCells
+        || result.settleClearedRows.length !== (settle ? 1 : 0)) return null;
     return trial;
 }
 
@@ -397,9 +425,15 @@ export function tryPeerBoardRepair(game, state, view) {
         || view.pieceCursor !== board.randomGenerator?.getState?.()
         || view.nextPieces?.length !== board.nextPieces.length
         || board.nextPieces.some((type, i) => type !== view.nextPieces[i])
-        || piece.type !== view.currentPiece.type
-        || board.level !== view.level || board.score !== view.score
-        || board.lines !== view.lines || board.linesUntilNextLevel !== view.linesUntilNextLevel) return false;
+        || piece.type !== view.currentPiece.type || board.level !== view.level) return false;
+
+    const settle = view.lines === board.lines + 1;
+    if (settle) {
+        if (rows !== queued || pending.length || view.garbagePending !== 0 || !isCompleteBurst(game, state, queued)
+            || view.lastInputSeq !== game.inputSequence || view.dropInterval !== board.dropInterval
+            || view.score <= board.score) return false;
+    } else if (board.score !== view.score || board.lines !== view.lines
+        || board.linesUntilNextLevel !== view.linesUntilNextLevel) return false;
 
     if (queued?.length === 0 && !rows?.length && state.attackSeq === game._attackSeq + 1
         && Number.isSafeInteger(state.attackSeq) && Array.isArray(view.grid)
@@ -422,17 +456,27 @@ export function tryPeerBoardRepair(game, state, view) {
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
     const lock = !rows?.length && queued?.length === 0 && Number.isSafeInteger(state.attackSeq)
         && state.attackSeq === game._attackSeq ? replayGravityLock(game, board, view.lastInputSeq) : null;
-    const trial = lock?.trial ?? replayGarbage(board, rows);
+    const trial = lock?.trial ?? replayGarbage(board, rows, settle);
+    if (!trial) return false;
+    if (settle && (trial.score !== view.score || trial.lines !== view.lines
+        || trial.level !== view.level || trial.linesUntilNextLevel !== view.linesUntilNextLevel)) return false;
     // For a verified gravity lock all outstanding inputs belong to the
     // previous piece. Leave them in history until the real ACK arrives.
     const gap = lock ? 0 : game.inputSequence - view.lastInputSeq;
-    if (!trial || !sameWell(trial.boardGrid, view.grid)
+    if (!sameWell(trial.boardGrid, view.grid)
         || !matchesPredictedPose(view, piece, trial, game.inputHistory, gap)) return false;
 
     if (announcements.get(player)?.sequence === state.attackSeq) announcements.delete(player);
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
         adoptBoard: true, mirrorGrid: true, keepCurrentPiece: true,
     });
+    if (settle) {
+        // Use the replay's credit once. Only the host routes the resulting attack.
+        board.lines = trial.lines;
+        board.score = trial.score;
+        board.linesUntilNextLevel = trial.linesUntilNextLevel;
+        board.lineClearCounts = trial.lineClearCounts;
+    }
     consumedAhead.delete(player);
     markBoardDirty(board);
     if (lock) {
