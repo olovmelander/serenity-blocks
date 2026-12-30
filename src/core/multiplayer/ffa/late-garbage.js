@@ -380,7 +380,7 @@ function matchesPredictedPose(view, local, trial, history, gap) {
 
 /**
  * A line clear can come from the lift itself. Only credit it for one
- * complete, previously queued attack with no other input or attack in flight.
+ * complete, previously queued attack with no other attack in flight.
  * Notices alone do not prove which rows the host actually spent.
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
@@ -652,8 +652,19 @@ export function tryPeerBoardRepair(game, state, view) {
     const settle = view.lines === board.lines + 1;
     if (settle) {
         if (rows !== queued || pending.length || view.garbagePending !== 0 || !isCompleteBurst(game, state, queued)
-            || view.lastInputSeq !== game.inputSequence || view.dropInterval !== board.dropInterval
-            || view.score <= board.score) return false;
+            || view.dropInterval !== board.dropInterval || view.score <= board.score) return false;
+        // A single turn can cross the host's line credit. Leave it unacknowledged.
+        // Below, require exact credit and replay the tap on the corrected well
+        // with no kick, obstruction or change to the live piece.
+        if (view.lastInputSeq !== game.inputSequence) {
+            const tap = game.inputHistory?.at(-1);
+            if (game.inputSequence !== view.lastInputSeq + 1 || tap?.type !== 'rotate'
+                || !['left', 'right'].includes(tap.data?.direction) || !board.lastMoveWasRotation
+                || board._deferredHardDrop || board.inputQueue?.length || game._desyncCount
+                || piece.y !== view.currentPiece.y || piece.rotation === view.currentPiece.rotation
+                || queued.length !== 1 || game._peerConsumedBursts?.size !== 0
+                || queued[0].color !== game.players.get(queued[0].attackerId)?.color) return false;
+        }
     } else if (board.score !== view.score || board.lines !== view.lines
         || board.linesUntilNextLevel !== view.linesUntilNextLevel) return false;
 
