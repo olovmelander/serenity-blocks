@@ -1,5 +1,68 @@
 # Overnight handoff
 
+## 30 December 2026 · Keeping control when late garbage clears a line
+
+### TL;DR
+
+- The reported 1,536 ms freeze disappeared in the matched four-player replay. The affected player's worst interruption fell to 704 ms over three games.
+- Only the host had counted a line cleared by late garbage. The peer can now prove and apply exactly one missed clear without stopping to download a board.
+- On 16 fresh connections, 15 players paused within 1.5 seconds of the first matching situation before the fix. None paused in that window after it. All 77 corrections matched the host and preserved the piece and gravity clock.
+- Across all 96 four-player scenarios the longest hold fell to 1,408 ms, but the count over a second rose from 34 to 36. Long freezes remain a release risk.
+- All 33,998 executed tests passed, with three existing skips. All 1,260 published results per version agreed. Verify on real Steam relays.
+- Local code `bf664ff2` on `codex/serenity-smoothness-2026-12-30`. Started at `6c277fe8`. No push or deployment.
+
+### Before versus after
+
+The replay counts milliseconds without control when the player was alive and had a playable piece. The four-player tests used the same seeds, two rematches and three two-minute games per connection. Each sender had 2 Mbps upload with 80–240 ms one-way delay, loss, bursts, duplicates and reordering. These are simulated sessions. The results cannot measure desktop FPS or predict a particular relay.
+
+| Measure | Before | After |
+|---|---:|---:|
+| Reported P2 incident | 1,536 ms | No hold |
+| Total P2 time without control on this link | 2,816 ms | 2,160 ms |
+| All seats on this same link | 17,248 ms | 19,696 ms |
+| All 96 links, holds | 4,162 | 3,982 |
+| All 96, active time | 1,810.304 s | 1,713.488 s |
+| All 96, p95 / p99 | 752 / 992 ms | 736 / 992 ms |
+| All 96, holds over one second | 34 | 36 |
+| All 96, stale placement rejections | 88 | 77 |
+| All 96, predicted final boards with different rows | 373 | 358 |
+| Fresh 16, active time | 305.520 s | 268.304 s |
+
+Total time without control fell by 4.0% on the original 80 scenarios and by 12.2% on the fresh 16. The overall 5.35% difference is small. A changed input can affect every subsequent attack and simulated packet loss. Results varied across connections. Final board predictions can differ despite agreement on published results.
+
+### Completed improvement
+
+**Multiplayer recovery · `bf664ff2` · Tier B.** `src/core/multiplayer/ffa/late-garbage.js` replays one known incoming attack on a copy of the peer's board. It keeps the result only when the score, lines, progress, cells, piece connections, garbage colours, input sequence and piece state match the host. Ambiguous cases still request full recovery. No extra packets, changes to game rules or reductions in visual quality.
+
+In the original incident the host had to finish the player's cascade, then retransmit the board twice. Correcting four late rows 496 ms before the pause avoided that transfer. The host and peer agreed at four consecutive placements when compared after the same inputs. Fifteen new tests cover valid and rejected corrections in `tests/unit/online-session-attack-parity.test.js`.
+
+### Verification
+
+- All 202 focused tests, 20 partition cases, 84 migration and recovery cases per protocol and both snapshot refresh checks passed.
+- The two-, four- and eight-player tests covered 315 rounds and 210 rematches per version. No stuck finish, failed send, decode failure or outstanding callback after 20 simulated seconds. I reran the cross-protocol checks after editing a running QA wrapper caused a shell error. All 18 scenario summaries matched exactly.
+- Type, architecture, lifecycle, boundary, release and CI lint checks passed. Both changed files are clean. The repository lint count remains at its existing 31-error baseline with 2773 warnings. Standard and Infinity results over 10,800 ticks each and the deep cascade matched the original code byte for byte.
+- Vite built in 75 seconds. The main script was 1,256.73 kB (376.33 kB gzip). Entry and main static closures were 12 and 1,249 KB. Boot, IP and local Pages artifact checks passed. Eleven mixed-import warnings remain, and Shifting Sands and Odyssey reveal exceed 1,700 kB.
+
+### First checks on a gaming PC · 12 minutes with the clients ready
+
+1. **Five minutes.** Use four Steam players in timed FFA, level 1, two minutes, cancellation off. Play on the usual High settings. Hard-drop while two opponents clear lines. Move the next piece immediately. Compare the host and recipient after each lock for a single score award and matching rows. Watch for a stuck piece, a garbage meter rebound or extra attack.
+2. **Four minutes.** Rematch twice, including one game with cancellation on. Confirm no prior-round rows return. On a poor connection let the host leave during a cascade. Check that the successor publishes one result and clients regain control.
+3. **Three minutes.** Try a level 9 duel with level progression. Send quick rotations and drops near the floor. Check for late moves reaching the wrong piece. Capture both views and logs with timestamps if an input stalls or a score diverges.
+
+If a regression is confirmed, isolate this one change with `git revert bf664ff2` on a local review branch.
+
+### Remaining work in priority order
+
+1. Trace the two remaining 1,408 ms holds. Link 3800087 missed a single row across successive attacks. Link 8353876 missed two three-row bursts while the peer entered another cascade. The accompanying archive includes a reproduction command and traces for both.
+2. Reproduce the improvement and remaining delays over actual Steam relays. Keep reliable board delivery and migration rules intact.
+3. Investigate stale movement at high speed. In the protocol 1 level 9 duel on 1217, rejections rose from 89 to 103. None targeted a corrected placement. Verify the input and host clocks before changing the rejection rule.
+4. Align predicted end boards by command and placement, and account for validation failures by reason.
+5. Check packaged Electron on a release machine. The binary was unavailable offline. Release configuration still needs a Steam AppID and privacy contact. No hardware frame-rate or rendering claims.
+
+Detailed evidence and commands are in `docs/AUTONOMOUS_OPTIMIZATION_AUDIT.md`. The archive contains the local Git bundle and replay tools. No game change was reverted. Use `git log -1 --oneline` for the latest report checkpoint.
+
+---
+
 ## 30 December 2026 · Recovering during a burst of lost replies
 
 ### TL;DR
