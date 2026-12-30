@@ -2,11 +2,11 @@
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
-- Current phase 3, implementation
-- Current item Checkpoint 6 · all code verified
-- Last verified code commit cf5142c3
-- Next action Refresh handoff, confirm offline controls and count remaining rendering resources. Start final verification no later than 08:15.
-- Remaining time 0h 55m 57s at 2026-12-30T08:04:03+01:00
+- Current phase 4, complete
+- Current item Morning handoff ready
+- Last verified code commit 865e9ae8
+- Next action Run the 14-minute PC checklist in OVERNIGHT_HANDOFF_REPORT.md. For a later session start with git status and the latest local history.
+- Remaining time 0h 01m 49s at 2026-12-30T08:58:11+01:00
 
 ## Night of 29–30 December 2026
 
@@ -39,6 +39,7 @@ No online, Steam networking or matchmaking investigation.
 
 ID | Subsystem | File or symbol | Evidence | Impact | Tier | Risk | Proposed fix | Verification | Status
 ---|---|---|---|---|---|---|---|---|---
+N21 | Renderer | WebGLRenderer.addLayer, start and stop | handle zero left two frame callbacks then one after stop | possible duplicate rendering after handle wrap | A | low | use explicit absence sentinel | shared-renderer-restore and stub GL counters | verified 865e9ae8
 N20 | Frame pacing | FrameRateController hybrid loop | five red cases including two outstanding drivers | double scheduling or displaced first draw on rapid restart | B | medium | reuse one driver per active run and invalidate retired work | frame-rate-controller-loop-ownership and timing traces | verified cf5142c3
 N19 | Breathwork | BreathworkAudioManager._loadAudio, _drainPreloads and destroy | three failed setup or cleanup cases | stuck shared promise, missed preloads and incomplete teardown | A | low | settle each failed load once and keep draining the queue | breathwork-audio-lifecycle | verified 56a39136
 N18 | Phaser | BackgroundScene.create | 200 stacked callbacks and a stale driver after failure | repeated cleanup and broken scene after restart | A | low | per-activation shutdown and destroy cleanup | background-scene-lifecycle | verified c4fa978d
@@ -260,3 +261,164 @@ Baseline traces cover both timer and display sync with 12,000 frames per case at
 #### Checkpoint 6
 
 All twenty improvements are committed. N10 and N20 are independent Tier B changes. Priorities shift to full diff review, resource ownership checks, a matched run against the original simulation and final production checks. No remaining gate failures. Hardware and native packaging remain outstanding.
+
+### 2026-12-30T08:07:31+01:00 · N21
+
+Checkpoint a2ae7f6e verified. Shared renderer control with two layers, followed by external ownership and cleanup, produced pending callback counts of 1/0/0 for handle 1 but 2/1/1 for handle 0 on both 5f7c1100 and cf5142c3. Two Vitest checks failed including explicit restart. This is a handle bookkeeping issue. Tier A because the invariant is exactly one outstanding request or none and no render or update path is modified. Browser frequency of a zero request ID is unknown. Use null as the only absent value.
+
+#### Additional lifecycle coverage
+
+- Disposable Three r187 objects with stubbed rendering in BaseTheme. 512 heavy owners with three starts each and 128 additional failed starts. 1,664 each of geometries, textures, targets, composers, passes, renderer stubs, subscriptions, timers of each type, frames and resize handlers. 3,328 materials and 1,536 settings handlers. All released once. No shared renderer disposal.
+- A synthetic light subclass that relies on BaseTheme alone left one renderer, composer, target and subscription per owner at terminal cleanup. The two actual light classes in the 63-entry registry override that path. Tested Tornado and Voltage Storm cleanup 512 times each with injected world, renderer, canvas, scene, subscription and surface stubs. Each retired once including 256 primary and 256 fallback post paths per class. No leak demonstrated in shipped light themes. Check ownership before adding a light subclass with custom resources.
+- Real Phaser TweenManager and SharedEffects in 2,000 start/shutdown cycles with alternating effect-first and scene-first cleanup. 1,000 zoom tweens removed, 1,000 destroyed, 10,000 sibling tweens destroyed, correct resting zoom and no remaining manager entries or listeners.
+- A stub WebGL context with real shared renderer cycled Wolfhour resource setup, a canvas quad and surface clearing 500 times with 125 loss/restoration events and 720p/1080p resizes. Seven draw calls recovered each time. Programs 252 created, 2 deleted and 250 invalidated on loss. Shaders 504/504/0, buffers 11,502/9,002/2,500 and textures 625/500/125. No live handles. These CPU counters say nothing about driver memory, shaders or pixels.
+
+- 2026-12-30T08:08:04+01:00 · Phase 4 begins. No further implementation planned. At the current 19–21 minute duration for a full gate set, this leaves time for another full test run if needed. The 153 focused renderer, lifecycle and transition checks passed. Both handle cases now give 1/0/0. Stub context budgets, draw counts, deterministic hashes and direct ESLint checks matched their controls.
+
+- 2026-12-30T08:28:18+01:00 · 865e9ae8 passed v21, the final gate run. 33,920 passed across 1,759 files with no failures and 3 original skips. Build and post-build passed. No new lint issues. The independent WebGL owner now retires handle zero and never schedules a second request when another layer is added.
+
+### 2026-12-30T08:40:53+01:00 · Original versus final
+
+The fresh source control is the same working source snapshot with every changed runtime module replaced by its exact 5f7c1100 blob. The new odyssey-catalog.js is absent there. Diff paths checked. The comparison uses the same Node installation and benchmark drivers on both sides. No device clocks or test profiles reused.
+
+Eleven interleaved pairs on CPU 1 with scripts/bench-offline-simulation.mjs. Median of run medians and p99 in microseconds, ranges in parentheses. GC counts per measured window, heap delta in bytes after forced collections. All 22 runs reproduced the three original state digests.
+
+Workload | Median before → after | p99 before → after | GC | Retained bytes
+---|---|---|---|---
+Standard | 1.041 (1.011–1.543) → 1.042 (1.001–1.152) | 4.096 (3.375–52.468) → 4.417 (3.304–32.779) | 4 → 4 | −115,456 → −109,112
+1,000-row Infinity | 14.562 (14.292–15.082) → 6.470 (6.279–6.610) | 83.394 (80.149–111.295) → 69.734 (64.346–75.372) | 5 → 5 | 264,264 → 258,856
+995-step cascade | 666.561 (624.288–715.093) → 530.218 (511.470–732.309) | 1,810.891 (1,401.042–2,333.778) → 1,389.355 (1,138.362–1,882.288) | 53 → 4 | −99,856 → −91,888
+
+Infinity median −55.6%, p99 −16.4%. Standard timing is noise. Cascade median and p99 ranges overlap in the final series so rely on the cell and GC counts. Retained deltas include the timing instrument and GC variance. No memory or FPS claim from these.
+Nine alternating camera pairs. Four 1,000-row cameras fell from 11.677 to 0.561 µs median. At 100 rows 1.523 to 0.561 µs. Binary traces matched. Seven uninstrumented four-player local pairs repeated the GC reductions at all three cadences. At 240 Hz median 0.181 to 0.170 and p99 8.813 to 8.432 µs are noise. Separate instrumentation again found 43,200 options to 1 and 259,201 callbacks to 7, identical 10,800-tick traces. Board and command digests from N14 matched original and final at all six configurations.
+
+Long replays and deep states matched both the pre-optimization control and the original source. An extra raw log comparison initially included host execution times in the deep replay. Only three timing summaries differed. Verified every state field separately and retained the original assertions. A supplemental serial run of 515 offline files shuffled with seed 8088 reported 7,638 passed, 0 failed. The outer login shell returned 1 on explicit exit. Reproduced that wrapper issue with just set -e and exit 0. All 22 changed test files returned runner status 0 with 339 passes. Repeat the wider selection with explicit status logging.
+
+### 2026-12-30T08:55:30+01:00 · Final verification at 865e9ae8
+
+- Started phase 4 at 08:08:04. Source and build gates ran from 08:08:06 through 08:28:05. No changes to the verified code since. AMD EPYC 9V45 cloud CPU with four CPU quota, Linux x64 and Node v24.22.3. Identical offline command list to the baseline above. Total gate elapsed 1,199 s. Time observations serve scheduling only.
+- Typecheck 12 s. TS ratchet below one second, 255 pragmas at baseline. Lint 81 s at 56 existing errors and 2,773 warnings, 0 fatal. Architecture 1 s, lifecycle 4 s without obvious static issues. Boundary checks 6 s, no violations, 2,685 modules and 10,201 dependencies compared with 2,684 and 10,199. No baseline changes.
+- Full suite 1,023 s, 33,920 passed in 1,759 files. 88 additional passing tests and zero failures. Sorted skipped test names identical to the original three. Supplemental offline 515-file run shuffled with seed 2135 and two workers passed 7,638 tests, 299.43 s and explicit runner status 0. No suppression, removed assertions, new skip or regenerated goldens.
+- Budget harness checks passed in under one second. Its intentional failing examples correctly exercise rejection. No committed steady-state baseline. Release gate 1 s, 64 palettes, 11 passing tests. Warnings for missing release AppID and privacy contact remain.
+- Build 62 s. Boot and Pages each under a second, IP scan 6 s. Main 1,305.85 kB and 388.30 kB gzip. Static entry 3 chunks 12 KB. Static main 4 chunks 1,297 KB. JS boot code shrank 107.55 kB and gzip 18.34 kB. Eleven mixed-import warnings. Odyssey gameplay reveal 2,295.31 kB, up 21.22 kB. Shifting Sands 1,971.19 kB unchanged. These remain above the warning limit. Artifact 614,891,982 bytes. No startup latency inferred. Root dist untouched. No deployment.
+- Node syntax check on electron/main.js passed. Offline electron/dist, Electron cache and electron-builder cache absent. No downloads or packaging. Browser images, WebGPU device behavior, real audio and controller tests remain unverified. Local test plan in [morning handoff](OVERNIGHT_HANDOFF_REPORT.md).
+- 08:50–08:53. Independently verified both Tier B rollback paths. Checked each reverse patch with git apply --reverse --check. No later changes to either commit's file set. Created two isolated copies of the final source, each with only that candidate's files at its parent versions. Both passed typecheck, 385 applicable focused tests, the three simulation digests and a production build including boot closure. Without N10 main was 1,414.81 kB. Without N20 main was 1,305.45 kB. Removed both copies. No history changes. No subsequent code depends on either commit.
+- Reviewed the cumulative diff from 5f7c1100. 32 runtime and tooling files plus 22 test files, with 2,240 insertions and 460 deletions excluding docs. Test deletions were two replaced import lines. No lockfile or manifest changes. No individual theme or chapter modifications, GPU flags, online code changes, new runtime requests or Electron permission changes. The two docs did not exist in the starting tree. Seven previous documentation checkpoints are in this branch's history.
+
+#### Extended stress
+
+The seven additional seed, maximum simulated seconds and level triples were (20261230, 3600, 1), (99991, 600, 5), (84123, 420, 10), (1, 180, 13), (4294967295, 60, 40), (18482, 60, 65), (7, 120, 18). Solo, Infinity and four human seats, stopping at game over or the duration limit. Each 60 Hz recorded tape replayed at 30, 60, 144, 240 and 400 Hz. Raw outcome logs matched the original source byte for byte. 300,300 more canonical locks and 297,090 in the diagnostic set per version. Combined with N04, 363,775 and 360,565 respectively. Seed 20261230 Infinity reached 216,000 ticks with 6,842 lines cleared and 220 secondary waves in the reference run. No claim of an hour of real-time rendering.
+
+Six seed differential gravity checks across 9,000 randomized boards and 18,000 direct moves matched all projected states. Seed, snapshots and SHA-256 prefix follow.
+
+| Seed | Snapshots | Prefix |
+| --- | ---: | --- |
+| 2135 | 56,762 | 0ec66dbb153b |
+| 3735928559 | 56,452 | c627ef73350a |
+| 8088 | 55,899 | 760166879ece |
+| 0 | 55,574 | d42b4593e003 |
+| 20261230 | 56,595 | ceec4a0b1ed1 |
+| 4294967295 | 56,370 | 020cfb0a3358 |
+
+#### Reproduction
+
+The core commands are portable within a materialized checkout with the same dependencies. Use the same candidate script by absolute path in both checkouts. In a separate build directory after npm run build, follow the Pages workflow and copy reports/gravity-bot-rebuild/blind-review.html to dist/playtests/opponent-movement.html before the artifact checks. The checkout here used the identical verified blob from local storage.
+
+```sh
+npm test -- --maxWorkers=2 --no-cache --reporter=verbose
+node --single-threaded scripts/bench-offline-simulation.mjs --verify-only
+taskset -c 1 node --single-threaded --expose-gc scripts/bench-offline-simulation.mjs
+node --single-threaded scripts/bench-board-frames.mjs --digest --cases solo1,local4 --hz 60,144,240 --repeats 2 --warm 5 --seconds 12
+node --check electron/main.js
+```
+
+Additional probes are temporary session fixtures outside Git. Their cloud path may disappear when this environment expires. They depend on the precise checkout as the working directory. The core replay, Phaser digest and regression tests above remain in Git. From this workspace, run the following individual commands to inspect the probe results again.
+
+```sh
+D=/workspace/scratch/offline-20261230
+node "$D/replay/longplay.mjs" 17 300 1
+node "$D/replay/longplay.mjs" 20261230 3600 1
+node "$D/replay/deep.mjs" 3 legacy,fixed,canonical
+node "$D/replay/variable.mjs" 600
+node "$D/bench/gravity.mjs"
+node --expose-gc "$D/bench/holds.mjs"
+node "$D/bench/loop.mjs"
+node "$D/bench/camera.mjs"
+node "$D/bench/camera-solo.mjs"
+node --single-threaded --expose-gc "$D/bench/local.mjs" --trace
+node "$D/bench/chimes.mjs" src/ui/effects/breathwork-chimes.js
+node "$D/bench/fx.mjs"
+node "$D/bench/tween-owners.mjs"
+node "$D/bench/three-owners.mjs"
+node "$D/bench/active-light.mjs"
+node "$D/bench/shared-stress.mjs"
+node_modules/.bin/vitest run --maxWorkers=2 --sequence.shuffle.files --sequence.seed=2135 --no-cache $(cat "$D/tests/qual-offline.paths")
+```
+
+#### Diagnostic only · two clock sources
+
+The earlier “asynchronous clear” label describes the requested diagnostic flag. SinglePlayer fixed runtime sets useFixedCascade to true on start for both solo paths. Local fixed ticks in this diagnostic can deliberately leave it false. All 32 of 52 earlier differences and 112 of 168 additional differences were local seat comparisons in this unsupported combination. The normal canonical path had zero differences across all 220 comparisons. Both versions matched for each individual input tape and frame schedule.
+
+In src/core/physics.js waitUntil completes on a display callback, so the tick when a new piece appears depends on which display update crosses that deadline. In src/core/game-modes/local-multiplayer-loop.js configureLocalMultiplayerSimulationClock already pairs fixed ticks with fixed cascades. Keep that pairing. If alternate clocks are proposed, compare lock, hold, clear, spawn and input disposition traces against the fixed control first. Changing visible delays or the first legal input frame would require an explicit gameplay decision. No gameplay fix made.
+
+Runnable negative control from the repository root on Node 24, derived from tests/unit/fixed-tick-no-clear-spawn.test.js. Dropping on tick 1 gave a constant result in each configuration and did not reveal the difference. Dropping on tick 2 crossed the 30 Hz grouping boundary. On both revisions, the canonical spawn ticks were [14,14,14,14] and the intentionally mixed ticks were [12,13,13,13].
+
+```sh
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { GameState, hardDrop, spawnPiece } from './src/core/game.js';
+import { rebuildBoardGridFromPieces } from './src/core/board.js';
+import * as loop from './src/core/game-modes/local-multiplayer-fixed-tick.js';
+
+async function measure(hz, fixed) {
+    let ms = 0;
+    const queue = [];
+    globalThis.performance = { now: () => ms };
+    globalThis.window = { requestAnimationFrame: fn => queue.push(fn) };
+    const state = new GameState();
+    state.useFixedCascade = fixed;
+    state.randomGenerator = () => 0.5;
+    state.nextPieces = [...'OTISZJLOTI'];
+    spawnPiece(state);
+    state.lockedPieces = [{
+        type: 'I', shapeKey: 'I', shape: [Array(9).fill(1)], color: '#fff',
+        x: 0, y: state.boardGrid.length - 1, rotation: 0, pieceId: 100,
+    }];
+    Object.assign(state.currentPiece, { shape: [[1]], x: 9, y: 0 });
+    rebuildBoardGridFromPieces(state.lockedPieces, state.boardGrid);
+    const rt = loop.createLocalMultiplayerFixedTickRuntime();
+    const ownership = loop.startLocalMultiplayerFixedTickRuntime(rt, { players: [state, new GameState()] });
+    const spawns = [];
+    const callbacks = { spawnPiece() { spawns.push(state.simFrame); return spawnPiece(state); } };
+    const options = {
+        ownership,
+        shouldAdvancePlayer: i => i === 0,
+        getPhysicsCallbacks: () => callbacks,
+        advanceInput(i, { tick, emit }) { if (tick === 2) emit({ action: 'hardDrop' }); },
+        applyInput: () => hardDrop(state, null, callbacks, { fixedTick: true, inputPhase: true }),
+    };
+    for (let frame = 1; frame <= hz; frame++) {
+        ms = 1000 * frame / hz;
+        for (const fn of queue.splice(0)) fn(ms);
+        await new Promise(setImmediate);
+        loop.runLocalMultiplayerFixedTicks(rt, 1000 / hz, options);
+    }
+    assert.equal(state.lines, 1);
+    assert.equal(spawns.length, 1);
+    return spawns[0];
+}
+for (const fixed of [true, false]) {
+    const ticks = [];
+    for (const hz of [30, 60, 144, 240]) ticks.push(await measure(hz, fixed));
+    console.log({ fixed, ticks });
+    if (fixed) assert.equal(new Set(ticks).size, 1);
+    else assert.ok(new Set(ticks).size > 1);
+}
+JS
+```
+
+### 2026-12-30T08:58:11+01:00 · Closeout
+
+A further production build with the reports included took 81 s. Boot, IP and Pages checks passed again. The sorted Vite asset listings were identical to the full gate run (SHA-256 db41e0e0406e588b5179b9b933258d21973d8ef87a4141333f45cef5e5be9460). Distribution byte counts matched. The test in the diagnostic section ran directly from this document and returned the recorded ticks. All 21 verified commit references and both Tier B tags agree with Git. There were 16 fix and 5 performance commits. No WIP, failed Git checkpoints or reversions. Only these two documents changed after 865e9ae8.
+
+Removed isolated builds, control sources, generated logs and temporary profiles. Kept only the documented session probes and input manifest in cloud scratch space outside the checkout. No deployment, publication or remote updates. The final docs commit is identified by git log -1 --oneline. Next priorities are the two Tier B checks, hardware baselines, input and audio device recovery, packaged desktop verification, and guarding the cascade clock pairing. See the morning report for the precise steps.
