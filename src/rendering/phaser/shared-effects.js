@@ -231,11 +231,19 @@ export class SharedEffects {
         const grid = this.scene?.gameState?.boardGrid || this.scene?.gameState?.board;
         if (!Array.isArray(grid)) return;
         // The cleared rows (full now) are leaving; everything else is where it starts.
-        const snap = new Map();
-        grid.forEach((row, r) => {
-            if (!row || row.every(Boolean)) return;
-            row.forEach((cell, c) => { if (cell && cell.id !== undefined) snap.set(`${r},${c}`, cell.id); });
-        });
+        // Save IDs, never live cells. Only allocate a row for surviving blocks.
+        // Coordinates index directly even on a 1,000-row Infinity board.
+        const snap = new Array(grid.length);
+        for (let r = 0; r < grid.length; r++) {
+            const row = grid[r];
+            if (!row || row.every(Boolean)) continue;
+            for (let c = 0; c < row.length; c++) {
+                const cell = row[c];
+                if (!cell || cell.id === undefined) continue;
+                if (!snap[r]) snap[r] = new Array(row.length);
+                snap[r][c] = cell.id;
+            }
+        }
         const now = this._now();
         this._settle = {
             snap,
@@ -250,13 +258,24 @@ export class SharedEffects {
     /** How far a piece has fallen since the wave's snapshot (0 when it has not). */
     _fallenSince(snap, piece) {
         if (!piece?.shape || piece.pieceId === undefined) return 0;
-        const cells = [];
-        piece.shape.forEach((row, ry) => row.forEach((v, rx) => {
-            if (v > 0) cells.push([piece.y + ry, piece.x + rx]);
-        }));
-        if (!cells.length) return 0;
+        const {
+            shape, pieceId, x, y,
+        } = piece;
+        // A slow frame can skip several rows. Match the whole shape at the
+        // nearest prior position without constructing coordinate pairs or keys.
         for (let k = 0; k <= 40; k++) {
-            if (cells.every(([r, c]) => snap.get(`${r - k},${c}`) === piece.pieceId)) return k;
+            let matches = true;
+            for (let ry = 0; ry < shape.length && matches; ry++) {
+                const row = shape[ry];
+                const origin = snap[y + ry - k];
+                for (let rx = 0; rx < row.length; rx++) {
+                    if (row[rx] > 0 && origin?.[x + rx] !== pieceId) {
+                        matches = false;
+                        break;
+                    }
+                }
+            }
+            if (matches) return k;
         }
         return 0;
     }
