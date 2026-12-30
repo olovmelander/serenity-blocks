@@ -60,3 +60,11 @@ Checkpoint 05:14 · Full suite 33,896 passed with the original three skips. Main
 - f1a17dd8 · A · Records keeps Tab inside the sheet and recovers after Settings if the original action became disabled. Four red tests fixed, 83 focused checks passed.
 
 Checkpoint 06:39 · Full suite 33,907 passed with the original three skips. Main 1,305.15 kB. All 17 changes locally committed, no reverts.
+
+- c4fa978d · A · Phaser background restarts leave zero stale destroy callbacks after 200 cycles. Failed starts stop drawing and can retry.
+
+- 56a39136 · A · Breathwork releases failed media loads and recovers slots for later clips. Eight cancelled requests all settle despite failed resets.
+
+- cf5142c3 · B · The shared hybrid loop keeps a single timer and draw after rapid restarts. Eight timing traces matched. Exercise Standard, pause, restart and Odyssey duel at and above refresh. Roll back with git revert cf5142c3.
+
+Checkpoint 08:04 · 33,918 passed with 3 existing skips, 67 s build. Two independent Tier B changes. No reverts. The interrupted High Coast test passed alone and the next three full suites passed.

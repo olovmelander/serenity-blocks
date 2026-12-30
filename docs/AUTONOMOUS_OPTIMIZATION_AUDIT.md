@@ -3,10 +3,10 @@
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 3, implementation
-- Current item Checkpoint 5 · long-session reliability
-- Last verified code commit f1a17dd8
-- Next action Stress theme manager and scene error paths, then prioritize high-impact remaining offline failures.
-- Remaining time 2h 20m 44s at 2026-12-30T06:39:16+01:00
+- Current item Checkpoint 6 · all code verified
+- Last verified code commit cf5142c3
+- Next action Refresh handoff, confirm offline controls and count remaining rendering resources. Start final verification no later than 08:15.
+- Remaining time 0h 55m 57s at 2026-12-30T08:04:03+01:00
 
 ## Night of 29–30 December 2026
 
@@ -39,6 +39,9 @@ No online, Steam networking or matchmaking investigation.
 
 ID | Subsystem | File or symbol | Evidence | Impact | Tier | Risk | Proposed fix | Verification | Status
 ---|---|---|---|---|---|---|---|---|---
+N20 | Frame pacing | FrameRateController hybrid loop | five red cases including two outstanding drivers | double scheduling or displaced first draw on rapid restart | B | medium | reuse one driver per active run and invalidate retired work | frame-rate-controller-loop-ownership and timing traces | verified cf5142c3
+N19 | Breathwork | BreathworkAudioManager._loadAudio, _drainPreloads and destroy | three failed setup or cleanup cases | stuck shared promise, missed preloads and incomplete teardown | A | low | settle each failed load once and keep draining the queue | breathwork-audio-lifecycle | verified 56a39136
+N18 | Phaser | BackgroundScene.create | 200 stacked callbacks and a stale driver after failure | repeated cleanup and broken scene after restart | A | low | per-activation shutdown and destroy cleanup | background-scene-lifecycle | verified c4fa978d
 N17 | Accessibility | sheet-input.js installSheetInput | four red focus cases | Tab can escape Records or return to an unavailable control | A | low | filter browser tab stops separately from directional candidates | sheet-keyboard-focus and gamepad navigation | verified f1a17dd8
 N16 | Input | InputController and GamepadController fixed holds | old boards live after adapter detach | deep boards pinned if keyup is lost | A | low | retain only live release targets, keep physical latches | keyboard and gamepad fixed input adapters, forced GC | verified 6080728b
 N15 | Local versus | startFixedLoop and ownership checks | 259,201 option callback identities per 180 s at 240 Hz | avoidable GC in fixed matches | A | low | reuse callbacks within one round and iterate seat identities directly | fixed-mode, fixed replay and allocation probe | verified 6dc0e1b1
@@ -233,3 +236,27 @@ Four controller-level red tests. Records tabs in index.html 2286–2316 are butt
 #### Checkpoint 5
 
 Sixteen Tier A improvements and one Tier B. Headless checks green at baseline. Current main 1,305.15 kB. Ranked remaining investigations are theme and scene lifetime under failure, audio interruption, saved settings and high-DPI resizing. No low-confidence visual edits. Final verification starts by 08:15.
+
+### 2026-12-30T06:40:50+01:00 · N18
+
+Actual Phaser EventEmitter with a stub renderer. After 200 init/create/shutdown cycles 200 scene destroy listeners survived alongside one unrelated listener. All referenced the scene's mutable renderer, so invoking the retired callback stopped its replacement. A failing start left update calling the failed renderer. No change to a running scene's frequency, rendering or quality. The renderer remains owned by the application.
+
+- 2026-12-30T07:19:53+01:00 · c4fa978d passed v18 source and build (55 s). First full suite lost one High Coast worker with 33,909 passed and 3 skips. The missing test passed alone with one worker in 45.41 s. Full v18b passed all 33,910 with 3 existing skips in 982 s. No assertion failures. 133 targeted passed. 200 shutdown cycles left zero owned listeners or late draws.
+
+### 2026-12-30T07:20:40+01:00 · N19
+
+Three failing injected media cases in breathwork-audio-lifecycle.test.js. A thrown media constructor left one unresolved entry in preloadLoads even after preloadSession returned. A thrown load() in a queued job propagated through the preceding clip's success handler. A failed reset aborted cancelPreloads and destroy before releasing the other elements. The session manager starts preloading without waiting. Preserve the existing four element cap and music, cue and phase timing.
+
+- 2026-12-30T07:41:05+01:00 · 56a39136 passed v19. 120 targeted passed. Five queued start and reset failures no longer block a healthy sixth clip. Eight cancelled requests settle with zero timers or occupied slots. Retries work. 33,913 full passed with 3 existing skips in 982 s. Build 65 s. Scoped test lint unchanged at 21 existing errors and 3 warnings outside the CI scope.
+
+### 2026-12-30T07:42:53+01:00 · N20
+
+Four abnormal lifecycle transitions reproduced with the real FrameRateController and captured timers. Pausing and resuming inside one logic callback leaves two timers. Stopping and restarting inside timer or draw leaves two timers or two frame requests. Restarting inside a display-synced update calls the new game's renderer with an old timestamp. A fifth regression records per-frame closure churn. The controller schedules the tail of the old callback after a replacement already scheduled its own work. The trigger is injected synchronously at the public loop boundary. Its frequency in normal play is unknown.
+
+Baseline traces cover both timer and display sync with 12,000 frames per case at 60, 144, 240 and irregular intervals, four pause/resume pairs each. Compare ordered timestamps, deltas, requested delays, interpolation and stats before changing anything else. Independent Tier B rollback. No adjustments to FPS settings, time sources, logic steps or render order.
+
+- 2026-12-30T08:04:03+01:00 · cf5142c3 passed v20. 184 targeted, 33,918 full, 3 original skips in 1,030 s. Build 67 s. 96,000 normal draws across eight combinations matched every timing trace including delays and stats. At 240 Hz distinct frame callbacks dropped from 12,001 to 1 and timer callbacks from 11,949 to 5 across four pauses. One timer and one frame left live during 201 reentrant updates, zero after stop. Canonical and async replay results matched their own controls. On a PC enter Standard with Forest, pause/resume and restart repeatedly, then play an Odyssey duel at native refresh and with the cap above refresh. Check for double updates or first-frame jumps. Independent rollback with git revert cf5142c3.
+
+#### Checkpoint 6
+
+All twenty improvements are committed. N10 and N20 are independent Tier B changes. Priorities shift to full diff review, resource ownership checks, a matched run against the original simulation and final production checks. No remaining gate failures. Hardware and native packaging remain outstanding.
