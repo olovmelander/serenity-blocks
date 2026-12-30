@@ -137,7 +137,7 @@ export class SharedEffects {
         this.maxTextObjects = 15; // Limit concurrent text objects
 
         // PERFORMANCE: Track timers for cleanup
-        this.activeTimers = [];
+        this.activeTimers = new Set();
 
         // When each callout word last showed (one per CALLOUT_REPEAT_MS), and the
         // colour filter a knock-out leaves on the camera until the next round.
@@ -424,12 +424,7 @@ export class SharedEffects {
                     dust.emitParticleAt?.(c0 * bs + 3, y, 1 + Math.round(weight));
                     dust.emitParticleAt?.((c1 + 1) * bs - 3, y, 1 + Math.round(weight));
                 });
-                const timer = scene.time.delayedCall(520, () => {
-                    destroyParticleEmitter(dust);
-                    this.activeParticleSystems.delete(dust);
-                });
-                this._trackTimer(timer);
-                this.activeParticleSystems.add(dust);
+                this._trackEmitter(dust, 520);
             }
         }
     }
@@ -1231,11 +1226,10 @@ export class SharedEffects {
         this._drainColour(0.85, 0.72, 900);
 
         // Held, not faded — the results modal arrives over it.
-        const timer = this.scene.time.delayedCall(1600, () => {
+        this._scheduleEffect(1600, () => {
             veil.destroy();
             this._clearDrain();
         });
-        this._trackTimer(timer);
         // How long the results should wait: the tide reaching the floor.
         return reduced ? GAME_OVER_BEAT_REDUCED_MS : GAME_OVER_BEAT_MS;
     }
@@ -1371,12 +1365,7 @@ export class SharedEffects {
                 emitter.setDepth?.(6);
                 emitter.setScrollFactor?.(0);
                 if (emitParticles(emitter, Math.round((reduced ? 8 : 20) * power))) {
-                    const timer = this.scene.time.delayedCall(700, () => {
-                        destroyParticleEmitter(emitter);
-                        this.activeParticleSystems.delete(emitter);
-                    });
-                    this._trackTimer(timer);
-                    this.activeParticleSystems.add(emitter);
+                    this._trackEmitter(emitter, 700);
                 } else {
                     destroyParticleEmitter(emitter);
                 }
@@ -1929,12 +1918,7 @@ export class SharedEffects {
                 destroyParticleEmitter(emitter);
                 return;
             }
-            const timer = this.scene.time.delayedCall(RIPPLE_PARTICLE_LIFESPAN + 400, () => {
-                destroyParticleEmitter(emitter);
-                this.activeParticleSystems.delete(emitter);
-            });
-            this._trackTimer(timer);
-            this.activeParticleSystems.add(emitter);
+            this._trackEmitter(emitter, RIPPLE_PARTICLE_LIFESPAN + 400);
         });
 
         this.lastImpactIntensity = 0;
@@ -2085,12 +2069,7 @@ export class SharedEffects {
                 return;
             }
 
-            const timer = this.scene.time.delayedCall(SHARD_LIFESPAN + 120, () => {
-                destroyParticleEmitter(emitter);
-                this.activeParticleSystems.delete(emitter);
-            });
-            this._trackTimer(timer);
-            this.activeParticleSystems.add(emitter);
+            this._trackEmitter(emitter, SHARD_LIFESPAN + 120);
         });
     }
 
@@ -2160,17 +2139,11 @@ export class SharedEffects {
             destroyParticleEmitter(emitter);
             return;
         }
-        const timer = this.scene.time.delayedCall(900, () => {
-            destroyParticleEmitter(emitter);
-            this.activeParticleSystems.delete(emitter);
-        });
-        this._trackTimer(timer);
-        this.activeParticleSystems.add(emitter);
+        this._trackEmitter(emitter, 900);
 
         // Add extra radial burst for very high combos (5+)
         if (comboCount >= 5) {
-            const wave = this.scene.time.delayedCall(150, () => this.spawnRadialWave(comboCount));
-            this._trackTimer(wave);
+            this._scheduleEffect(150, this.spawnRadialWave, comboCount);
         }
     }
 
@@ -2252,15 +2225,7 @@ export class SharedEffects {
             return;
         }
 
-        const timer = this.scene.time.delayedCall(900, () => {
-            if (emitter) {
-                destroyParticleEmitter(emitter);
-                this.activeParticleSystems.delete(emitter);
-            }
-        });
-        this._trackTimer(timer);
-
-        this.activeParticleSystems.add(emitter);
+        this._trackEmitter(emitter, 900);
     }
 
     /**
@@ -2427,12 +2392,7 @@ export class SharedEffects {
                     motes.setDepth?.(5);
                     motes.setScrollFactor?.(0);
                     emitParticles(motes, Math.round((36 + Math.min(lines, 12) * 3) * (1 + power)));
-                    const timer = this.scene.time.delayedCall(1900, () => {
-                        destroyParticleEmitter(motes);
-                        this.activeParticleSystems.delete(motes);
-                    });
-                    this._trackTimer(timer);
-                    this.activeParticleSystems.add(motes);
+                    this._trackEmitter(motes, 1900);
                 }
             }
         }
@@ -2554,27 +2514,22 @@ export class SharedEffects {
         this.activeTextObjects.push(text);
     }
 
-    /**
-     * PERFORMANCE: Register a timer for tracking and cleanup with size limit
-     * @param {Phaser.Time.TimerEvent} timer - Timer to track
-     */
-    _trackTimer(timer) {
-        if (!timer) return;
+    /** A burst can outgrow any fixed tracking budget. Retain only outstanding work. */
+    _scheduleEffect(delay, action, value) {
+        const timer = this.scene.time.delayedCall(delay, () => {
+            if (this.activeTimers.delete(timer)) action.call(this, value);
+        });
+        this.activeTimers.add(timer);
+    }
 
-        // PERFORMANCE FIX: Add limit to prevent unbounded growth
-        const MAX_TIMERS = 50;
-        if (this.activeTimers.length >= MAX_TIMERS) {
-            // Remove completed timers first
-            // A Phaser TimerEvent that has fired reports hasDispatched (there is no hasFinished).
-            this.activeTimers = this.activeTimers.filter((t) => t && !t.hasDispatched);
+    _trackEmitter(emitter, lifetime) {
+        this._scheduleEffect(lifetime, this._releaseEmitter, emitter);
+        this.activeParticleSystems.add(emitter);
+    }
 
-            // If still at limit, remove oldest
-            if (this.activeTimers.length >= MAX_TIMERS) {
-                this.activeTimers.shift();
-            }
-        }
-
-        this.activeTimers.push(timer);
+    _releaseEmitter(emitter) {
+        destroyParticleEmitter(emitter);
+        this.activeParticleSystems.delete(emitter);
     }
 
     /**
@@ -2589,8 +2544,10 @@ export class SharedEffects {
         // Remove destroyed text
         this.activeTextObjects = this.activeTextObjects.filter((t) => t && t.scene);
 
-        // Remove completed timers
-        this.activeTimers = this.activeTimers.filter((t) => t && !t.hasDispatched);
+        // Phaser can also cancel an event without invoking its callback.
+        for (const timer of this.activeTimers) {
+            if (timer.hasDispatched) this.activeTimers.delete(timer);
+        }
     }
 
     /**
@@ -2759,12 +2716,7 @@ export class SharedEffects {
                 sparks.setDepth?.(10);
                 sparks.setScrollFactor?.(scroll);
                 runs.forEach((run) => sparks.emitParticleAt?.(xOf(run), this._rowTop(run.r) + bs - 2, per));
-                const timer = scene.time.delayedCall(560, () => {
-                    destroyParticleEmitter(sparks);
-                    this.activeParticleSystems.delete(sparks);
-                });
-                this._trackTimer(timer);
-                this.activeParticleSystems.add(sparks);
+                this._trackEmitter(sparks, 560);
             });
         }
     }
@@ -2888,7 +2840,7 @@ export class SharedEffects {
             particles: this.activeParticleSystems.size,
             graphics: this.activeGraphics.length,
             text: this.activeTextObjects.length,
-            timers: this.activeTimers.length,
+            timers: this.activeTimers.size,
         });
 
         // Clean up particle systems
@@ -2931,7 +2883,7 @@ export class SharedEffects {
                 }
             }
         });
-        this.activeTimers = [];
+        this.activeTimers.clear();
 
         // A punch in flight when the scene tears down would otherwise leave the
         // camera zoomed in for whatever reuses it.

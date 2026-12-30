@@ -6,8 +6,11 @@
  * every high combo and every perfect clear. It is now a single emitter whose
  * stepped `angle` op reproduces the even angular spacing.
  */
+import { createRequire } from 'node:module';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SharedEffects } from '../../src/rendering/phaser/shared-effects.js';
+
+const TimerEvent = createRequire(import.meta.url)('../../node_modules/phaser/src/time/TimerEvent.js');
 
 /** Minimal stand-in for the bits of a Phaser scene the wave touches. */
 function makeScene() {
@@ -79,6 +82,42 @@ describe('spawnRadialWave', () => {
         fx.spawnRadialWave(8);
         expect(scene.time.delayedCall).toHaveBeenCalledTimes(1);
         expect(fx.activeParticleSystems.size).toBe(1);
+    });
+
+    it('retires all live timers on cleanup even above fifty, without dropping any live bursts', () => {
+        const events = [];
+        scene.time.delayedCall.mockImplementation((delay, callback) => {
+            const event = new TimerEvent({ delay, callback });
+            events.push(event);
+            return event;
+        });
+        for (let i = 0; i < 32; i += 1) fx.spawnComboExplosionParticles(8);
+        expect(scene.emitters).toHaveLength(32);
+        expect(events).toHaveLength(64);
+        expect(events.every((event) => !event.hasDispatched)).toBe(true);
+        const pending = events.map((event) => event.callback);
+        fx.cleanup();
+        expect(events.filter((event) => !event.hasDispatched)).toHaveLength(0);
+        // Even a callback captured by the scene before teardown is now obsolete.
+        pending.forEach((fire) => fire());
+        expect(scene.emitters).toHaveLength(32);
+        scene.emitters.forEach((emitter) => expect(emitter.destroy).toHaveBeenCalledOnce());
+        expect(fx.activeParticleSystems.size).toBe(0);
+    });
+
+    it('forgets completed events immediately and keeps both particle lifetimes and burst times', () => {
+        fx.spawnComboExplosionParticles(8);
+        const { calls } = scene.time.delayedCall.mock;
+        expect(calls.map(([delay]) => delay)).toEqual([900, 150]);
+        calls[1][1]();
+        expect(scene.emitters).toHaveLength(2);
+        expect(calls[2][0]).toBe(900);
+        calls[0][1]();
+        calls[2][1]();
+        expect(fx.activeParticleSystems.size).toBe(0);
+        expect([...fx.activeTimers]).toHaveLength(0);
+        fx.cleanup();
+        scene.emitters.forEach((emitter) => expect(emitter.destroy).toHaveBeenCalledOnce());
     });
 
     it('tints the ring in the chain\'s tone, lit with cream', () => {
