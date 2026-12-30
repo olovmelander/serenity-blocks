@@ -21,6 +21,29 @@ The release verification for this exact tree passed 33,920 tests with three exis
 ### Checkpoints
 
 - 11:41 CET. Read AGENTS.md, architecture index, ADRs 0011/0016, handoff and multiplayer fence results. Source reference copied before editing. Baseline replays in progress. Original deadlines and publishing instructions belonged to completed sessions.
+- 11:58 CET. Verified 5a704adf. First ten-minute inspection and implementation pass. A1 staged for full verification. Typecheck, ratchet, architecture, lifecycle, boundaries, budget and release scripts, CI lint and Vite including boot closure, IP strings and Pages validation passed. Full Vitest running. Scratch candidates tested separately under /dev/shm/sb-20261230/dev, outside the release build. Next verify board ownership, gamepad focus, audio and Stillfall boot separately.
+
+### Measured findings
+
+| ID | Subsystem and files | Evidence and impact | Class and risk | Action and evidence |
+| --- | --- | --- | --- | --- |
+| A1 | Phaser, shared-effects.js _armSettle and _fallenSince | Each clear allocated coordinate strings and per-piece arrays to match the original cells. | A, low | Save immutable IDs in rows, use direct cell lookups. Preserve nearest match, full-row exclusion, range and all effect calls. New settle snapshot tests passed against original and candidate. 193 related tests, 38,796 randomized distances and 11,000 landing observations matched. |
+| A2 | GameModeManager.activateMode | Standard, Infinity and Stillfall each lost the active mode on immediate reselection during teardown. | A, medium | Join the shared board exit and recheck selection. Actual modes with simulated DOM and rendering. Five checks including 1,503 starts, 1,002 restarts and 500 switches. 299 focused tests passed. A first, broader command expired at 95 seconds in the slow puzzle group. |
+| A3 | GamepadController.enableMenuNavigation, destroy | Four failures. Earlier sheets could take focus, even after teardown. 500 openings left 500 callbacks. | A, low | Retire the previous timer, preserve 100 ms delay and clear the Settings cooldown on destroy. 500 → 1 pending → 0 on close. 236 targeted passes. |
+| A4 | SoundManager.startOneShotBuffer, createTone and createRichTone | A failed start retained the sound, and partial layered setups escaped cleanup. | A, low | Disconnect only failed voice nodes. 2,000 fault injections retained 2,000 → 0 voices. Disconnections 0 → 4,000. Four red tests fixed, 136 related passes after including index.html in the disposable fixture. |
+| B1 | Stillfall, main menu and Records | Static import graph reached the full 92,439-byte puzzle source before selecting the mode. | B, medium | Separate tier and save IDs with parity guards. New static import assertion failed before the split. 39 focused tests passed after. Production sizes and first-play handoff pending. |
+
+### A1 measurement
+
+Node 24.22.3, CPU 1, same harness on the merge and the working revision. Seven alternating pairs, one whole warm-up workload each. Run `taskset -c 1 node --single-threaded --expose-gc /path/to/bench-settle-landings.mjs` from each checkout. The script checks the six actual landing decisions every wave. The supplemental seed 23357 differential exercised mixed shapes, label types, stationary and moving pieces over 1,000 waves. No input, physics, frame cap, effect, shader or render API changes.
+
+| Synthetic workload | Median µs (min–max) | p99 µs | GC events |
+| --- | --- | --- | --- |
+| 24 rows, 32 pieces, 2,000 clears | 21.40 (20.99–22.25) → 5.04 (4.93–5.25) | 120.79 → 39.65 | 65 → 13 |
+| 1,000 rows, 32 pieces, 1,000 clears | 47.68 (44.85–65.20) → 15.23 (15.02–15.45) | 336.96 → 78.72 | 61 → 10 |
+| 1,000 rows, 1,920 pieces, 200 clears | 1,996.47 (1,859.23–2,225.81) → 378.17 (363.14–424.58) | 4,472.57 → 1,474.90 | 22 → 18 |
+
+These CPU costs cover snapshot capture and two observations only. Sparse p99 ranges overlap. The original source and the candidate have identical 10,800-tick simulation digests. The extra stress probe alternated two BaseTheme instances with the heavy GPU ownership profile over 1,000 starts, using real Three meshes and a stub renderer. Each category counted 1,000 releases for 1,000 starts across texture, geometry, material, renderer and unsubscribe callbacks. No pending timers or recorded listeners. A probe that assigned an owned renderer to the default light profile instead left its two final renderers and subscriptions outstanding. Check any real light theme's ownership before treating that as a product defect. No theme changes.
 
 ---
 
