@@ -1,5 +1,70 @@
 # Overnight handoff
 
+## 30 December 2026 · Four-player recovery follow-up
+
+### TL;DR
+
+- Under matched simulated network delays the reported 992 ms pause fell to 464 ms. The repair waited 0 instead of 535 ms behind an earlier reliable board update. The ordinary rerun measured 432 ms.
+- The other boards still receive updates. The host keeps normal full refreshes during overlapping recoveries and when the affected player is clearing.
+- Across 80 four-player connections the total change was within variation. Pauses above one second rose from 28 to 30. A separate 1520 ms case remains. Live Steam relay testing is the first local check.
+- All 33,966 executed tests passed, three existing skips. Production and Pages artifact checks passed. Code commit `dda263c9` on `codex/serenity-smoothness-2026-12-30`. No reversions, pushes or deployment.
+
+### Before versus after
+
+| Four-player default protocol | Starting branch at 2aac7c06 | Revised |
+|---|---:|---:|
+| Original player's pause, same independent delays | 992 ms | 464 ms |
+| Original native replay, maximum over three rounds | 992 ms | 896 ms |
+| Live updates applied by that player in the original 992 ms | 5 | 16 |
+| Published match results agreed, 240 rounds | 960 / 960 | 960 / 960 |
+| Cumulative active interruption across 80 links | 1510384 ms | 1503744 ms |
+| Cumulative repair wait behind full boards | 57640 ms | 53146 ms |
+| p95 / p99 / maximum active pause | 752 / 992 / 1520 ms | 752 / 976 / 1520 ms |
+| Repair retransmissions in the simulator | 266 | 289 |
+| Late movement rejections | 104 | 88 |
+
+All 80 comparisons use three two-minute rounds, four players, identical input scripts and seeds, 2 Mbps upload, 80–240 ms delays and simulated loss, duplication and reordering. The new schedule changes later random draws. On the first affected hold in 36 runs the repair's total queue wait fell 1798 → 536 ms. Across all players the total interruption changed by −0.44%. The variation between connections was larger. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for all panels, confidence intervals, adverse results, device limitations and commands.
+
+### Verification
+
+The full suite ran in two groups, 173.27 s for the two large asset tests and 1300.50 s for the rest. The extra eight tests account for the difference from the previous 33958 passes. Type, import, architecture, lifecycle and CI lint checks passed at the existing limits. The CI lint count stayed at 31 errors and 2773 warnings. Changed JS files have zero lint errors and two existing warnings. Standard, Infinity and cascade simulation digests matched the starting source exactly.
+
+Vite took 80 s. Main script 1256.73 kB, 376.32 kB gzip. Static entry and main closures were 12 and 1249 KB. Eleven mixed-import warnings and two large chunks remain. Boot closure, IP strings and local Pages artifact validation passed. A hardware budget comparison is unavailable because there is no committed idle baseline. The offline Electron executable is absent. Store AppID and privacy contact warnings remain.
+
+| Session trend | Passed / failed / skipped | Active hold on the original peer, matched draws | Published result agreement on 80 default four-player links |
+|---|---|---|---|
+| 30 December, recovery follow-up | 33966 / 0 / 3 | 992 → 464 ms | 960 / 960 on both versions |
+
+### Completed improvement
+
+- R1, Tier B, commit dda263c9. After recognizing an input replay, the host can briefly send only the changes since its last full board update. That leaves room for the incoming repair. This applies for less than 100 ms when a single player is recovering and their board has an active piece and no clear in progress. The first full update, forced refreshes and roster changes still take priority. A missing reply cannot prolong the delay. No gameplay, security, codec or graphics changes.
+- Eight new permanent tests cover scheduling, duplicate inputs, loss, fresh rounds, active clears, simultaneous recoveries and live updates to all three peers. All 107 focused tests passed. The supplemental kit passed 20 partition cases, 84 election and host migration cases per protocol and both sender deadline checks.
+- The two-player and eight-player comparisons completed. Eight-player maxima stayed 752 ms on V1 and 1104 ms on V2. In the 16 extra duels per protocol the p99 held at 928 ms on both. The worst V2 duel grew from 1072 to 1264 ms. Do not infer a general latency improvement.
+- In the four-player group, every published result matched. Predicted boards at local round end and the host's final capture still sometimes differed. The most useful check is to compare both at the same tick before changing gameplay.
+
+### Morning verification on a prepared PC
+
+Allow 12 minutes with four clients already set up for Steam relay play. Keep graphics, resolution and frame cap unchanged.
+
+1. In two minutes, open a private four-seat free-for-all with the default protocol, level 1, two-minute timer. Confirm that all clients see the same roster. Keep the usual theme and enable the existing network diagnostics.
+2. Play three timed rounds and use two rematches. On a controlled test link, use 2 Mbps upload and delayed or lossy traffic if available. While one peer repeatedly moves, rotates and hard-drops, have a different player clear lines. Expect all opponent boards to keep moving, no repeated move after a recovery and the same winner and standings on every screen.
+3. In the last four minutes, compare the affected client's input hold with the host's PREPARE, READY, full frame and repair timestamps. Check the first piece after each rematch. Save a trace if a baseline is lost, a winner differs or recovery stays frozen. For a confirmed regression the independent rollback is `git revert dda263c9` on a test branch.
+
+### Recommendations and remaining work
+
+1. Reproduce link 6054883 with `bash run.sh "$BEFORE" "$AFTER" panel`. Its worst 1520 ms hold involved a lost fast reply and a repeated PREPARE blocking the repair by 531 ms. Examine `scheduleHostPrepareRetry` in `src/core/multiplayer/ffa/resync-input-barrier.js`. Preserve the case where the initial message is lost.
+2. Trace the late inputs and full frame on 94828. A 1216 ms hold included 599 ms of waiting with no qualifying replay beforehand. Confirm actual relay ordering before changing transport priorities.
+3. On 7434684 with optional V2 the separate 992 ms hold involved two retries of the repair itself. Measure packet retries and local display gaps on real hardware.
+4. Inspect predicted end boards in `ffa-p2p-game-state.js` at equivalent simulation points. Verify that final counters remain authoritative.
+5. Increase the independent high-speed duel sample. V2 link 855436 had 117 → 171 rejected late placements while the larger sample went from 2074 to 2024. Preserve rejection of expired input.
+
+
+### Recovery and replay files
+
+Started from `2aac7c06348e40f5ad51c716313941df881113d1`. The branch and all work remain local. The incremental bundle in `Serenity-Blocks-Repair-2026-12-30.zip` requires `a99af958` and includes the prior smoothness work. See the included README and [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for reproduction commands and full results. Use `git log -2 --oneline` for the report and code checkpoints.
+
+---
+
 ## 30 December 2026 · Post-merge performance and stability
 
 ### TL;DR
