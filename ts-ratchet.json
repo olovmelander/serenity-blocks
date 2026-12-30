@@ -169,6 +169,7 @@
     "src/rendering/odyssey/world/odyssey-world-bake-noise.js",
     "src/rendering/odyssey/world/odyssey-world-bake-reef.js",
     "src/rendering/odyssey/world/odyssey-world-bake-store.js",
+    "src/rendering/phaser/spring-value.js",
     "src/rendering/theme-device-spare.js",
     "src/rendering/theme-submission.js",
     "src/rendering/three-precompile-live-restore.js",

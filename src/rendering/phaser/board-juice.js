@@ -10,57 +10,7 @@
  */
 
 import { clamp } from '@utils/helpers.js';
-
-/**
- * Spring-damped value with velocity.
- * Simulates a spring that settles back to 0.
- */
-class SpringValue {
-    constructor(stiffness = 180, damping = 12) {
-        this.value = 0;
-        this.velocity = 0;
-        this.stiffness = stiffness;
-        this.damping = damping;
-    }
-
-    /** Apply an instantaneous impulse (adds to velocity) */
-    impulse(amount) {
-        this.velocity += amount;
-    }
-
-    /** Set value directly (immediate displacement) */
-    set(amount) {
-        this.value += amount;
-    }
-
-    /** Step the spring simulation forward by dt seconds */
-    step(dt) {
-        // Spring force: F = -kx - cv
-        const springForce = -this.stiffness * this.value;
-        const dampingForce = -this.damping * this.velocity;
-        const acceleration = springForce + dampingForce;
-
-        this.velocity += acceleration * dt;
-        this.value += this.velocity * dt;
-
-        // Kill tiny residual motion
-        if (Math.abs(this.value) < 0.0005 && Math.abs(this.velocity) < 0.005) {
-            this.value = 0;
-            this.velocity = 0;
-        }
-    }
-
-    /** Check if at rest */
-    isAtRest() {
-        return this.value === 0 && this.velocity === 0;
-    }
-
-    /** Reset to rest */
-    reset() {
-        this.value = 0;
-        this.velocity = 0;
-    }
-}
+import { SpringValue } from './spring-value.js';
 
 /**
  * BoardJuice - Manages reactive board motion via CSS transforms.
@@ -81,6 +31,7 @@ export class BoardJuice {
      */
     constructor(element, options = {}) {
         this.element = element;
+        this._rafId = null;
         if (!element) {
             console.warn('[BoardJuice] No element provided, effects disabled');
             this.disabled = true;
@@ -115,7 +66,6 @@ export class BoardJuice {
         this.flightStretch = 0;
 
         // Animation loop
-        this._rafId = null;
         this._lastTime = 0;
         this._running = false;
         this._lastTransform = null;
@@ -220,6 +170,7 @@ export class BoardJuice {
     }
 
     _tick(now) {
+        this._rafId = null;
         if (this.disabled || !this._running) return;
 
         const dt = Math.min((now - this._lastTime) / 1000, 0.05);
@@ -297,7 +248,7 @@ export class BoardJuice {
     destroy() {
         this.disabled = true;
         this._running = false;
-        if (this._rafId) {
+        if (this._rafId !== null) {
             cancelAnimationFrame(this._rafId);
             this._rafId = null;
         }

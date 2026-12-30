@@ -147,6 +147,24 @@ describe('BoardJuice changed transform writes', () => {
         expect(element.style.transform).toBe('');
     });
 
+    it('cancels a pending frame even if the request counter has wrapped to zero', () => {
+        createDriver();
+        requestAnimationFrame.mockReturnValueOnce(0);
+        const juice = new BoardJuice(createElement().element);
+        juice.dip(1);
+        juice.destroy();
+        expect(cancelAnimationFrame).toHaveBeenCalledWith(0);
+    });
+
+    it('forgets consumed frame IDs so teardown cannot cancel a later owner', () => {
+        const driver = createDriver();
+        const juice = new BoardJuice(createElement().element);
+        juice.nudge(0.5);
+        driver.settle();
+        juice.destroy();
+        expect(cancelAnimationFrame).not.toHaveBeenCalled();
+    });
+
     it('cancels pending RAF on destruction and ignores a queued callback or later impulses', () => {
         const driver = createDriver();
         const { element, writes } = createElement();
