@@ -362,3 +362,124 @@ it.each([
     expect(capture()).toEqual(before);
     expect(record.mock.calls.some(([name]) => name === 'late_garbage_applied')).toBe(false);
 });
+
+async function crossedFlash(column = 5) {
+    // Drop through the two left holes while the host inserts four rows.
+    // The incoming rows finish one line independently of our own double.
+    session.wire.dropOutgoing = host.localPlayerId;
+    for (const board of [remote, local]) {
+        const base = [Array(8).fill(1), Array(8).fill(1)];
+        const lockedPieces = [[column, 20, [[1], [1]]], [2, 22, base]].map(([x, y, shape], i) => ({
+            x, y, shape, pieceId: `setup-${i}`, type: 'I', shapeKey: 'I', color: '#00ffff',
+        }));
+        const grid = rebuildBoardGridFromPieces(lockedPieces);
+        restoreBoardState(board, { grid, lockedPieces }, { adoptBoard: true });
+    }
+    host._attackSeq = 2;
+    seat.garbageQueue.enqueue([...rows('P2', 1, [6]), ...rows('H0', 2, [1, 1, 1])]);
+    peer.syncFromHost(frame());
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(4);
+    host.insertPendingGarbage('P1');
+    expect(remote).toMatchObject({ lines: 1, score: 275 });
+    dropAtColumn(peer, 0);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local).toMatchObject({ lines: 2, score: 600, isProcessingPhysics: true });
+    return frame();
+}
+
+it('reconciles an incoming clear across a hard drop only after the flash finishes', async () => {
+    const state = await crossedFlash();
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const recover = vi.spyOn(peer, '_requestResync');
+    const flash = structuredClone(local.boardGrid);
+    const pending = structuredClone(peer.inputHistory);
+    peer.syncFromHost(state);
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(local.boardGrid).toEqual(flash);
+    expect(local).toMatchObject({ lines: 2, score: 600, isProcessingPhysics: true });
+    expect(peer.inputHistory).toEqual(pending);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+    expect(recover).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(220);
+    expect(local).toMatchObject({ lines: 3, score: 875, piecesPlaced: 2 });
+    expect(peer.inputHistory).toEqual(pending);
+
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(320);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(remote).toMatchObject({ lines: 3, score: 875, piecesPlaced: 2 });
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.comboState.holeMask).toEqual(remote.comboState.holeMask);
+    expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+    peer.syncFromHost(frame());
+    session.wire.dropOutgoing = null;
+    dropAtColumn(peer, 3);
+    await advanceFrames(vi, session.wire, 800);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.score).toBe(remote.score);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['a missing attack', () => { peer.getLocalPlayer().garbageQueue.entries.shift(); }],
+    ['a changed hole', () => { peer.getLocalPlayer().garbageQueue.entries[0].holeMask = 32; }],
+    ['a changed colour', (v) => { v.grid.at(-1)[0].color = '#123456'; }],
+    ['another settled well', (v) => { v.grid.at(-2)[2] = null; }],
+    ['incorrect credit', (v) => { v.score++; }],
+    ['a different piece cursor', (v) => { v.pieceCursor++; }],
+    ['a missing move', () => { peer.inputHistory.splice(-2, 1); }],
+    ['a blocked move', (v) => { v.currentPiece.x = 2; }],
+    ['a different drop', () => { peer.inputHistory.at(-1).data.placement++; }],
+    ['a buffered input', () => { local.inputQueue = [{ type: 'move', direction: 1 }]; }],
+    ['an incomplete burst', () => { peer.getLocalPlayer().garbageQueue.entries.at(-1).isLastInBurst = false; }],
+    ['a different cancellation rule', () => { peer.matchConfig.garbageCancellation = 'full'; }],
+])('retains exact recovery during the flash with %s', async (_, change) => {
+    const state = await crossedFlash();
+    const recover = vi.spyOn(peer, '_requestResync');
+    change(view(state));
+    const flash = structuredClone(local.boardGrid);
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(local.boardGrid).toEqual(flash);
+    expect(local).toMatchObject({ lines: 2, score: 600, isProcessingPhysics: true });
+    expect(recover).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+    ['a new round', () => { peer.roundGeneration++; }],
+    ['a new life', () => { peer.getLocalPlayer()._respawnSeq = 10; }],
+    ['a migration', () => { peer.migrationEpoch++; }],
+    ['an exact replacement', () => { local.boardGrid = structuredClone(local.boardGrid); }],
+    ['a correction to the score', () => { local.score++; }],
+])('discards the pending repair after %s', async (_, change) => {
+    const state = await crossedFlash();
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    peer.syncFromHost(state);
+    expect(peer._desyncCount).toBe(0);
+    change();
+    await vi.advanceTimersByTimeAsync(220);
+    expect(local).toMatchObject({ lines: 2, piecesPlaced: 2 });
+    expect(record.mock.calls.some(([name]) => name === 'late_garbage_applied')).toBe(false);
+});
+
+it('requires recovery when the same incoming rows cause a second wave under the drop', async () => {
+    // At x=9 the two surviving cells fall into two garbage holes. The
+    // final cells alone look right in both orders, but the attacks differ.
+    const state = await crossedFlash(9);
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).toHaveBeenCalledTimes(1);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(local).toMatchObject({ lines: 2, score: 600 });
+    expect(remote).toMatchObject({ lines: 5, score: 1645 });
+    expect(remote.comboState.complexity).toBe(2);
+});

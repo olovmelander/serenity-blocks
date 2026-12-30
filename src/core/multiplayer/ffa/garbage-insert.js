@@ -10,7 +10,7 @@ import { isHotPotatoConfig, potatoRoute } from '../hot-potato.js';
 import { clearBlind, takeSpawnBlinds } from '../../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { VERSUS_GARBAGE_OPTIONS } from '../versus-rules.js';
-import { rememberSpawnRow } from './late-garbage.js';
+import { finishCrossedClear, rememberSpawnRow } from './late-garbage.js';
 import { cancelIncomingLines, drainAllLineBursts, garbageBurstKey } from './garbage-helpers.js';
 
 /**
@@ -184,6 +184,7 @@ export function insertLocalGarbagePrediction(game, steamId) {
     if (!player || !player.isAlive) return;
 
     const { garbageQueue, gameState } = player;
+    finishCrossedClear(game, player);
     // Blind attacks at the head of the queue, on our own board exactly as the host takes
     // them on its copy (blind.js takeSpawnBlinds); the host's snapshot no longer lists them
     // once it has too.
