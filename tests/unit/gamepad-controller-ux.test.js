@@ -70,6 +70,69 @@ afterEach(() => {
 });
 
 describe('optional browser gamepad access', () => {
+    it.each(['focus', 'visibilitychange', 'runtime'])('recovers a pad after interrupted access on %s', (route) => {
+        const gamepad = pad();
+        const getGamepads = vi.fn(() => [gamepad]);
+        const frame = vi.fn(() => 0);
+        vi.stubGlobal('requestAnimationFrame', frame);
+        vi.stubGlobal('navigator', { getGamepads });
+        vi.stubGlobal('window', new EventTarget());
+        vi.stubGlobal('document', Object.assign(new EventTarget(), stubDocument(), {
+            addEventListener: EventTarget.prototype.addEventListener,
+            removeEventListener: EventTarget.prototype.removeEventListener,
+        }));
+        const controller = new GamepadController();
+        const hardDrop = vi.fn();
+        controller.setGameActions({ hardDrop });
+        controller.initialize();
+        controller.enable();
+        window.dispatchEvent(new Event('blur'));
+        getGamepads.mockImplementationOnce(() => { throw new DOMException('Inactive', 'SecurityError'); });
+        controller.poll();
+        expect(controller.pollInterval).toBeNull();
+        hold(gamepad, BUTTON.B);
+        const resume = () => {
+            if (route === 'runtime') controller.setRuntimeFocused(true);
+            else (route === 'focus' ? window : document).dispatchEvent(new Event(route));
+        };
+        resume();
+        resume();
+        expect(controller.connected[0]).toBe(true);
+        expect(frame).toHaveBeenCalledTimes(2);
+        controller.poll();
+        controller.poll();
+        expect(hardDrop).not.toHaveBeenCalled();
+        hold(gamepad);
+        controller.poll();
+        hold(gamepad, BUTTON.B);
+        controller.poll();
+        expect(hardDrop).toHaveBeenCalledOnce();
+        controller.disable();
+        getGamepads.mockClear();
+        resume();
+        expect(getGamepads).not.toHaveBeenCalled();
+        controller.destroy();
+        expect(controller.pollInterval).toBeNull();
+    });
+
+    it('reinstalls hotplug handling on a successful manual rescan after boot denial', () => {
+        const getGamepads = vi.fn(() => []);
+        getGamepads.mockImplementationOnce(() => { throw new DOMException('Denied', 'SecurityError'); });
+        vi.stubGlobal('navigator', { getGamepads });
+        vi.stubGlobal('window', new EventTarget());
+        stubDocument();
+        const controller = new GamepadController();
+        expect(controller.initialize()).toBe(false);
+        controller.enable();
+        controller.rescan();
+        const gamepad = pad();
+        getGamepads.mockReturnValue([gamepad]);
+        window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad }));
+        expect(controller.connected[0]).toBe(true);
+        controller.destroy();
+        expect(controller.pollInterval).toBeNull();
+    });
+
     it('can boot and retry if a browser exposes the API but denies access', () => {
         const getGamepads = vi.fn(() => { throw new DOMException('Denied', 'SecurityError'); });
         vi.stubGlobal('navigator', { getGamepads });
