@@ -36,6 +36,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **06:18 CET.** Across the original 480 games the final branch reduced total simulated waiting by 16.0%. The original suite passed 34076 tests with three skips. The auxiliary observer passed 207 profiles and found a mismatch in cumulative single and double clear counts on one new seed. The host and guest had already counted those clears differently 22 placements before the observed correction. Scores and results agreed. The new worst four-player wait reached 1696 ms including 939 ms behind a delayed attack notice.
 
+**06:44 CET.** 144 reserved games showed 15.6% less waiting and a higher peak. The branch passed 34199 full-suite tests, 20 partitions, 168 host changes and both refresh tests. Mixed-version results agreed on 48 views. No live Steam claim. The 144-game endurance check released all observed active resources. The longest reserved wait began with a green and a red row sharing a hole across a rotation, movement and drop. Protect the row identity in any future correction.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
