@@ -14,9 +14,8 @@
  *
  * WHAT CHANGED ON 0.185.1. The original rationale here also claimed there was nowhere to hang
  * a per-pass query without forking the renderer. That was true of r181; it is NOT true now.
- * The WebGPU pool retains a duration per render-pass uid (`WebGPUTimestampQueryPool.js`
- * `timestamps.set(uid, duration)`, uid from `Backend.js` `getTimestampUID`, one query pair per
- * pass in `WebGPUBackend.js`), and the board publishes it as `passes[]` on
+ * The r188 timing helper measures each pass using the renderer backend's timer API and
+ * getTimestampUID. The board publishes these readings as passes[] on
  * `window.__ODYSSEY_GPU_PROFILE__` (OdysseyBoardController `_recordPassTimestamps`). So:
  * pass-level questions (scene vs bloom mip vs composite) are answered by ONE run with no
  * differential and no drift subtraction — do not reach for this matrix to answer them.
@@ -209,8 +208,8 @@ const CONFIGURATIONS = [
     //
     // ⚠️ The seam has NEVER been priced. `render.gpuMs` in the chapter-capture sidecars reads
     // 0 at all 18 stations and always has: that harness sends `odysseyOverlay=0`, which makes
-    // isOdysseyAAADebugEnabled() false, so the renderer is built with trackTimestamp:false and
-    // no query pool ever exists. It is a constructor default being mistaken for a measurement.
+    // isOdysseyAAADebugEnabled() false. Without an explicit measurement
+    // there is no per-pass sample. Enable the profiler independently of the overlay.
     // THIS script is the correct instrument — it sets odysseyGpuProfile=1, which arms both
     // switches, discards a warm-up, and voids on content mismatch.
     //

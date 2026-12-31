@@ -116,6 +116,7 @@
     "src/events/lock-origin.js",
     "src/events/multiplayer-events.js",
     "src/rendering/async-render-pipelines.js",
+    "src/rendering/gpu-pass-timing.js",
     "src/rendering/half-float.js",
     "src/rendering/mipmap-pipeline-warm.js",
     "src/rendering/odyssey/chapter-build-lane.js",

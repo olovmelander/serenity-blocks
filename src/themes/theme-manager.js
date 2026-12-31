@@ -1419,8 +1419,8 @@ export class ThemeManager {
                 buildBudgetMs: SWITCH_BUILD_BUDGET_MS,
                 // Hidden until quiet: its post chain's final composite may compile async too.
                 asyncCompositeWhileHidden: true,
-                // three r187: every new material builds between frames, a shader stage at a time,
-                // instead of whole inside one (rollback: ?switchSlicedBuilds=0).
+                // r188 builds each hidden object between frames. Yield between objects
+                // when the task budget runs out (rollback with ?switchSlicedBuilds=0).
                 sliceBuilds: readFlag('switchSlicedBuilds', true),
             });
             this._behindBuild = { theme: themeInstance, themeName };

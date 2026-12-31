@@ -293,7 +293,7 @@ you swap (gotcha #72).
 pass's own target (HalfFloat, its samples, its MRT). `await scenePass.compileAsync(renderer)`
 compiles the pass's scene with the pass's target; the output quad and bloom's own materials still
 need one real `pipeline.render()` behind the loading overlay. An ordinary theme does none of
-this by hand: the theme manager's pipeline session covers it (ADR-0020, `docs/three-r187.md`).
+this by hand: the theme manager's pipeline session covers it (ADR-0020, `docs/three-r188.md`).
 
 ## Scene transitions
 

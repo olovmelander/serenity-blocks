@@ -1,9 +1,7 @@
 /**
  * @fileoverview Names the render passes that three's GPU timestamp pool measures.
  *
- * WHY THIS EXISTS. three 0.185.1 retains a resolved GPU duration per render-pass uid
- * (`WebGPUTimestampQueryPool` does `timestamps.set(uid, duration)`), which is what lets the
- * Odyssey board publish a per-pass split without an A/B differential. But the uid is
+ * The board associates each r188 pass timer with its original UID. That UID is
  * `r:<frameCalls>:<RenderContext.id>:f<frame>` (`renderers/common/Backend.js` composes
  * `prefix + ':' + abstractRenderContext.id + ':f' + frame`, with `prefix` itself being
  * `'r:' + info.render.frameCalls`), and NEITHER half before `:f` identifies a pass:
@@ -11,7 +9,7 @@
  *   - `frameCalls` is the render call's ORDINAL within the frame. It renumbers whenever the
  *     number of calls ahead of a pass changes — which the Odyssey post pipeline does routinely,
  *     when the bloom node detaches or the RCAS wrapper attaches under DRS.
- *   - `RenderContext.id` is a CACHE BUCKET keyed by `<attachmentState>-<mrt>-<callDepth>`
+ *   - `RenderContext.id` is a CACHE BUCKET keyed by `<attachmentState>-<mrt>-<camera>-<samples>-<callDepth>`
  *     (`renderers/common/RenderContexts.js`). Every bloom target is created with the same
  *     `{ depthBuffer: false, type: HalfFloatType }`, so all eight share ONE id; and the RCAS
  *     RTT lands in the SCENE pass's bucket whenever `sceneSamples` is 0.

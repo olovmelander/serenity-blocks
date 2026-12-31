@@ -1,3 +1,5 @@
+import { beginGpuSample } from '../../src/rendering/gpu-pass-timing.js';
+
 /**
  * Theme perf lane — the in-page instrument, as pure source strings plus a pure reducer.
  *
@@ -15,12 +17,8 @@
  *    `contextIsolation: true`, and an isolated world has its own copies of the built-in prototypes,
  *    so a `GPUDevice.prototype` patch there would never be seen by page code.
  *
- *  - GPU SAMPLES ARE RECORDED ONCE PER RESOLVED QUERY, NEVER ONCE PER FRAME (ADR-0016). three's
- *    `Info.reset()` clears drawCalls/triangles but deliberately NOT `render.timestamp`
- *    (three/src/renderers/common/Info.js) — only `dispose()` does. Reading the field per frame
- *    records one resolved value repeated for however many frames it lingered, and a slower theme
- *    resolves less often, so its samples weigh more. The bias lands hardest on exactly the theme
- *    being judged.
+ *  - Record one sample per resolved batch (ADR-0016). Only count frames in which the
+ *    renderer actually drew. Idle refreshes must never repeat an earlier GPU duration.
  *
  *  - SYNC PIPELINE CREATIONS GET `ms: null`, NEVER A NUMBER. `createRenderPipeline` returns at once
  *    and the GPU process blocks at first draw, so any duration measured around the call is a lie.
@@ -42,6 +40,7 @@ export const GPU_QUANTUM_MS = 0.065536;
  * Written as a string because it must be injected before any page script exists.
  */
 export const THEME_PERF_BOOTSTRAP = `(() => {
+  const beginGpuSample = ${beginGpuSample.toString()};
   if (window.__THEME_PERF__) return;
   // The lane measures one theme on its own: the classic switch (the anchor is disposed before the
   // theme builds), as in the 2026-10 fleet record. The in-play build-behind switch keeps the
@@ -68,6 +67,8 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
     rings: { wall: [], cpu: [], gpu: [], calls: [], tris: [] },
     gpuPending: false,
     framesSinceResolve: 0,
+    gpuQueries: [],
+    measuring: false,
     lastFrameAt: 0,
     heap: [],
     longTasks: { count: 0, totalMs: 0, maxMs: 0 },
@@ -155,10 +156,9 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
     // Only the theme being measured disarms: another one stopping (an outgoing theme disposed
     // after its fade) must not take the measured theme's timestamps away.
     if (theme && S.theme && theme !== S.theme) return;
-    // Disarm BEFORE BaseTheme's own dispose path collects in-flight resolves, and never re-arm.
-    try {
-      if (S.renderer && S.renderer.backend) S.renderer.backend.trackTimestamp = false;
-    } catch (_) { /* torn down */ }
+    S.epoch += 1;
+    S.gpuQueries.length = 0;
+    S.framesSinceResolve = 0;
     S.trackTimestampArmed = false;
   };
 
@@ -184,17 +184,15 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
     if (S.kind !== 'WebGPURenderer') {
       S.timestampUnavailableReason = 'classic-webgl-renderer-has-no-timestamp-api';
     } else if (backend.isWebGPUBackend) {
-      // WebGPUBackend.init collapses trackTimestamp against feature support ONCE and never
-      // re-checks, so flipping it back on without this guard would arm timestamp writes on a
-      // device that cannot serve them.
+      // Require actual device support before collecting samples.
       let has = false;
       try { has = !!(backend.device && backend.device.features && backend.device.features.has('timestamp-query')); } catch (_) { has = false; }
-      if (has) { backend.trackTimestamp = true; S.trackTimestampArmed = true; }
+      if (has) { S.trackTimestampArmed = true; }
       else S.timestampUnavailableReason = 'device-lacks-timestamp-query-feature';
     } else if (backend.isWebGLBackend) {
       let has = false;
       try { has = !!backend.disjoint; } catch (_) { has = false; }
-      if (has) { backend.trackTimestamp = true; S.trackTimestampArmed = true; }
+      if (has) { S.trackTimestampArmed = true; }
       else S.timestampUnavailableReason = 'no-EXT_disjoint_timer_query_webgl2';
     } else {
       S.timestampUnavailableReason = 'unknown-backend';
@@ -225,9 +223,18 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
           S.mark('t6_firstRenderCall');
           S.latchFrame();
           const t = now();
-          const out = orig(...args);
-          S.cpuAccumMs += now() - t;
-          return out;
+          const finish = S.laneRunning && S.trackTimestampArmed && !S.measuring && S.renderer === renderer
+            ? beginGpuSample(renderer) : null;
+          if (finish) S.measuring = true;
+          try {
+            return orig(...args);
+          } finally {
+            S.cpuAccumMs += now() - t;
+            if (finish) {
+              S.measuring = false;
+              S.gpuQueries.push(finish());
+            }
+          }
         };
       }
       try { owner.__themePerfWrapped = true; } catch (_) { /* frozen */ }
@@ -239,7 +246,7 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
   // per-frame rather than a running total.
   S.latchFrame = () => {
     if (S.laneFrameId === S.latchedFrameId || !S.renderer) return;
-    S.framesSinceResolve += 1;
+    if (S.laneRunning && S.trackTimestampArmed) S.framesSinceResolve += 1;
     try {
       const rr = S.renderer.info && S.renderer.info.render;
       if (rr) {
@@ -252,24 +259,21 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
   };
 
   // ---- 5) GPU RESOLVE — ONE PUSH PER RESOLVED QUERY ----------------------------------------
-  // Only after the theme rendered: with nothing new to resolve, three r186 hands back the pool's
-  // last value, and a theme drawing at 65/s under a 131 Hz rAF got 1.4-1.9 samples per frame,
-  // weighted by how long each frame lingered (INS-01). The resolved value is the total of every
-  // query since the last resolve, so it is divided by the frames it covers.
+  // Combine all synchronous draw entries, including multiple draws in a single frame.
+  // Never publish an incomplete measurement or one from an earlier sampling window.
   S.resolveRender = () => {
-    const r = S.renderer;
-    if (!r || typeof r.resolveTimestampsAsync !== 'function') return;
     if (S.gpuPending || !S.trackTimestampArmed || S.framesSinceResolve === 0) return;
     const epoch = S.epoch;
     const frames = S.framesSinceResolve;
     S.framesSinceResolve = 0;
+    if (!S.gpuQueries.length) return;
     S.gpuPending = true;
-    r.resolveTimestampsAsync('render')
-      .then(() => {
-        const ts = r.info && r.info.render && r.info.render.timestamp;
-        // The epoch check is what stops a settle-phase resolve still in flight from landing
-        // inside the measurement window.
+    return Promise.all(S.gpuQueries.splice(0))
+      .then((samples) => {
+        if (epoch !== S.epoch || samples.some((sample) => !sample)) return;
+        const ts = samples.reduce((sum, sample) => sum + sample.renderMs, 0);
         if (epoch === S.epoch && Number.isFinite(ts) && ts > 0) S.rings.gpu.push(ts / frames);
+        if (S.onGpuPasses) for (const sample of samples) S.onGpuPasses(sample.passes);
       })
       .catch(() => {})
       .finally(() => { S.gpuPending = false; });
@@ -291,12 +295,17 @@ export const THEME_PERF_BOOTSTRAP = `(() => {
     S.laneRunning = true; S.lastFrameAt = 0; S.cpuAccumMs = 0;
     requestAnimationFrame(S.laneTick);
   };
-  S.stopLane = () => { S.laneRunning = false; };
+  S.stopLane = () => {
+    S.laneRunning = false;
+    S.gpuQueries.length = 0;
+    S.framesSinceResolve = 0;
+  };
 
   // ---- 7) RESET ----------------------------------------------------------------------------
   window.__THEME_PERF_RESET__ = () => {
     // Bump the epoch BEFORE clearing, so an in-flight resolve cannot land in the new window.
     S.epoch += 1;
+    S.gpuQueries.length = 0; S.framesSinceResolve = 0;
     S.rings.wall.length = 0; S.rings.cpu.length = 0; S.rings.gpu.length = 0;
     S.rings.calls.length = 0; S.rings.tris.length = 0;
     S.heap.length = 0;

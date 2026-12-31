@@ -11,6 +11,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { beginGpuSample } from '../../rendering/gpu-pass-timing.js';
 
 import { BaseTheme } from '../base-theme.js';
 import { warmParkedSoon } from '../shared/warm-hidden-drawables.js';
@@ -815,25 +816,15 @@ export default class WolfhourTheme extends BaseTheme {
         }
     }
 
-    resolveBaselineGpuTimestamps() {
-        if (
-            this.flags.baseline !== true
-            || typeof this.renderer?.resolveTimestampsAsync !== 'function'
-            || this.baselineTimestampResolvePending
-        ) {
-            return;
-        }
-
-        this.baselineTimestampFrame += 1;
-        if (this.baselineTimestampFrame % 60 !== 0) return;
+    resolveBaselineGpuTimestamps(finish) {
         this.baselineTimestampResolvePending = true;
-
-        const renderQuery = this.renderer.resolveTimestampsAsync(THREE_WEBGPU.TimestampQuery.RENDER);
-        const computeQuery = this.renderer.resolveTimestampsAsync(THREE_WEBGPU.TimestampQuery.COMPUTE);
-        Promise.all([renderQuery, computeQuery])
-            .then(([renderMs, computeMs]) => {
-                if (Number.isFinite(renderMs)) this.baselineGpuTimings.renderMs = renderMs;
-                if (Number.isFinite(computeMs)) this.baselineGpuTimings.computeMs = computeMs;
+        const { renderer } = this;
+        finish()
+            .then((sample) => {
+                if (sample && this.renderer === renderer) {
+                    this.baselineGpuTimings.renderMs = sample.renderMs;
+                    this.baselineGpuTimings.computeMs = sample.computeMs;
+                }
             })
             .catch((error) => {
                 console.warn('[WolfhourBaseline] GPU timestamp resolve failed.', error);
@@ -1571,7 +1562,6 @@ export default class WolfhourTheme extends BaseTheme {
             alpha: false,
             powerPreference: 'high-performance',
             forceWebGL: webglOnly,
-            trackTimestamp: this.flags.baseline === true,
         });
         let selectedRenderer = createRenderer(forceWebGL);
         try {
@@ -5436,11 +5426,20 @@ export default class WolfhourTheme extends BaseTheme {
             this.processReactiveQueue();
             this.updateMeteors(deltaTime); // Shooting star system
             this.updateMeteorCrashes(); // Meteor crash system
-            this.updateComputeSystems(deltaTime);
-            this.renderPicture();
+            const baseline = this.flags.baseline === true && Number.isFinite(wallDeltaSeconds);
+            let finish = null;
+            if (baseline && !this.baselineTimestampResolvePending) {
+                this.baselineTimestampFrame += 1;
+                if (this.baselineTimestampFrame % 60 === 0) finish = beginGpuSample(this.renderer, true);
+            }
+            try {
+                this.updateComputeSystems(deltaTime);
+                this.renderPicture();
+            } finally {
+                if (finish) this.resolveBaselineGpuTimestamps(finish);
+            }
 
-            if (this.flags.baseline && Number.isFinite(wallDeltaSeconds)) {
-                this.resolveBaselineGpuTimestamps();
+            if (baseline) {
                 this.trackBaselineFrame(wallDeltaSeconds);
             }
         };

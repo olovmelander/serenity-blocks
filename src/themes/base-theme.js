@@ -104,7 +104,7 @@ function collectPendingTimestampResolves(renderer) {
     const backend = renderer?.backend;
     if (!backend || backend.isWebGPUBackend !== true) return [];
     try {
-        backend.trackTimestamp = false;
+        if ('trackTimestamp' in backend) backend.trackTimestamp = false;
     } catch (error) {
         /* read-only mock — nothing to quiesce */
     }

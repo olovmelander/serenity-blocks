@@ -1,8 +1,8 @@
 /**
  * Strip three.js's `triNoise3D` out of the build.
  *
- * three r187 ships a TSL `triNoise3D` (its `src/nodes/math/TriNoise3D.js`, inlined in
- * `build/three.webgpu.nodes.js` and `build/three.tsl.js`). three credits it to a small repository
+ * three r188 ships a TSL `triNoise3D` (its `src/nodes/math/TriNoise3D.js`, inlined in
+ * `build/three.nodes.js`). three credits it to a small repository
  * that carries no licence of its own and names an earlier shader as its source, whose terms could
  * not be confirmed. The game never calls it, but three exports its whole TSL namespace, so its body
  * reaches the bundle anyway. This plugin replaces the body with a stub that returns 0, keeping the
@@ -28,7 +28,7 @@ export const TRI_NOISE_FINGERPRINTS = Object.freeze([
     'addAssign(.14)',
 ]);
 
-const THREE_BUILD = /node_modules[\\/]three[\\/]build[\\/]three\.(webgpu|webgpu\.nodes|tsl)\.js$/;
+const THREE_BUILD = /node_modules[\\/]three[\\/]build[\\/]three\.(webgpu|nodes|tsl)\.js$/;
 
 /**
  * The noise loop's fingerprints found in a text, in TRI_NOISE_FINGERPRINTS order.

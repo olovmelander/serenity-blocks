@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 // Check the shipped bundle AND source. On an upgrade, re-audit rather than loosening the pin.
 const read = (rel) => readFileSync(new URL('../../node_modules/three/' + rel, import.meta.url), 'utf8')
     .replace(/\r\n/g, '\n');
-// r187: three.webgpu.js imports the node system from three.tsl.js; both ship.
-const build = `${read('build/three.webgpu.js')}\n${read('build/three.tsl.js')}`;
+// r188: three.webgpu.js imports the node system from three.nodes.js; both ship.
+const build = `${read('build/three.webgpu.js')}\n${read('build/three.nodes.js')}`;
 const renderer = read('src/renderers/common/Renderer.js');
 const pipelines = read('src/renderers/common/Pipelines.js');
 const backend = read('src/renderers/webgpu/WebGPUBackend.js');
@@ -22,22 +22,26 @@ function method(source, signature) {
 
 const bothMethods = (source, signature) => [method(source, signature), method(build, signature)];
 
-describe('three r187 native compute-pipeline contract', () => {
-    it('pins both the manifest and installed library to 0.187.0', () => {
-        expect(JSON.parse(read('package.json')).version).toBe('0.187.0');
+describe('three r188 native compute-pipeline contract', () => {
+    it('pins both the manifest and installed library to 0.188.0', () => {
+        expect(JSON.parse(read('package.json')).version).toBe('0.188.0');
         const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-        expect(manifest.dependencies.three).toBe('0.187.0');
+        expect(manifest.dependencies.three).toBe('0.188.0');
     });
 
-    it('native compilation owns onInit, disposal listeners and the async node build before pipeline creation', () => {
+    it('native compilation owns onInit, disposal listeners and the node updates before pipeline creation', () => {
         for (const body of bothMethods(renderer, 'async compileComputeAsync( computeNodes, onProgress = null ) {')) {
+            expect(body).toContain('const compiling = this._compilingComputeNodes;');
+            expect(body).toContain('compiling.get( computeNode )?.version === computeNode.version');
+            expect(body).toContain('await Promise.all( [ promise, ...pending ] );');
+            expect(body).toContain('if ( compiling.get( computeNode )?.promise === promise ) compiling.delete( computeNode );');
+        }
+        for (const body of bothMethods(renderer, 'async _compileComputeAsync( computeList, onLoaded ) {')) {
             expect(body).toMatch(/if \( pipelines\.has\( computeNode \) === false \)[\s\S]*computeNode\.addEventListener\( 'dispose', dispose \);[\s\S]*onInitFn\.call\( computeNode, \{ renderer: this \} \);/);
             expect(body).toContain('pipelines.delete( computeNode );');
             expect(body).toContain('bindings.deleteForCompute( computeNode );');
             expect(body).toContain('nodes.delete( computeNode );');
-            // r187 (#34816): the node build may yield (yieldCompile), and up to 16 pipelines compile
-            // at once; compileComputeAsync still resolves only once every one has settled.
-            expect(body).toMatch(/await nodes\.getForComputeAsync\( computeNode, yieldCompile \);[\s\S]*const compilationPromises = \[\];[\s\S]*pipelines\.getForCompute\( computeNode, computeBindings, compilationPromises \);[\s\S]*const promise = Promise\.all\( compilationPromises \)\.then\([\s\S]*await Promise\.all\( compilingPipelines \);/);
+            expect(body).toMatch(/nodes\.updateBeforeForCompute\( computeNode \);[\s\S]*nodes\.updateForCompute\( computeNode \);[\s\S]*bindings\.updateForCompute\( computeNode \);[\s\S]*const compilationPromises = \[\];[\s\S]*pipelines\.getForCompute\( computeNode, computeBindings, compilationPromises \);[\s\S]*const promise = Promise\.all\( compilationPromises \)\.then\([\s\S]*await Promise\.all\( compilingPipelines \);/);
             expect(body).not.toContain('backend.compute(');
         }
     });
@@ -68,7 +72,9 @@ describe('three r187 native compute-pipeline contract', () => {
             expect(source).toContain('backend.compute( computeNodes, computeNode, computeBindings, computePipeline, dispatchSize );');
         }
         for (const body of bothMethods(backend, 'compute( computeGroup, computeNode, bindings, pipeline, dispatchSize = null ) {')) {
-            expect(body).toContain('const pipelineGPU = this.get( pipeline ).pipeline;');
+            expect(body).toContain('const pipelineData = this.get( pipeline );');
+            expect(body).toContain('if ( pipelineData.error === true ) return;');
+            expect(body).toContain('const pipelineGPU = pipelineData.pipeline;');
             expect(body).toContain('passEncoderGPU.setPipeline( pipelineGPU );');
         }
         for (const source of [backend, build]) {

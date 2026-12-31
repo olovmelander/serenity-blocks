@@ -10,7 +10,7 @@ const read = (name) => readFileSync(join(THREE_BUILD, name), 'utf8');
 
 describe('three\'s triNoise3D is left out of the build', () => {
     it('stubs the function in the three builds the game bundles, keeping the export', () => {
-        for (const name of ['three.webgpu.nodes.js', 'three.tsl.js']) {
+        for (const name of ['three.nodes.js']) {
             const source = read(name);
             expect(source.includes(TRI_NOISE_DECLARATION), name).toBe(true);
             const { code, removed } = stripTriNoise(source);
@@ -40,7 +40,7 @@ describe('three\'s triNoise3D is left out of the build', () => {
         const plugin = createStripThreeTriNoisePlugin();
         expect(plugin.apply).toBe('build');
         expect(plugin.transform('const x = 1;', '/p/node_modules/phaser/dist/phaser.esm.js')).toBeNull();
-        const out = plugin.transform(read('three.tsl.js'), '/p/node_modules/three/build/three.tsl.js');
+        const out = plugin.transform(read('three.nodes.js'), '/p/node_modules/three/build/three.nodes.js');
         expect(findTriNoiseFingerprints(out.code)).toEqual([]);
     });
 });

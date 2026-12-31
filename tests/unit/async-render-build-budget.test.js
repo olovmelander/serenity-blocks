@@ -388,11 +388,9 @@ describe('an override pass (a shadow map) keys its render objects by the source 
     });
 });
 
-describe('sliced builds (three r187): a hidden build never builds a material inside a frame', () => {
-    // A renderer double shaped like r187 where it matters: _beginPreCompile exists, render objects
-    // come from a ChainMap through _objects.get, and _nodes.getForRender(renderObject, yieldFn)
-    // builds asynchronously, calling yieldFn after each stage and reading the renderer's target / MRT
-    // / context node while it works (as NodeBuilder does).
+describe('sliced builds (three r188): a hidden build never builds a material inside a frame', () => {
+    // r188 builds each object's stages synchronously. Advancing the fake clock
+    // exercises the yield between objects, including one over-budget shader.
     class SlicingRenderer {
         constructor(stages = 3, stageMs = 1) {
             this.stages = stages;
@@ -428,20 +426,18 @@ describe('sliced builds (three r187): a hidden build never builds a material ins
                 },
             };
             this._nodes = {
-                getForRender(ro, yieldFn) {
+                getForRender(ro) {
+                    expect(arguments).toHaveLength(1);
                     if (built.has(ro)) return { built: true };
                     const see = () => ({
                         target: renderer._renderTarget, mrt: renderer._mrt, ctx: renderer.contextNode.id, tone: renderer.toneMapping,
                     });
-                    return (async () => {
-                        for (let i = 0; i < renderer.stages; i += 1) {
-                            renderer.sliceLog.push({ id: ro.object.id, stage: i, ...see() });
-                            now += renderer.stageMs; // a stage's cost on the fake clock
-                            await yieldFn(); // eslint-disable-line no-await-in-loop
-                        }
-                        built.add(ro);
-                        return { built: true };
-                    })();
+                    for (let i = 0; i < renderer.stages; i += 1) {
+                        renderer.sliceLog.push({ id: ro.object.id, stage: i, ...see(), dithering: renderer.dithering });
+                        now += renderer.stageMs;
+                    }
+                    built.add(ro);
+                    return { built: true };
                 },
             };
         }
@@ -526,16 +522,47 @@ describe('sliced builds (three r187): a hidden build never builds a material ins
         session.end();
     });
 
-    it('a frame meeting an object whose build is still running skips it and sees the live state', async () => {
+    it('drains a cheap batch in one turn without scheduling a microtask for every object', async () => {
+        const renderer = new SlicingRenderer(1, 0);
+        const session = beginAsyncRenderPipelines({ name: 'neon-district', renderer }, {
+            buildBudgetMs: 8, rendererProto: SlicingRenderer.prototype, sliceBuilds: true,
+        });
+        const { getForRender } = renderer._nodes;
+        const batches = [];
+        let scheduled = false;
+        renderer._nodes.getForRender = (object) => {
+            if (!scheduled) {
+                scheduled = true;
+                queueMicrotask(() => {
+                    batches.push(session.slicedBuilt);
+                    scheduled = false;
+                });
+            }
+            return getForRender(object);
+        };
+        renderer.passFrame(objects(128));
+        expect(session.slicedBuilt).toBe(0);
+        await until(() => session.slicedBuilt === 128);
+        expect(batches).toEqual([128]);
+        expect(renderer._renderTarget).toBeNull();
+        session.end();
+    });
+
+    it('a slow object yields before the next build and keeps the live state', async () => {
         const renderer = new SlicingRenderer(6, 5); // 30 ms of stages: more than one task's share
         const session = beginAsyncRenderPipelines({ name: 'murmuration', renderer }, {
             buildBudgetMs: 8, rendererProto: SlicingRenderer.prototype, sliceBuilds: true,
         });
-        const scene = objects(1);
+        const scene = objects(2);
+        renderer.dithering = true;
         renderer.passFrame(scene);
-        await nextTask();
-        expect(renderer._renderTarget).toBeNull(); // a frame here sees the live binding
-        renderer.passFrame(scene); // mid-build
+        renderer.dithering = false;
+        await until(() => session.slicedBuilt >= 1);
+        expect(session.slicedBuilt).toBe(1);
+        expect(renderer._renderTarget).toBeNull();
+        expect(renderer.dithering).toBe(false);
+        expect(renderer.sliceLog.every((entry) => entry.dithering)).toBe(true);
+        renderer.passFrame(scene.slice(1));
         expect(renderer.drawn).toEqual([]);
         expect(renderer.syncBuilds).toEqual([]);
         session.end();

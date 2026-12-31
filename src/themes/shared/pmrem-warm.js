@@ -35,11 +35,6 @@ export async function warmPmremPipelines(renderer, texture) {
     const generator = new THREE.PMREMGenerator(renderer);
     const cube = generator._cubeMapGenerator ?? generator;
     const draw = cube === generator ? '_renderCube' : 'render';
-    const previous = {
-        target: renderer.getRenderTarget(),
-        face: renderer.getActiveCubeFace?.() ?? 0,
-        level: renderer.getActiveMipmapLevel?.() ?? 0,
-    };
     let pmrem = null;
     let warmed = false;
     try {
@@ -58,16 +53,26 @@ export async function warmPmremPipelines(renderer, texture) {
         for (const [target, materials] of draws) {
             for (const [material, lod] of materials) {
                 mesh.material = material;
-                renderer.setRenderTarget(target, 0, lod);
+                // r188 captures the target before its first await. Only bind the cube for
+                // launch, so a live frame can safely select another target while we wait.
+                const live = renderer.getRenderTarget();
+                const face = renderer.getActiveCubeFace?.() ?? 0;
+                const mip = renderer.getActiveMipmapLevel?.() ?? 0;
+                let compiling;
+                try {
+                    renderer.setRenderTarget(target, 0, lod);
+                    compiling = renderer.compileAsync(mesh, camera);
+                } finally {
+                    renderer.setRenderTarget(live, face, mip);
+                }
                 // eslint-disable-next-line no-await-in-loop -- one pass at a time, as the build draws them
-                await renderer.compileAsync(mesh, camera);
+                await compiling;
                 warmed = true;
             }
         }
     } catch {
         warmed = false;
     } finally {
-        renderer.setRenderTarget(previous.target, previous.face, previous.level);
         delete cube[draw];
         pmrem?.dispose();
         generator._sourceTarget?.dispose();

@@ -283,7 +283,7 @@ export const GENERAL_URL_PARAMETERS = [
     sharedFlag(
         'switchSlicedBuilds',
         'Startup',
-        'Build the incoming theme of an in-play switch between frames, a shader stage at a time (three r187).',
+        'Build the incoming theme of an in-play switch between frames, one render object at a time (three r188).',
         'Level-mode level-ups, the Random timer and theme picks during play',
         'src/rendering/async-render-pipelines.js',
     ),
