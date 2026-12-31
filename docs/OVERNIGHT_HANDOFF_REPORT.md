@@ -26,6 +26,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **04:44 CET.** Testing a faster check for hidden cells when restoring opponents. All 47060 recorded states, 32000 generated restores and 48 additional fast games agreed. The changes remain in a separate trial until verification finishes.
 
+**04:57 CET.** The receiver change landed in `8511b856`. 34198 passed with three existing skips after the unchanged Odyssey group rerun. Excluded the reordered-copy experiment after 288 games per version. Two quiet reruns saw a 21–26% reduction in the time to restore visibility markers in isolation. Rematch trials agreed across all 720 views. The overall peak fell from 1968 to 1104 ms, driven by one seed. Testing longer matches.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
