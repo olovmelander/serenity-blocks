@@ -38,6 +38,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **06:44 CET.** 144 reserved games showed 15.6% less waiting and a higher peak. The branch passed 34199 full-suite tests, 20 partitions, 168 host changes and both refresh tests. Mixed-version results agreed on 48 views. No live Steam claim. The 144-game endurance check released all observed active resources. The longest reserved wait began with a green and a red row sharing a hole across a rotation, movement and drop. Protect the row identity in any future correction.
 
+**06:56 CET.** In 210 matched games on other connections the peak stayed at 912 ms. Offline simulation hashes remained equal in eight paired runs and the timing differences were noise. History comparisons took 40.7% less time per trace and the host validation and marker checks used less CPU. These are Node measurements. No graphics setting changed.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
