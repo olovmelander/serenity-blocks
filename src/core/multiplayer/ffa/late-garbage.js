@@ -3,6 +3,7 @@
 import { replaceActivePiece } from '../../active-piece.js';
 import { hasBlindCells } from '../../blind.js';
 import { markBoardDirty, rebuildBoardGridFromPieces } from '../../board.js';
+import { findConnectedComponents } from '../../cascade-helpers.js';
 import { resolveCascade } from '../../cascade-resolver.js';
 import { COLS } from '../../constants.js';
 import { computeBoardDigest } from '../../demo/demo-state.js';
@@ -281,7 +282,7 @@ export function observeConsumedBurst(game, state, player, view) {
         || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
     if (view.interruptedClear?.firstLines === 2) reconcileSplitSingles(game, state, player, view);
     if (view.garbageEntries?.length !== 0) {
-        if (view.garbageEntries?.length === 2 && queued.length === 1 && game._peerConsumedBursts?.size === 1) {
+        if (view.garbageEntries?.length === 2 && queued.length <= 1 && game._peerConsumedBursts?.size === 1) {
             observeSharedHole(game, state, player, view, queued[0]);
         }
         return;
@@ -414,19 +415,19 @@ function sameWell(trial, grid) {
  * so every intermediate pose must fit at every height, plus one free step.
  * A blocked move, kick or missing command requires exact recovery.
  * @param {Record<string, any>} view
- * @param {Record<string, any>} local
+ * @param {number} throughY
  * @param {GameState} trial
  * @param {any[]} history
  * @param {number} gap Outstanding commands for the falling piece.
  */
-function matchesPredictedPose(view, local, trial, history, gap) {
+function replayTaps(view, throughY, trial, history, gap) {
     if (!Number.isSafeInteger(view.lastInputSeq) || view.lastInputSeq < 0
         || !Number.isSafeInteger(gap) || gap < 0 || gap > COLS) return false;
     const pose = { ...view.currentPiece, shapeKey: view.currentPiece.type };
     if (!Number.isInteger(pose.x) || !Array.isArray(pose.shape) || !pose.shape.length
         || !pose.shape.every(Array.isArray)) return false;
     const clearPath = () => {
-        for (let { y } = pose; y <= local.y + 1; y++) {
+        for (let { y } = pose; y <= throughY + 1; y++) {
             if (!canPlacePiece(trial, pose, pose.x, y)) return false;
         }
         return true;
@@ -445,6 +446,19 @@ function matchesPredictedPose(view, local, trial, history, gap) {
         } else return false;
         if (!clearPath()) return false;
     }
+    return true;
+}
+
+/**
+ * @param {Record<string, any>} view
+ * @param {Record<string, any>} local
+ * @param {GameState} trial
+ * @param {any[]} history
+ * @param {number} gap
+ */
+function matchesPredictedPose(view, local, trial, history, gap) {
+    if (!replayTaps(view, local.y, trial, history, gap)) return false;
+    const pose = trial.currentPiece;
     return pose.x === local.x && pose.rotation === local.rotation
         && JSON.stringify(pose.shape) === JSON.stringify(local.shape);
 }
@@ -574,6 +588,49 @@ function sameSpawnQueue(game, view, rows) {
 }
 
 /**
+ * A single snapshot can introduce the second row while all the taps and
+ * the hard drop are still outstanding. Recreate that landing on the host's
+ * prior grid and require the first insertion to reproduce our settled well.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} board
+ * @param {Record<string, any>} view
+ * @param {Record<string, any>} first
+ */
+function matchesDropBeforeSettle(game, board, view, first) {
+    const gap = game.inputSequence - view.lastInputSeq - 1;
+    const pose = view.currentPiece;
+    if (!Number.isSafeInteger(gap) || gap < 1 || gap >= COLS || !Number.isInteger(pose.y)
+        || pose.y < 0 || pose.y >= board.boardGrid.length || pose.type === 'T'
+        || board.comboState.sourcePiece !== pose.type || board.comboState.twist
+        || !Array.isArray(view.grid) || view.grid.length !== board.boardGrid.length
+        || !view.grid.every((row) => Array.isArray(row) && row.length === COLS)
+        || !board.disableLevelProgression || board.lockBonusPolicy !== 'legacy-max'
+        || board.level !== view.level || board.dropInterval !== view.dropInterval) return false;
+
+    const trial = new GameState();
+    const pieces = findConnectedComponents(view.grid);
+    restoreBoardState(trial, { lockedPieces: pieces }, { adoptBoard: true });
+    const taps = game.inputHistory.slice(-gap - 1, -1);
+    if (!replayTaps(view, pose.y, trial, taps, gap)) return false;
+    const y = getGhostLandingY(trial);
+    if (y <= pose.y) return false;
+    const lockedPieces = [...pieces, { ...trial.currentPiece, y, pieceId: 'pending-drop' }];
+    const grid = rebuildBoardGridFromPieces(lockedPieces);
+    if (grid.some((row) => row.every(Boolean))) return false;
+    const settled = replayGarbage({
+        lockedPieces,
+        boardGrid: grid,
+        score: view.score + 50,
+        lines: view.lines,
+        linesUntilNextLevel: view.linesUntilNextLevel,
+        level: view.level,
+        disableLevelProgression: true,
+    }, [first], { clears: 1 });
+    return settled && settled.score === board.score && settled.lines === board.lines
+        && settled.linesUntilNextLevel === board.linesUntilNextLevel && sameWell(settled.boardGrid, board.boardGrid);
+}
+
+/**
  * With a common hole the block that filled our only row can fall
  * through both of the host's rows. Require a snapshot showing both
  * consecutive attacks before the host acknowledges our hard drop.
@@ -581,24 +638,30 @@ function sameSpawnQueue(game, view, rows) {
  * @param {Record<string, any>} state
  * @param {Record<string, any>} player
  * @param {Record<string, any>} view
- * @param {Record<string, any>} queued
+ * @param {Record<string, any>|undefined} pending
  */
-function observeSharedHole(game, state, player, view, queued) {
+function observeSharedHole(game, state, player, view, pending) {
     const board = player.gameState;
     const first = view.garbageEntries[0];
+    const queued = pending ?? view.garbageEntries[1];
     const drop = game.inputHistory?.at(-1);
     if (!first || !queued || first.holeMask !== queued.holeMask || first.color === queued.color
         || !Number.isInteger(first.holeMask) || (first.holeMask & (first.holeMask - 1))
         || !first.isLastInBurst || !game._peerConsumedBursts.has(garbageBurstKey(first))
-        || state.attackSeq !== game._attackSeq || !sameSpawnQueue(game, view, [first, queued])
         || !board.currentPiece || board.isProcessingPhysics || !view.currentPiece || view.interruptedClear
         || !view.isAlive || view.awaitingSpawn || board.isGameOver || !player.isAlive || player.awaitingSpawn
         || view.piecesPlaced + 1 !== board.piecesPlaced || view.lines + 1 !== board.lines
         || board.comboState?.depth !== 0
         || game._desyncCount || game.resyncInputFrozen || game.gamePhase !== 'playing' || state.gamePhase !== 'playing'
         || drop?.seq !== game.inputSequence || drop?.type !== 'drop' || drop.data?.type !== 'hard'
-        || drop.data.placement !== view.piecesPlaced || view.lastInputSeq !== drop.seq - 1
-        || game._peerBoardHistory?.compare(view) !== 'agree') return;
+        || drop.data.placement !== view.piecesPlaced || game._peerBoardHistory?.compare(view) !== 'agree') return;
+    if (pending) {
+        if (state.attackSeq !== game._attackSeq || view.lastInputSeq !== drop.seq - 1
+            || !sameSpawnQueue(game, view, [first, queued])) return;
+    } else if (first.type !== 'line' || queued.type !== 'line'
+        || first.attackSeq !== game._attackSeq || state.attackSeq !== game._attackSeq + 1
+        || view.garbagePending !== 2 || !completeQueue(game, view.garbageEntries, state.attackSeq)
+        || !matchesDropBeforeSettle(game, board, view, first)) return;
     sharedHoles.set(board.comboState, {
         host: game.network.hostSteamId,
         round: game.roundGeneration,

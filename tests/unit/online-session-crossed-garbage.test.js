@@ -1126,3 +1126,78 @@ it.each([
     peer.syncFromHost(state);
     expect(local.lineClearCounts).toEqual(before);
 });
+
+async function crossingBeforeTaps(change) {
+    for (const board of [local, remote]) {
+        const lockedPieces = [{
+            x: 9, y: 23, shape: [[1]], pieceId: 'loose', type: 'I', shapeKey: 'I', color: '#00ffff',
+        }];
+        const grid = rebuildBoardGridFromPieces(lockedPieces);
+        restoreBoardState(board, { grid, lockedPieces }, { adoptBoard: true });
+    }
+    host._attackSeq = 1;
+    seat.garbageQueue.enqueue(rows('P2', 1, [1]));
+    peer.syncFromHost(frame());
+    session.wire.dropOutgoing = host.localPlayerId;
+    peer.sendInput('rotate', { direction: 'left' });
+    peer.sendInput('move', { direction: 1 });
+    peer.sendInput('drop', { type: 'hard' });
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local).toMatchObject({ piecesPlaced: 2, lines: 1 });
+    expect([...peer._peerConsumedBursts]).toEqual(['r1-a1:0']);
+    host._attackSeq = 2;
+    seat.garbageQueue.enqueue(rows('P3', 2, [1]));
+    const proof = frame();
+    expect(view(proof).lastInputSeq).toBe(peer.inputSequence - 3);
+    change?.(view(proof));
+    peer.syncFromHost(proof);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(remote).toMatchObject({ piecesPlaced: 2, lines: 1, score: local.score });
+    expect(remote.boardGrid.at(-1)[0].color).toBe(host.players.get('P2').color);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    return frame();
+}
+
+it('keeps the surviving row when one snapshot covers the taps before the drop', async () => {
+    const state = await crossingBeforeTaps();
+    const recover = vi.spyOn(peer, '_requestResync');
+    const { currentPiece, score, dropCounter } = local;
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.score).toBe(score);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(peer._peerConsumedBursts.size).toBe(0);
+    dropAtColumn(peer, 6);
+    await advanceFrames(vi, session.wire, 720);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+});
+
+it.each([
+    ['a missing tap', () => { peer.inputHistory.splice(-2, 1); }],
+    ['a different placement', () => { peer.inputHistory.at(-2).data.placement++; }],
+    ['a different landing', () => { peer.inputHistory.at(-2).data.direction = -1; }],
+    ['an unknown rotation', () => { peer.inputHistory.at(-3).data.direction = 'unknown'; }],
+    ['a missing sequence', () => { peer.inputHistory.at(-3).seq--; }],
+    ['a different source pose', (v) => { v.currentPiece.x++; }],
+    ['a contradictory row', (v) => { v.garbageEntries[1].holeMask = 32; }],
+    ['a partial attack', (v) => { v.garbageEntries[1].lineIndex++; }],
+    ['a mismatched attacker', (v) => { v.garbageEntries[0].attackerId = 'P3'; }],
+    ['a non-line attack', (v) => { v.garbageEntries[0].type = 'blind'; }],
+])('requires recovery for a shared-hole drop with %s', async (_, change) => {
+    const state = await crossingBeforeTaps(change);
+    const recover = vi.spyOn(peer, '_requestResync');
+    const before = structuredClone(local.boardGrid);
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(local.boardGrid).toEqual(before);
+});
