@@ -748,3 +748,103 @@ it('keeps new incoming rows separate while a single line is flashing', async () 
     expect(local.lines).toBe(remote.lines);
     expect(local.score).toBe(remote.score);
 });
+
+async function liftedBeforeDrop(column = 0) {
+    // The guest already dealt its next piece. The host can still insert a
+    // known attack just before receiving the previous piece's hard drop.
+    session.wire.dropOutgoing = host.localPlayerId;
+    dropAtColumn(peer, column);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local).toMatchObject({ piecesPlaced: 2, lines: 0, score: 50 });
+    host._attackSeq = 1;
+    seat.garbageQueue.enqueue(rows('P2', 1, [1, 1]));
+    peer.syncFromHost(frame());
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(2);
+    host.insertPendingGarbage('P1');
+    expect(remote).toMatchObject({ piecesPlaced: 1, lines: 0, score: 0 });
+    return frame();
+}
+
+it.each([0, 4])('replays a rigid lift before the pending hard drop in column %s', async (x) => {
+    const state = await liftedBeforeDrop(x);
+    const { currentPiece, dropCounter } = local;
+    const history = structuredClone(peer.inputHistory);
+    const pool = piecePool.active.size;
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(peer._desyncCount).toBe(0);
+    expect(peer.inputHistory).toEqual(history);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(piecePool.active.size).toBe(pool);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toEqual([
+        ['late_garbage_applied', { placement: 2, lines: 2 }],
+    ]);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.score).toBe(remote.score);
+    expect(local.lines).toBe(remote.lines);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    peer.syncFromHost(frame());
+    session.wire.dropOutgoing = null;
+    dropAtColumn(peer, 4);
+    await advanceFrames(vi, session.wire, 800);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['a missing move', () => { peer.inputHistory.splice(-2, 1); }],
+    ['a mismatched drop', () => { peer.inputHistory.at(-1).data.placement++; }],
+    ['a different final pose', () => { local.currentPiece.x++; }],
+    ['a later input', () => { peer.sendInput('move', { direction: 1 }); }],
+    ['a buffered input', () => { local.inputQueue = [{ type: 'move', direction: -1 }]; }],
+    ['a changed queue', () => { peer.getLocalPlayer().garbageQueue.entries[0].holeMask = 32; }],
+    ['a missing row', () => { peer.getLocalPlayer().garbageQueue.entries.shift(); }],
+    ['a newer attack', (_, state) => { state.attackSeq++; }],
+    ['a different attacker', () => { peer.getLocalPlayer().garbageQueue.entries.at(-1).attackerId = 'P3'; }],
+    ['a changed colour', (v) => { v.grid.at(-1)[0].color = '#123456'; }],
+    ['a split body', (v) => { v.grid.at(-1)[1].id = 'split'; }],
+    ['a changed preview tail', (v) => { v.nextPieces[v.nextPieces.length - 1] = 'unknown'; }],
+    ['a changed score', () => { local.score++; }],
+    ['a changed piece cursor', (v) => { v.pieceCursor++; }],
+    ['a prior consumption', () => { peer._peerConsumedBursts.add('r1-a1:0'); }],
+    ['a different level policy', () => { local.disableLevelProgression = false; }],
+    ['a different cancellation rule', () => { peer.matchConfig.garbageCancellation = 'full'; }],
+])('requires full recovery for a rigid lift before the drop with %s', async (_, change) => {
+    const state = await liftedBeforeDrop();
+    change(view(state), state);
+    const recover = vi.spyOn(peer, '_requestResync');
+    const before = structuredClone(local.boardGrid);
+    const pool = piecePool.active.size;
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(local.boardGrid).toEqual(before);
+    expect(piecePool.active.size).toBe(pool);
+    expect(recover).toHaveBeenCalledTimes(1);
+});
+
+it('never replays a rigid lift for an unknown piece sequence', async () => {
+    const state = await liftedBeforeDrop();
+    view(state).nextPieces[1] = 'unknown';
+    const before = structuredClone(local.boardGrid);
+    const queue = structuredClone(peer.getLocalPlayer().garbageQueue.entries);
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBeNull();
+    }
+    expect(local.boardGrid).toEqual(before);
+    expect(peer.getLocalPlayer().garbageQueue.entries).toEqual(queue);
+    expect(peer._desyncCount).toBe(0);
+});

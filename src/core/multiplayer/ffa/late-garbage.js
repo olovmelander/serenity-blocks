@@ -596,9 +596,9 @@ function matchesNextSpawn(game, board, view, trial, ack) {
 }
 
 /**
- * The host inserted two bursts before our drop. We inserted just the
- * first after it. Require the same double and outgoing attack, then
- * reproduce the pending drop on the host's well. Never credit it twice.
+ * The host inserted queued garbage before our drop. We either missed
+ * a rigid lift entirely or already spent the first of two bursts.
+ * Require the same landing and deal, and never credit a settle twice.
  * @param {Record<string, any>} game
  * @param {Record<string, any>} state
  * @param {Record<string, any>} player
@@ -610,21 +610,12 @@ function replayLiftBeforeDrop(game, state, player, view) {
     const saved = partialSettles.get(combo);
     const rows = player.garbageQueue?.entries;
     const pose = view.currentPiece;
-    if (!saved?.response || saved.rows.length < 2 || rows?.length !== 1 || !rows[0]
-        || !saved.expected || saved.expected.attackId !== rows[0].attackId
-        || saved.expected.holeMask !== rows[0].holeMask
-        || saved.expected.color !== rows[0].color
-        || saved.host !== game.network.hostSteamId || saved.round !== game.roundGeneration
-        || saved.epoch !== game.migrationEpoch || saved.life !== player._respawnSeq
-        || saved.placement !== view.piecesPlaced || state.attackSeq !== game._attackSeq + 1
-        || !game._garbageDrainAll || !game._garbageIdempotentEnabled || game._desyncCount
-        || game._peerConsumedBursts?.size !== saved.rows.length
-        || !saved.rows.every((row) => game._peerConsumedBursts.has(garbageBurstKey(row)))
+    if (!combo || !rows?.length || !game._garbageDrainAll || !game._garbageIdempotentEnabled || game._desyncCount
         || view.garbagePending !== 0 || view.garbageEntries?.length !== 0
         || game.matchConfig?.garbageCancellation !== 'disabled' || game.matchConfig?.attackStyle !== 'standard'
         || game.matchConfig.minAttackLines !== MIN_ATTACK_LINES_DEFAULT || game.matchConfig.attackRules
         || player.crowdStamps || !board.disableLevelProgression || board.lockBonusPolicy !== 'legacy-max'
-        || board.lines !== saved.lines + 2 || board.lines !== view.lines || board.score !== view.score + 50
+        || board.lines !== view.lines || board.score !== view.score + 50
         || board.linesUntilNextLevel !== view.linesUntilNextLevel || board.level !== view.level
         || board.dropInterval !== view.dropInterval || board._deferredHardDrop || board.inputQueue?.length
         || board.pieceRandomizer !== 'random' || !Number.isSafeInteger(view.pieceCursor) || view.pieceCursor < 0
@@ -632,9 +623,9 @@ function replayLiftBeforeDrop(game, state, player, view) {
         || view.nextPieces[0] !== board.currentPiece.type) return false;
 
     const drop = game.inputHistory?.at(-1);
-    const piece = saved.lockedPieces.at(-1);
-    const both = [...saved.rows, rows[0]];
-    if (!completeQueue(game, both) || !piece || piece.type !== pose.type || combo.sourcePiece !== piece.type
+    const turn = saved ?? board;
+    const piece = turn.lockedPieces?.at(-1);
+    if (!piece || piece.type !== pose.type || combo.sourcePiece !== piece.type
         || piece.type === 'T' || combo.depth !== 0 || combo.complexity !== 0 || combo.twist
         || piece.pieceId !== board._pieceIdCounter || !Number.isInteger(pose.y) || pose.y < 0 || pose.y >= piece.y
         || drop?.type !== 'drop' || drop.data?.type !== 'hard'
@@ -642,33 +633,58 @@ function replayLiftBeforeDrop(game, state, player, view) {
     const gap = drop.seq - view.lastInputSeq - 1;
     if (!Number.isSafeInteger(gap) || gap < 0 || gap >= COLS) return false;
 
+    if (saved) {
+        if (!saved.response || saved.rows.length < 2 || rows.length !== 1 || !rows[0]
+            || !saved.expected || saved.expected.attackId !== rows[0].attackId
+            || saved.expected.holeMask !== rows[0].holeMask || saved.expected.color !== rows[0].color
+            || saved.host !== game.network.hostSteamId || saved.round !== game.roundGeneration
+            || saved.epoch !== game.migrationEpoch || saved.life !== player._respawnSeq
+            || saved.placement !== view.piecesPlaced || state.attackSeq !== game._attackSeq + 1
+            || board.lines !== saved.lines + 2 || game._peerConsumedBursts?.size !== saved.rows.length
+            || !saved.rows.every((row) => game._peerConsumedBursts.has(garbageBurstKey(row)))) return false;
+    } else if (game._peerConsumedBursts?.size !== 0 || state.attackSeq !== game._attackSeq) return false;
+    const pending = saved ? [...saved.rows, rows[0]] : rows;
+    if (!completeQueue(game, pending)) return false;
+
     // Remove the already credited lock bonus and the piece. Replay both
     // settlements from their own pre-insertion positions on detached wells.
-    const lockedPieces = saved.lockedPieces.slice(0, -1);
+    const lockedPieces = turn.lockedPieces.slice(0, -1);
     const grid = rebuildBoardGridFromPieces(lockedPieces);
     const before = {
-        ...saved, lockedPieces, boardGrid: grid, score: saved.score - 50,
+        lockedPieces,
+        boardGrid: grid,
+        score: turn.score - 50,
+        lines: turn.lines,
+        level: turn.level,
+        linesUntilNextLevel: turn.linesUntilNextLevel,
+        disableLevelProgression: turn.disableLevelProgression,
+        lineClearCounts: turn.lineClearCounts,
     };
     const prior = {
         ...view, grid, score: before.score, lines: before.lines,
     };
     if (game._peerBoardHistory?.compare(prior) !== 'agree') return false;
-    const options = { clears: 2, response: saved.response };
-    const first = replayGarbage({ ...saved, boardGrid: board.boardGrid }, saved.rows, options);
-    const host = replayGarbage(before, both, options);
-    if (!first || !host || first.score !== board.score || host.score !== view.score
-        || first.linesUntilNextLevel !== board.linesUntilNextLevel
-        || host.linesUntilNextLevel !== view.linesUntilNextLevel
-        || Object.keys(first.lineClearCounts).some((n) => first.lineClearCounts[n] !== board.lineClearCounts[n]
-            || host.lineClearCounts[n] !== board.lineClearCounts[n])
-        || !sameWell(first.boardGrid, board.boardGrid) || !sameWell(host.boardGrid, view.grid)) return false;
+    const host = saved
+        ? replayGarbage(before, pending, { clears: 2, response: saved.response })
+        : replayGarbage(before, pending, { liftOnly: true });
+    if (!host || host.score !== view.score || host.linesUntilNextLevel !== view.linesUntilNextLevel
+        || !sameWell(host.boardGrid, view.grid)) return false;
+    if (saved) {
+        const first = replayGarbage({ ...saved, boardGrid: board.boardGrid }, saved.rows, {
+            clears: 2, response: saved.response,
+        });
+        if (!first || first.score !== board.score || first.linesUntilNextLevel !== board.linesUntilNextLevel
+            || Object.keys(first.lineClearCounts).some((n) => first.lineClearCounts[n] !== board.lineClearCounts[n]
+                || host.lineClearCounts[n] !== board.lineClearCounts[n])
+            || !sameWell(first.boardGrid, board.boardGrid)) return false;
+    }
 
     const taps = game.inputHistory.slice(-gap - 1, -1);
     // Only the drop remains after these taps. A T twist would depend on
     // the corners at lock time, so that case goes through exact recovery.
     if (!matchesPredictedPose(view, { ...piece, y: pose.y }, host, taps, gap)) return false;
     const y = getGhostLandingY(host);
-    if (y <= pose.y) return false;
+    if (y <= pose.y || (!saved && y !== piece.y - rows.length)) return false;
     const final = [...host.lockedPieces, { ...piece, y }];
     const result = rebuildBoardGridFromPieces(final);
     const lifted = replayGarbage(board, rows, { liftOnly: true });
