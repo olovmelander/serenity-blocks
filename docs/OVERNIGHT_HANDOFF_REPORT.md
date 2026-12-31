@@ -2,45 +2,83 @@
 
 ## 31 December 2026 · Overnight multiplayer responsiveness
 
-**In progress.** Started at 23:21 CET on 30 December, due by 08:00 CET on 31 December. Local branch `codex/serenity-smoothness-2026-12-30` at start `0e960b9c`. No publication.
+### TL;DR
 
-**Verified in `1cb4571d`.** The saved 1376 ms interruption reproduced exactly. The host started replying after 160 ms, then the reply took 1215 ms with three retries. A local correction now reproduces the host’s order. The exact pause disappeared and the longest hold across these three games was 752 ms. The same link had one more stale command. 397 targeted tests passed. Type checking, deterministic simulation, CI lint, architecture, lifecycle and the production build passed. All 34097 tests passed with three existing skips. All 20 partition cases, 168 migrations and two refresh checks passed. In 480 simulated games the peak fell from 1376 to 1312 ms. Only one of the 160 connections changed, so the overall reduction in waiting was within noise. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) and recent commits for recovery.
+- On 624 matched four-player games per build, players lost **15.9% less time** to recovery. The saved 1376 ms interruption no longer occurs.
+- All published results agreed. A separate strict check caught one difference in how a guest counted singles and doubles. Keep that issue open.
+- Rare stalls remain. New worst cases reached 1696 ms on a stressed link and 2112 ms at 768 kbps. Stale moves increased from 201 to 226.
+- 34199 tests passed, three existing skips. All 20 partitions, 168 migrations, two refresh cases and 12 mixed-version games passed. No committed changes reverted.
+- Keep V1 as default. Check input, rematches and the grouped-clear replay first. Real Steam, packaged Electron and high-refresh graphics still need hardware validation.
 
-**Verified in `a4ddeaa0`.** The second change preserved the line flash and removed 672 active waits across the paired 480 games. The 512 completed host locks matched. Over-one-second holds fell from 69 to 57, but the peak rose to 1584 ms, p95 rose by one 16 ms tick and expired commands rose from 115 to 151. 34114 tests passed with three existing skips. Follow-up `9b896f5b` removes that specific pause and brings the maximum back to 1376 ms across the panel. Total time changed by less than 1% against the second change. Mixed versions passed 12 games. Live hardware checks are still needed.
+### Before versus after
 
-**Verified in `993d96d5`.** 34132 tests passed, three existing skips, no retries. The same 13634 board comparisons reduced row encodings from 571992 to 42803. All verdicts matched, including after 200000 randomized checks. Eight longer matched runs measured median CPU time per three-game trace of 26.71 → 14.88 ms. Desktop FPS remains unmeasured. The audit lists the pending recovery and history work.
+Start `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`, verified source `1db94b4ec8b7d8b245a5ea77d98a626a00367b70` on `codex/serenity-smoothness-2026-12-30`. All changes are local. Use `git log -1 --oneline` for the final documentation commit. The [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) contains the evidence and reproduction commands.
 
-**Verified in `564dc5bf`.** The hard-drop change matched 381 host locks. Combined simulated waiting fell by 15.1% since session start and holds over one second fell from 69 to 49. Stale inputs rose 148 → 175 with wide uncertainty. The audit records two rejections where the fastest packet arrived after the gravity lock. A shared-hole regression is under separate verification. A Rainbark timing test missed its limit by 4.18 ms under load. All 114 timing tests passed in isolation. A separate chapter 7 fingerprint mismatch did not recur in five isolated repeats. N6 totals including these reruns are 34128 passing and three existing skips. Both original failures remain in the audit.
+| Scenario | Start | Final | Interpretation |
+|---|---:|---:|---|
+| 160 original links, 480 games | 2853.088 s waiting | 2395.344 s | −16.0% |
+| 48 reserved links, 144 games | 879.408 s | 742.624 s | −15.6%, independent confirmation |
+| Combined V1 holds / over 1 s | 8563 / 98 | 7263 / 75 | 161 links improved, 47 worsened |
+| Combined p50 / p95 / p99 / maximum | 400 / 768 / 1024 / 1408 ms | 400 / 768 / 1008 / 1696 ms | Less total waiting, higher peak |
+| Combined stale / expired commands | 201 / 172 | 226 / 162 | Stale change uncertain, paired 95% interval −43 to +93 |
+| 48 reserved V2 links | 822.432 s | 725.088 s | −11.8%, peak rose from 1264 to 1440 ms |
+| 70 other links, 210 games | 138.832 s | 136.736 s | Within noise. Both peaked at 912 ms |
+| 12 rounds per link, 144 games | 378.640 s | 340.000 s | 720 agreed views per build, 132 rematches each |
+| 768 kbps, 32 new seeds × two protocols | 1649.232 s | 1482.496 s | −10.1%, peak 2032 → 2112 ms |
+| Board-history trace, eight pairs | 23.691 ms | 14.053 ms | −40.7% per trace, identical decisions |
+| Suite across 1765 files | 34076 passed, 3 skipped | 34199 passed, 3 skipped | 123 additional passing cases |
+| Vite build / transformed modules | 81 s / 2489 | 56 s / 2490 | Single builds at different loads, no speed claim |
+| Entry / main static closure | 12 / 1249 KB | 12 / 1250 KB | Main chunk gzip 376.33 → 376.37 kB |
 
-**03:24 CET.** Shared-hole fix committed in `742efc2a`. 34169 tests passed with three existing skips and a successful build. The fix for multi-stage clears in `b902aae2` passed 34185 tests with three existing skips and matched all 74 completed multi-stage replays. It removed the original 1360 ms hold, though counts over a second increased by one in 480 games. An input clock correction passed 56 focused tests and left 48 ordinary games unchanged. A longer 12-game control reproduced a 1968 ms pause in a later round. The extra prediction for a counterattack after a hard drop was rejected. It saved only 0.15% and the longest simulated pause rose by 48 ms. See the audit for the exact reproduction. All 48 views agreed and simulated timers cleared on disposal.
+**Trend · 31 Dec 2026** — The primary V1 group went from 69 to 50 interruptions over one second. The fresh group went from 29 to 25. These are within-session comparisons against the starting branch.
 
-A later-collapse experiment is excluded after 61 long pauses against 50. Three new tests caught a separate problem with host admission during system clock changes. The prototype matched the original on 200000 ordinary-clock validation decisions. The host fix left all recorded outcomes unchanged across another 84 games. Full checks are pending.
+Node 24.22.3 on Linux, four CPU quota. The main comparison used three two-minute games per network seed, four players, 16 ms steps, 80–240 ms delay, 8% loss, burst loss, duplication, reordering and a 2 Mbps sender limit. Waiting counts only suspended input while the player has a usable piece. Simulated time is summed across players. Different recoveries can change subsequent inputs. Reported intervals resample whole links.
 
-**03:39 CET.** Rejected the extra late-attack prediction. Two observations could not be verified, and waiting changed by less than 2% across the other 158 links. One drop would arrive after time ran out. The other exposed a difference between a double and two singles. This also happens on the starting code. The measured scores, line totals and published results agreed. Use host statistics for this breakdown if it is exposed in future.
+### Completed improvements
 
-**03:53 CET.** Guest input timing fix committed in `dd04f932` after 34192 passing tests. A system clock correction no longer suppresses a needed fast copy or sends one prematurely. The host validator passed 698 focused tests and the build. The receiver trial preserved 9380 decoded snapshots and avoided copying 156783 occupied cells. Timing and heap results were inconclusive. Match and full-suite verification are pending.
+All are Tier A with automated verification. The six board corrections are in `src/core/multiplayer/ffa/late-garbage.js` and use the host as authority. Regression cases are in `tests/unit/online-session-crossed-garbage.test.js`. Intermediate comparisons isolate each change where possible.
 
-**04:11 CET.** Receiver trial also matched all recorded outcomes across 84 games. A separate prediction for a settling garbage cell did not show a benefit over 480 games and stays out. New high-speed duel and eight-player tests are probing late movements and ordered retries.
+| Commit | Severity | Correction or measurement |
+|---|---|---|
+| `1cb4571d` | P1 | Recognize split incoming attacks across a pending drop. Original 1376 ms wait disappeared. Final peak on that link 800 ms, total wait rose 15792 → 16288 ms |
+| `a4ddeaa0` | P1 | Retain a proved lift through a single-line flash. Matched 512 completed host locks in the trial |
+| `9b896f5b` | P1 | Handle a matching attack echo one snapshot later. Removed the intermediate 1584 ms regression |
+| `564dc5bf` | P1 | Check an ordinary lift before a pending hard drop. Verified 381 locks in the trial |
+| `742efc2a` | P1 | Preserve the surviving row and its color when two attacks share a hole. Verified both rare events |
+| `b902aae2` | P1 | Reconcile only matching multi-wave cascades. Verified 74 completed multi-wave cases on the primary panel |
+| `993d96d5` | P2 | `peer-board-agreement.js` reduces row encodings from 571992 to 42803 and array slices from 24121 to zero in the trace |
+| `dd04f932` | P1 | `drop-hint.js` measures elapsed time locally so clock corrections cannot trigger or suppress the fast input copy |
+| `39f92ec0` | P1 | `validation/input-validator.js` and `input-arrival-window.js` bound arrival accounting. 200000 decisions matched. At 30 inputs/s per player, CPU 35.98 → 6.82 ms per 100800 validations |
+| `8511b856` | P2 | `network/snapshot-contract.js` avoids redundant copies of fresh data, including 156783 occupied cells. 9380 decoded snapshots matched |
+| `1db94b4e` | P2 | `core/blind.js` speeds up ordinary opponent restores. 47060 captured and 32000 generated restores matched. CPU reduction 18–26% in isolated runs. Compatibility stays at 19 |
+| `ab5ab976` | P2 | `odyssey-chapter-build-slicing.test.js` awaits shared sky initialization before comparing builds. No chapter or theme change |
 
-**04:26 CET.** Host input clock and bounded counts committed in `39f92ec0`, 34196 passed. The original 144-game endurance run agreed across all 720 views and released its active pieces, handlers and timers. The receiver change is in full verification. Traced the intermittent Odyssey test to the first sky texture completing between builds. A test-only correction passed five full-file runs. Two additional recovery experiments have shown no convincing benefit.
+### Verification and limitations
 
-**04:44 CET.** Testing a faster check for hidden cells when restoring opponents. All 47060 recorded states, 32000 generated restores and 48 additional fast games agreed. The changes remain in a separate trial until verification finishes.
+- Typecheck, CI lint, TS ratchet, architecture, boundaries, theme lifecycle, release gates, build, boot, IP and Pages artifacts passed. CI lint permits 31 existing errors and reports 2773 warnings. Modified files lint clean. Twelve build warnings remain. The performance gate lacks a committed Odyssey idle baseline.
+- Offline simulation retained the same hashes for 10800 ticks of Standard and 1000-row Infinity at 60/144/240 Hz and irregular intervals, and the cascade fixture. Median tick times changed within noise. No GPU or desktop FPS claim.
+- All 60 simulated actors in endurance runs released active pieces, timers, seats, owned handlers and queued recoveries. Ten-minute matches, spectators, Counter, Hot Potato and both Blind variants were exercised separately. Single-player, local modes, rendering, input, audio and UI received shared-suite coverage. Physical controls, sound, visuals and desktop mode transitions were not exercised here.
+- All 48 fresh V2 profiles and 207 of 208 V1 profiles passed the strict observer. On 1333584848, P1 counted two singles where the host counted one double, 22 placements before the observed correction. Score, board, next piece and winner agreed. Starting code followed a different path. Swapping in the original recovery functions for that five-second window reproduced all 7031 observations. Absolute group counts remain a release risk.
+- Offline verification used `npm test -- --no-cache --reporter=verbose` with disjoint file groups and checked the union against Git. A final run with all files together is in progress. The companion ZIP includes the exact seeds, before/after observations, a Git bundle, `reproduce.sh` and offline result checkers. Use `incident`, `trigger`, `strict-counts`, `matched-path`, `recovery` and `mixed` first. The strict reproduction intentionally exits nonzero. For the new 1696 ms trigger, use `bash reproduce.sh "$BEFORE" "$AFTER" trigger` from the extracted kit.
 
-**04:57 CET.** The receiver change landed in `8511b856`. 34198 passed with three existing skips after the unchanged Odyssey group rerun. Excluded the reordered-copy experiment after 288 games per version. Two quiet reruns saw a 21–26% reduction in the time to restore visibility markers in isolation. Rematch trials agreed across all 720 views. The overall peak fell from 1968 to 1104 ms, driven by one seed. Testing longer matches.
+### Morning verification · 15 minutes
 
-**05:14 CET.** Blind and Full Blind matched in all 48 games per version, including sampled cell durations. Ten-minute games still peaked at 1376 ms. A 768 kbps trial produced more long holds and a peak of 2080 ms. Repeating on fresh seeds before drawing conclusions. The 20 partitions and 168 host changes passed.
+Use disposable profiles, the same resolution, High, and the same refresh cap on both builds. Keep the frame graph visible.
 
-**05:32 CET.** Test-only fix committed in `ab5ab976` with 34198 passing on the first run. The larger 768 kbps comparison showed less total waiting and similar late input counts, but the highest peak grew to 2112 ms. 1304 ms of host backlog preceded the repair. The visibility change retains version 19 after wire and gameplay comparisons. Its source digest was updated per ADR-0026.
+1. **3 min.** Launch Standard on High Coast. Hold a direction, rotate and hard-drop repeatedly through clears. Switch focus and return. Check for stuck input, timing spikes and missing flashes.
+2. **4 min.** Local versus on High Coast. Trigger back-to-back attacks, a chain and an immediate rematch. Test Blind and Full Blind, confirm hidden cells expire and no markers carry into the next round.
+3. **5 min.** With two PCs, start a V1 four-player free-for-all with two bots or two additional players. Hard-drop through incoming attacks and rematch twice. Check colors, control recovery and winner agreement. If only one PC is available, use four local seats to check frame pacing and leave Steam acceptance open.
+4. **3 min.** Change theme, enter Infinity, watch the minimap while pausing and resuming, then exit and re-enter. Check frame-time spikes and stale sound or HUD. Record GPU, driver, resolution, Hz, round and timestamp for any issue.
 
-**05:48 CET.** Visibility checks committed in `1db94b4e`. 34199 tests passed, three existing skips. A spectator and four players agreed on all 90 views per version. The new Counter replay showed three locally canceled rows inserted on the host. The existing safety fallback stays in place. Starting the final reserved-seed, full-suite and endurance checks.
+### Recommendations and remaining work
 
-**06:18 CET.** Across the original 480 games the final branch reduced total simulated waiting by 16.0%. The original suite passed 34076 tests with three skips. The auxiliary observer passed 207 profiles and found a mismatch in cumulative single and double clear counts on one new seed. The host and guest had already counted those clears differently 22 placements before the observed correction. Scores and results agreed. The new worst four-player wait reached 1696 ms including 939 ms behind a delayed attack notice.
+1. **P1** · Reproduce 1302596354 at 120840 ms. A rotation and move preceded a hard drop between two same-hole attacks. Verify the surviving green row using the complete input path before extending `observeSharedHole`. Keep the fallback for uncertain identities.
+2. **P1** · Compare grouped clears at each settled placement in `physics.js` and `ffa/resync-sidecar.js`. Test whether existing authoritative checkpoints can repair counters without changing scoring or the wire format. Do not display unverified counts.
+3. **P1** · Trace ordered repair delays and stale moves. Of 75 long holds, 72 included retransmission or earlier traffic. Test a bounded delivery strategy in the simulator, including disconnects, rematches and reordered duplicates. Preserve authority and sequence checks.
+4. **Tier C** · Run the full [two-machine Steam procedure](TWO_MACHINE_STEAM_VALIDATION.md) before considering protocol changes. Repeat with the host opting into `?wireV2=1` in a fresh session, then return to V1. Compare upload and control recovery. V2 cut bytes by 51.9% on the new seeds, with no clear latency improvement at 2 Mbps.
+5. **Tier C** · Capture matched High Coast frame traces on the gaming PC in Standard and four-player play. Separate CPU, GPU and loading times before changing rendering. Electron packaging is blocked offline by the missing runtime. No visual or gameplay tuning was attempted.
 
-**06:44 CET.** 144 reserved games showed 15.6% less waiting and a higher peak. The branch passed 34199 full-suite tests, 20 partitions, 168 host changes and both refresh tests. Mixed-version results agreed on 48 views. No live Steam claim. The 144-game endurance check released all observed active resources. The longest reserved wait began with a green and a red row sharing a hole across a rotation, movement and drop. Protect the row identity in any future correction.
-
-**06:56 CET.** In 210 matched games on other connections the peak stayed at 912 ms. Offline simulation hashes remained equal in eight paired runs and the timing differences were noise. History comparisons took 40.7% less time per trace and the host validation and marker checks used less CPU. These are Node measurements. No graphics setting changed.
-
-**07:22 CET.** After the interruption, recovered all in-flight results. Across both main V1 groups, simulated input waiting fell 15.9% and 161/208 links improved. Stale commands rose from 201 to 226. No conclusive change in affected player-rounds with mismatched grouped clears. V2 used 51.9% fewer upload bytes on the 48 held links and waiting was within noise of V1. Keep the protocol default pending Steam verification.
+Rejected scratch trials included late attack prediction, partial collapse, delayed drops and reordered movement copies. They either lacked reliable proof or worsened the tail. No branch rollback, outstanding code WIP, push, merge or deployment.
 
 ---
 

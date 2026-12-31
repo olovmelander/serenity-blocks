@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 4, 07:22 CET, ~38 min to 08:00. Last verified code `1db94b4e`. Resumed a disconnected command at 07:02 with original deadline. All 208 paired V1 and 48 paired V2 results compiled, one V1 count discrepancy in strict comparisons. Check strictV2start.log and strictV2end.log, finalize archive evidence, rerun integrity and status checks and close out the reports by 08:00.
+- Phase 4, 07:42 CET, ~18 min to 08:00. Verified code `1db94b4e`. Strict V2 checks complete. A final single-invocation Vitest run started at 07:27. Check all-files/all.log.gz and checksingle.py. Source and bundle hashes matched. Next capture final suite status, finalize reports, rebuild and verify the ZIP and check the working tree before 08:00.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -129,6 +129,8 @@
 - 06:44–06:56. Verified 9915c411. Driver rerun after copying a script during a kit test caused a shell parse failure. Matched path, trigger, cancellation and mixed comparisons passed with the complete driver. Strict counts reproduced its expected diagnostic failure. Matched lower latency checks and quiet timing runs finished. Final primary repeat with diagnostic sampling started at 06:54.
 
 - 06:56–07:22. Checkpoint 5222782a. Recovered the running foreground checks at 07:02. Verified source hashes and clean Git state. Both existing jobs completed without duplicating their 62 finished profiles each. Matched all 1120 original and 1440 final comparable primary outputs under additional count instrumentation. Compared original and final on protocol 2. Started complementary strict V2 checks. Verified a preliminary incremental bundle against the starting SHA.
+
+- 07:22–07:42. Verified checkpoint 96a57a7a. No new source changes. Checked all V2 reserved fixtures against both versions with placement observers. One-pass full suite started at 07:27. Recounted all performance and replay evidence and verified a preliminary ZIP by importing the bundle into a disposable bare repository. Reviewed all 19 changed paths against 0e960b9c and checked both document histories for complete preservation.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
@@ -318,6 +320,12 @@ The guest was dropping before the host received its commands. The host had alrea
 - N30. `python3 check-clear-counts.py`. Over both V1 groups, 462 of 301335 → 579 of 302010 aligned observations differed in the four counters. Paired interval for the change −100 to +377 records. Affected player-rounds 332 → 324 out of 1872, interval −50 to +34. Equal-weight disagreements 149 → 279 across 46 → 52 player-rounds. Last recorded comparable non-busy states differed 8/1073 → 2/1043. The rest lack a matching final observation. These are independent samples of internal stats, not disputes over the published winner. For 1052868720 round 2 P3 at 184400 ms both sides gained one single. Guest had 27 singles and two doubles, host 25 and three at placement 72 before the difference was observed at 73. No evidence to justify changing statistics on the basis of a matching total.
 - V2. 48 held links on both versions, 144 games and 576 agreeing views per version. 822432 → 725088 active ms (−11.84%, paired interval −145328 to −49056). Peak 1264 → 1440. Over a second 20 → 25. Default V1 versus opt-in V2 on the same final revision and seeds, uploads 1238849517 → 595817964 bytes (−51.91%). Active 742624 → 725088 ms (−2.36%, within noise), 25 over one second on each, stale 56 → 76. Protocol changes can change network draws and ensuing inputs. Do not infer latency savings from byte savings. The flag stays off as required by ADR-0013.
 - Electron packaging unavailable offline. The package wrappers are present, the executable, path file and cached Electron distribution are absent. No downloads. No live networking, gamepad, visual, audio, physical display or GPU evidence.
+
+### Last verification pass
+
+- Additional strict V2 checks. `bash "$N/strict-v2" strictV2start` and `bash "$N/strict-v2" strictV2end` matched 336 output files per side under independent observers, 48 links and 144 games each. The original code had no newly instrumented lift or flash events. Candidate matched 110 placements and 161 line flashes including 20 completed multi-stage observations. One resolved at timeout. No strict V2 comparison failed.
+- `Serenity-Blocks-Overnight-2026-12-31.zip` is a separate local artifact. Verify its SHA256SUMS after extraction. `python3 check-results.py`, `python3 check-pairs.py`, `python3 check-pauses.py`, `python3 check-clear-counts.py` and `python3 check-bench.py` recompute the tables. Run `bash reproduce.sh "$BEFORE" "$AFTER" trigger` on two prepared checkouts for the new worst four-player case. The README describes the strict failure, full runner arguments and exact revisions. Only compact simulated data and test code are included.
+- Branch policy. All 12 implementation and regression commits are Tier A. No Tier B change needs a hardware rollback. No merge, push, publication or deploy. No theme, hardware setting, transport default, gameplay timing, scoring, balance, dependency or lockfile edits. The sole source pin change is the reviewed N24 compatibility digest.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
