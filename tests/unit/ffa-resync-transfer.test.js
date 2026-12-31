@@ -258,7 +258,7 @@ describe('FFA resync transfer characterization', () => {
         expect(transfer.timer).toBeNull();
     });
 
-    function startCompressedBoard(delay = 480) {
+    function startCompressedBoard(delay = 480, overrides = {}) {
         const state = makeHost({
             _downloadJoinEnabled: false,
             resyncChunkSize: RESYNC_CHUNK_SIZE,
@@ -268,6 +268,7 @@ describe('FFA resync transfer characterization', () => {
             roundGeneration: 3,
             hostResyncInputBarriers: new Map(),
             players: new Map([['PEER', { isAlive: true, lastInputSeq: 4, gameState: {} }]]),
+            ...overrides,
         });
         const body = state._buildResyncPayload();
         body.payload = 'rows'.repeat(4096);
@@ -313,6 +314,129 @@ describe('FFA resync transfer characterization', () => {
         expect(state.resyncTransfers.size).toBe(0);
         expect(state.hostResyncInputBarriers.size).toBe(0);
         expect(transfer.timer).toBeNull();
+    });
+
+    function startCrowdedRoom(seats = 8, overrides = {}) {
+        const ids = ['HOST', 'PEER', 'SECOND', 'THIRD', 'P4', 'P5', 'P6', 'P7'];
+        const players = new Map(ids.slice(0, seats).map((id) => [
+            id, { isAlive: true, lastInputSeq: 4, gameState: {} },
+        ]));
+        return startCompressedBoard(480, { players, ...overrides });
+    }
+
+    function startOtherRepair(state, id, options = {}) {
+        const started = startResyncTransfer(state._createResyncContext(), id, {
+            inputBarrier: {}, acceptsGzip: true, handshakeMs: 480, ...options,
+        });
+        expect(started).toBe(true);
+        return Array.from(state.resyncTransfers.values()).find((item) => item.steamId === id);
+    }
+
+    it('lets overlapping live repairs arrive once when their ACKs trail the first retry', () => {
+        const { state, transfer } = startCrowdedRoom();
+        const second = startOtherRepair(state, 'SECOND');
+        vi.advanceTimersByTime(600);
+        const third = startOtherRepair(state, 'THIRD');
+        vi.advanceTimersByTime(616);
+        for (const { steamId, resyncId } of [transfer, second, third]) {
+            state._handleResyncAck({ from: steamId, data: { resyncId, isFinal: true } });
+        }
+        vi.advanceTimersByTime(4000);
+        expect(sentResyncChunks(state)).toHaveLength(3);
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+    });
+
+    it('keeps five sends and releases every stalled repair by the original deadline', () => {
+        const { state, transfer } = startCrowdedRoom();
+        startOtherRepair(state, 'SECOND');
+        startOtherRepair(state, 'THIRD');
+        [1500, 500, 500, 500].forEach((wait, i) => {
+            vi.advanceTimersByTime(wait - 1);
+            expect(sentResyncChunks(state)).toHaveLength(3 * (i + 1));
+            vi.advanceTimersByTime(1);
+            expect(sentResyncChunks(state)).toHaveLength(3 * (i + 2));
+        });
+        vi.advanceTimersByTime(599);
+        expect(state.resyncTransfers.size).toBe(3);
+        vi.advanceTimersByTime(1);
+        expect(state.resyncTransfers.size).toBe(0);
+        expect(transfer.timer).toBeNull();
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+    });
+
+    it('retries a lost copy once the other repairs finish and releases the input fence on ACK', () => {
+        const { state, transfer } = startCrowdedRoom();
+        const second = startOtherRepair(state, 'SECOND');
+        const third = startOtherRepair(state, 'THIRD');
+        const finish = ({ steamId, resyncId }) => state._handleResyncAck({
+            from: steamId, data: { resyncId, isFinal: true },
+        });
+        vi.advanceTimersByTime(950);
+        finish(second);
+        finish(third);
+        vi.advanceTimersByTime(549);
+        expect(sentResyncChunks(state)).toHaveLength(3);
+        expect(state.hostResyncInputBarriers.has('PEER')).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(sentResyncChunks(state)[3]).toEqual(transfer.chunks[0]);
+        finish(transfer);
+        vi.advanceTimersByTime(4000);
+        expect(sentResyncChunks(state)).toHaveLength(4);
+        expect(state.hostResyncInputBarriers.size).toBe(0);
+        expect(state.resyncTransfers.size).toBe(0);
+    });
+
+    it.each([[150, 5], [300, 4]])('preserves custom timeouts of %i ms and %i sends', (timeout, limit) => {
+        const { state } = startCrowdedRoom(8, { resyncTimeoutMs: timeout, resyncMaxRetries: limit });
+        startOtherRepair(state, 'SECOND');
+        startOtherRepair(state, 'THIRD');
+        vi.advanceTimersByTime(timeout * 3);
+        expect(sentResyncChunks(state)).toHaveLength(6);
+        clearTransferTimers(state);
+    });
+
+    it.each(['new', 'acknowledged', 'passive', 'uncompressed', 'fast'])(
+        'keeps the normal first retry when another transfer is %s',
+        (kind) => {
+            const { state, transfer } = startCrowdedRoom();
+            startOtherRepair(state, 'SECOND');
+            if (kind === 'new') vi.advanceTimersByTime(601);
+            const { resyncId } = startOtherRepair(state, 'THIRD', {
+                inputBarrier: kind === 'passive' ? null : {},
+                acceptsGzip: kind !== 'uncompressed',
+                handshakeMs: kind === 'fast' ? 50 : 480,
+            });
+            if (kind === 'acknowledged') {
+                state._handleResyncAck({ from: 'THIRD', data: { resyncId, chunkIndex: 0 } });
+            }
+            vi.advanceTimersByTime(kind === 'new' ? 299 : 900);
+            expect(transfer.retries.get(0)).toBe(2);
+            clearTransferTimers(state);
+        },
+    );
+
+    it.each([4, 7])('keeps the faster loss response with %i occupied seats', (seats) => {
+        const { state } = startCrowdedRoom(seats);
+        startOtherRepair(state, 'SECOND');
+        startOtherRepair(state, 'THIRD');
+        vi.advanceTimersByTime(900);
+        expect(sentResyncChunks(state)).toHaveLength(6);
+        clearTransferTimers(state);
+    });
+
+    it('keeps a one-board repair on its normal schedule even during a full-room burst', () => {
+        const { state } = startCrowdedRoom();
+        startOtherRepair(state, 'SECOND');
+        state._buildResyncPayload.mockReturnValue({
+            ...state._buildResyncPayload(), encoding: 'binary-board-v1',
+        });
+        const third = startOtherRepair(state, 'THIRD');
+        expect(third.boardOnly).toBe(true);
+        expect(third.singleCompressed).toBe(true);
+        vi.advanceTimersByTime(900);
+        expect(third.retries.get(0)).toBe(2);
+        clearTransferTimers(state);
     });
 
     it('aborts after the final applied ACK never arrives', () => {

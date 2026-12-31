@@ -108,6 +108,15 @@ rejecting the transfer.
 - After a slow handshake a single compressed chunk has a longer first wait for its ACK.
   Moving one retry interval from the fourth wait to the first keeps the five attempts
   and the default 3600 ms limit on unanswered sends.
+  In a full eight-player room, repeating several large payloads together can congest
+  the host upload. At the default 900 ms first retry of a full-state repair, check
+  whether two other such peers have each waited at least 300 ms since their most
+  recent send without a chunk receipt. In that case the transfer switches
+  once to waits of 1500, 500, 500, 500 and 600 ms, measured from each send. This
+  still allows five sends in 3600 ms. Other peers finishing cannot restart the wait.
+  A received chunk awaiting final apply, a passive join or a multi-chunk transfer
+  cannot trigger this change. A one-board repair can contribute to the count but keeps
+  its own faster retry. Smaller rooms and custom retry settings retain their schedules.
 - A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
   for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
   if it is at least 4 KiB and shrinks. Even one chunk can span multiple transport packets after

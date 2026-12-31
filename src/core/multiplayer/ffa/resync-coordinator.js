@@ -1,6 +1,7 @@
 // @ts-check
 
 import { decodeBytes, encodeBytes } from '../../network/byte-base64.js';
+import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
 import { outgoingResyncFor } from './join-syncpoint.js';
 import { compressRecovery, decompressRecovery } from './resync-compression.js';
 import { JOIN_LIFECYCLE_EVENTS } from './join-lifecycle.js';
@@ -27,6 +28,10 @@ const LIVE_WINDOW_CHUNK_LIMIT = 22 * 1024;
 const LIVE_COMPRESSION_MIN_BYTES = 4 * 1024;
 export const RESYNC_TIMEOUT_MS = 300;
 export const RESYNC_MAX_RETRIES = 5;
+// Waits after each send, including the final wait before abort. When the
+// uplink is busy, give the first reliable copy more time without losing a
+// send or extending the normal 900 + 600 + 600 + 600 + 900 ms deadline.
+const OVERLAPPING_RETRY_WAITS_MS = [1500, 500, 500, 500, 600];
 export const DOWNLOAD_JOIN_TIMEOUT_MS = 15000;
 export const RESYNC_COMPLETION_TTL_MS = 30000;
 export const RESYNC_COMPLETION_LIMIT = 64;
@@ -82,6 +87,7 @@ const inboundDownloads = new WeakMap();
  * @property {number|null} awaitingFinalSince
  * @property {boolean} slowHandshake
  * @property {boolean} singleCompressed
+ * @property {boolean} deferredFirstRetry
  * @property {boolean} boardOnly
  * @property {Record<string, any>|null} inputBarrier
  */
@@ -132,6 +138,7 @@ const inboundDownloads = new WeakMap();
  * @typedef {Object} ResyncState
  * @property {boolean} isHost
  * @property {string} localPlayerId
+ * @property {{size: number}} [players]
  * @property {Map<string, ResyncTransfer>} resyncTransfers
  * @property {Map<string, ResyncBuffer>} resyncBuffers
  * @property {Map<string, {completedAt: number}>} [completedResyncs]
@@ -379,6 +386,7 @@ export function startResyncTransfer(context, steamId, options = {}) {
         cursor: 0,
         timer: null,
         awaitingFinalSince: null,
+        deferredFirstRetry: false,
         singleCompressed: bytes !== plain && chunks.length === 1 && owner.resyncMaxRetries >= 4,
         boardOnly: payload.encoding === 'binary-board-v1',
         // Leave 50% headroom for jitter on the PREPARE/READY round trip.
@@ -466,6 +474,31 @@ export function abortResyncTransfersForPeer(context, steamId, reason = 'peer_ret
     return aborted;
 }
 
+/**
+ * Check once when the first retry is due. Two other live repairs must
+ * also have gone a full timeout without a receipt. A chunk already
+ * acknowledged but waiting for idle apply consumes no upload bandwidth.
+ * startResyncTransfer permits only one outstanding transfer per peer.
+ * @param {ResyncState} owner
+ * @param {ResyncTransfer} transfer
+ * @param {number} now
+ */
+function hasOverlappingRepairs(owner, transfer, now) {
+    // Seven recipients share the host upload in a full room. Preserve
+    // faster loss recovery for smaller rooms and compact one-board repairs.
+    if (owner.players?.size !== MAX_LOBBY_PLAYERS || transfer.boardOnly) return false;
+    if (!transfer.slowHandshake || !transfer.singleCompressed || owner.resyncTransfers.size < 3
+        || owner.resyncTimeoutMs !== RESYNC_TIMEOUT_MS || owner.resyncMaxRetries !== RESYNC_MAX_RETRIES) return false;
+    let others = 0;
+    for (const other of owner.resyncTransfers.values()) {
+        if (other === transfer || !other.slowHandshake || !other.singleCompressed || !other.inFlight.has(0)) continue;
+        if (now - (other.lastSentAt.get(0) ?? now) < owner.resyncTimeoutMs) continue;
+        others += 1;
+        if (others === 2) return true;
+    }
+    return false;
+}
+
 /** @param {ResyncContext} context @param {ResyncTransfer} transfer */
 export function tickResyncTransfer(context, transfer) {
     const { state: owner } = context;
@@ -488,7 +521,16 @@ export function tickResyncTransfer(context, transfer) {
             if (retryCount === 1) intervals = 3;
             if (retryCount === 4) intervals = 2;
         }
-        if (now - lastSent < owner.resyncTimeoutMs * intervals) return;
+        const wait = transfer.deferredFirstRetry
+            ? OVERLAPPING_RETRY_WAITS_MS[retryCount - 1] : owner.resyncTimeoutMs * intervals;
+        const elapsed = now - lastSent;
+        if (elapsed < wait) return;
+        if (retryCount === 1 && elapsed < OVERLAPPING_RETRY_WAITS_MS[0]
+            && hasOverlappingRepairs(owner, transfer, now)) {
+            // Commit to one schedule even if the other peers finish first.
+            transfer.deferredFirstRetry = true;
+            return;
+        }
         if (retryCount >= owner.resyncMaxRetries) {
             abort = true;
             return;
