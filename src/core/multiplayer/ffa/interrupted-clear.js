@@ -107,7 +107,7 @@ export function captureInterruptedClear(player, round) {
 }
 
 /** @param {InterruptedClear} turn @param {any} state */
-function resolveTurn(turn, state) {
+export function resolveInterruptedClear(turn, state) {
     const pieces = findConnectedComponents(turn.grid);
     restoreBlindSnapshot({ lockedPieces: pieces }, turn.blind);
     const lockFootprint = turn.footprint.map((index) => ({ x: index % 10, y: Math.floor(index / 10) }));
@@ -187,7 +187,7 @@ export function resumeInterruptedClear(game, player, previousHostId) {
     if (!local && (board.currentPiece || board.piecesPlaced !== pending.placement)) return;
     player._interruptedClear = null;
     const { turn } = pending;
-    const result = resolveTurn(turn, board);
+    const result = resolveInterruptedClear(turn, board);
     if (!result.waves.length) return;
     if (!local) {
         restoreBoardState(board, {

@@ -1051,3 +1051,78 @@ it.each([
     expect(recover).toHaveBeenCalledTimes(1);
     expect(capture()).toEqual(before);
 });
+
+async function splitDouble() {
+    // Drop an O through aligned holes. The peer has inserted one of the
+    // attacks. The second arrives in time for the settle at the next spawn.
+    session.wire.dropOutgoing = host.localPlayerId;
+    for (const board of [local, remote]) {
+        const lockedPieces = [{
+            x: 5, y: 23, shape: [[1]], pieceId: 'base', type: 'I', shapeKey: 'I', color: '#00ffff',
+        }];
+        const grid = rebuildBoardGridFromPieces(lockedPieces);
+        restoreBoardState(board, { grid, lockedPieces }, { adoptBoard: true });
+    }
+    const first = rows('P2', 1, [768]);
+    const second = rows('P3', 2, [768]);
+    applyGarbage(local, first, VERSUS_GARBAGE_OPTIONS);
+    applyGarbage(remote, [...first, ...second], VERSUS_GARBAGE_OPTIONS);
+    peer._attackSeq = 2;
+    host._attackSeq = 2;
+    peer.getLocalPlayer().garbageQueue.enqueue(second);
+    dropAtColumn(peer, 0);
+    await vi.advanceTimersByTimeAsync(320);
+    expect(local).toMatchObject({ piecesPlaced: 2, lines: 2, lineClearCounts: { 1: 2, 2: 0 } });
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(48);
+    expect(remote).toMatchObject({ piecesPlaced: 1, lines: 2, lineClearCounts: { 1: 0, 2: 1 } });
+    expect(remote.score).toBe(local.score);
+    const state = frame();
+    expect(view(state).interruptedClear.firstLines).toBe(2);
+    return state;
+}
+
+it('counts two predicted singles as one double only once on the same host clear', async () => {
+    const state = await splitDouble();
+    const recover = vi.spyOn(peer, '_requestResync');
+    const {
+        currentPiece, boardGrid, score, lines, dropCounter,
+    } = local;
+    const cursor = local.randomGenerator.getState();
+    peer.syncFromHost(state);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    peer.syncFromHost(frame());
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.boardGrid).toBe(boardGrid);
+    expect(local.score).toBe(score);
+    expect(local.lines).toBe(lines);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.randomGenerator.getState()).toBe(cursor);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['a single', (v) => { v.interruptedClear.firstLines = 1; }],
+    ['another placement', (v) => { v.piecesPlaced--; }],
+    ['a different source', (v) => { v.interruptedClear.sourcePiece = 'L'; }],
+    ['a different clear', (v) => { v.interruptedClear.sequence++; }],
+    ['a broken row', (v) => { v.interruptedClear.grid.pop(); }],
+    ['a different well', (v) => { v.grid.at(-1)[0] = null; }],
+    ['a conflicting preview', (v) => { v.nextPieces[2] = 'X'; }],
+    ['a mismatched score', (v) => { v.score++; }],
+    ['a pending input', (v) => { v.lastInputSeq--; }],
+    ['a new life', () => { peer.getLocalPlayer()._respawnSeq++; }],
+    ['a different host', () => { peer.network.hostSteamId = 'P2'; }],
+    ['an exact repair in progress', () => { peer.resyncInputFrozen = true; }],
+    ['an already reconciled queue', () => { peer._peerConsumedBursts.clear(); }],
+])('keeps the original single counts with %s', async (_, change) => {
+    const state = await splitDouble();
+    change(view(state));
+    const before = structuredClone(local.lineClearCounts);
+    peer.syncFromHost(state);
+    expect(local.lineClearCounts).toEqual(before);
+});

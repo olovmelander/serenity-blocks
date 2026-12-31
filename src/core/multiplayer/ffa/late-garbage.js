@@ -16,7 +16,7 @@ import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multip
 import { seededRandom } from '../../../utils/helpers.js';
 import { garbageBurstKey } from './garbage-helpers.js';
 import { replayGravityLock } from './gravity-lock.js';
-import { isPredictedFirstWave, predictedWaveDigest } from './interrupted-clear.js';
+import { isPredictedFirstWave, predictedWaveDigest, resolveInterruptedClear } from './interrupted-clear.js';
 import { JOIN_LIFECYCLE_STATES } from './join-lifecycle.js';
 import { predatesRespawn } from './respawn.js';
 
@@ -32,6 +32,9 @@ const unconfirmed = new WeakMap();
 const consumedAhead = new WeakMap();
 // Each lock owns a new combo. Keep its pre-insertion well for this one spawn only.
 const partialSettles = new WeakMap();
+// A single at lock can be followed by a second single when the queue settles.
+// Remember counts before insertion for this combo only, never on a pooled piece.
+const splitSingles = new WeakMap();
 // A one-cell fall through two aligned holes can clear the newer row.
 const sharedHoles = new WeakMap();
 // A counter from our previous lock can arrive during the next flash.
@@ -54,6 +57,23 @@ function copyPieces(board) {
 export function rememberSpawnRow(game, player, rows) {
     const board = player.gameState;
     const combo = board.comboState;
+    if (combo?.depth === 1 && combo.complexity === 1 && rows.length === 1
+        && !game.isHost && game._garbageIdempotentEnabled && player.steamId === game.localPlayerId
+        && game.matchConfig?.garbageCancellation === 'disabled' && game.matchConfig?.attackStyle === 'standard'
+        && isCompleteBurst(game, { attackSeq: game._attackSeq }, rows)) {
+        splitSingles.set(combo, {
+            host: game.network.hostSteamId,
+            round: game.roundGeneration,
+            epoch: game.migrationEpoch,
+            life: player._respawnSeq,
+            placement: board.piecesPlaced,
+            attack: game._attackSeq,
+            key: garbageBurstKey(rows[0]),
+            lines: board.lines,
+            singles: board.lineClearCounts[1],
+            doubles: board.lineClearCounts[2],
+        });
+    }
     // A notice is only a reason to remember the well. Only a later
     // authoritative queue can supply the extra row for replay.
     const notice = rows.length > 1 ? announcements.get(player) : null;
@@ -259,6 +279,7 @@ export function observeConsumedBurst(game, state, player, view) {
         || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
         || state.roundGeneration !== game.roundGeneration
         || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
+    if (view.interruptedClear?.firstLines === 2) reconcileSplitSingles(game, state, player, view);
     if (view.garbageEntries?.length !== 0) {
         if (view.garbageEntries?.length === 2 && queued.length === 1 && game._peerConsumedBursts?.size === 1) {
             observeSharedHole(game, state, player, view, queued[0]);
@@ -650,6 +671,62 @@ function replayPartialSettle(game, player, view, rows) {
         return null;
     }
     return replayGarbage(start, both, { clears: 2, response: saved.response });
+}
+
+/**
+ * Two singles and one double can have identical points, lines and settled cells.
+ * Only change the grouping if this exact lock gained one more single at spawn
+ * and the host's first wave resolves to that same well and deal in one step.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ */
+function reconcileSplitSingles(game, state, player, view) {
+    const board = player.gameState;
+    const combo = board.comboState;
+    const saved = splitSingles.get(combo);
+    if (!saved) return;
+    const counts = board.lineClearCounts;
+    const turn = view.interruptedClear;
+    if (game.isHost || game.resyncInputFrozen || game._pendingRoundStart || game._desyncCount
+        || game.joinState !== JOIN_LIFECYCLE_STATES.LIVE || game._fixedTickEnabled
+        || game.gamePhase !== 'playing' || state.gamePhase !== 'playing'
+        || saved.host !== game.network.hostSteamId || saved.round !== game.roundGeneration
+        || saved.epoch !== game.migrationEpoch || saved.life !== player._respawnSeq
+        || saved.attack !== state.attackSeq || saved.attack !== game._attackSeq
+        || !game._peerConsumedBursts?.has(saved.key) || !view.isAlive || view.awaitingSpawn) return;
+
+    // The local combo owns only the lock. The extra line must have been
+    // credited separately before this spawn, with no newer input or attack.
+    if (!board.currentPiece || board.isGameOver || board.isProcessingPhysics || view.currentPiece
+        || view.piecesPlaced !== saved.placement || board.piecesPlaced !== saved.placement + 1
+        || view.garbageEntries?.length !== 0 || player.garbageQueue?.entries?.length !== 0
+        || view.lastInputSeq !== game.inputSequence || turn.hardDrop !== false || turn.actions?.length !== 0
+        || combo.sequence !== turn.sequence || combo.sourcePiece !== turn.sourcePiece || combo.twist !== turn.twist
+        || board.lines !== saved.lines + 1 || counts[1] !== saved.singles + 1 || saved.singles < 1
+        || counts[2] !== saved.doubles || !Number.isSafeInteger(saved.doubles)) return;
+
+    if (turn.lines !== board.lines || view.lines !== board.lines
+        || turn.score !== board.score || view.score !== board.score || turn.level !== board.level
+        || view.level !== board.level || turn.linesUntilNextLevel !== board.linesUntilNextLevel
+        || view.linesUntilNextLevel !== board.linesUntilNextLevel || board.pieceRandomizer !== 'random'
+        || !Number.isSafeInteger(view.pieceCursor) || view.pieceCursor < 0
+        || !Array.isArray(view.nextPieces) || view.nextPieces.length !== board.nextPieces.length
+        || turn.blind?.cells?.length || !Array.isArray(turn.footprint) || turn.footprint.length !== 4
+        || !Array.isArray(turn.grid) || turn.grid.length !== board.boardGrid.length
+        || !turn.grid.every((row) => Array.isArray(row) && row.length === COLS)
+        || !sameWell(turn.grid, view.grid)) return;
+
+    const result = resolveInterruptedClear(turn, board);
+    if (result.waves.length !== 1 || result.linesClearedThisTurn !== 2 || result.perfectClear
+        || !sameWell(result.boardAfter, board.boardGrid)) return;
+    const trial = new GameState();
+    restoreBoardState(trial, { grid: result.boardAfter, lockedPieces: result.lockedPiecesAfter }, { adoptBoard: true });
+    if (!matchesNextSpawn(game, board, view, trial, view.lastInputSeq)) return;
+    splitSingles.delete(combo);
+    counts[1] -= 2;
+    counts[2] += 1;
 }
 
 /**
