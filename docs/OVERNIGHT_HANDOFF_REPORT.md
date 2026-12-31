@@ -30,6 +30,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **05:14 CET.** Blind and Full Blind matched in all 48 games per version, including sampled cell durations. Ten-minute games still peaked at 1376 ms. A 768 kbps trial produced more long holds and a peak of 2080 ms. Repeating on fresh seeds before drawing conclusions. The 20 partitions and 168 host changes passed.
 
+**05:32 CET.** Test-only fix committed in `ab5ab976` with 34198 passing on the first run. The larger 768 kbps comparison showed less total waiting and similar late input counts, but the highest peak grew to 2112 ms. 1304 ms of host backlog preceded the repair. The visibility change retains version 19 after wire and gameplay comparisons. Its source digest was updated per ADR-0026.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
