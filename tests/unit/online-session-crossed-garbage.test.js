@@ -141,6 +141,61 @@ it.each([
     expect(peer.resyncInputFrozen).toBe(false);
 });
 
+it.each([true, false])('keeps an earlier confirmed lift, self echo first %s', async (first) => {
+    const state = await crossedDrop((_, early) => { early.attackSeq = 1; }, first);
+    const { currentPiece, dropCounter } = local;
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(peer._desyncCount).toBe(0);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.score).toBe(remote.score);
+    expect(local.lines).toBe(remote.lines);
+    expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+    session.wire.dropOutgoing = null;
+    dropAtColumn(peer, 4);
+    await advanceFrames(vi, session.wire, 800);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['no echo', (echo) => { delete echo.data; }],
+    ['a gap before the echo', (echo) => { echo.data.attackSeq = 3; echo.data.attackId = 'r1-a3'; }],
+    ['an unrelated echo', (echo) => { echo.data.from = 'P3'; }],
+    ['a different round', (echo) => { echo.data.roundGeneration++; }],
+    ['a different host epoch', (echo) => { echo.data.migrationEpoch++; }],
+    ['an incorrect sender', (echo) => { echo.from = 'P2'; }],
+    ['a different target', (echo) => { echo.data.targets[0] = 'P1'; }],
+    ['a conflicting colour', (_, early) => { view(early).grid.at(-1)[0].color = '#123456'; }],
+    ['a different hole', (_, early) => { view(early).grid.at(-1)[0] = null; }],
+    ['a later queue', null, () => { peer.getLocalPlayer().garbageQueue.enqueue(rows('P3', 1, [1])); }],
+    ['a later input', null, () => { peer.sendInput('move', { direction: 1 }); }],
+    ['a new life', null, () => { peer.getLocalPlayer()._respawnSeq++; }],
+])('requires exact recovery after an earlier lift with %s', async (_, change, after) => {
+    const state = await crossedDrop((echo, early) => {
+        early.attackSeq = 1;
+        change?.(echo, early);
+    }, false);
+    after?.();
+    const before = structuredClone(local.boardGrid);
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls.some(([name]) => name === 'late_garbage_applied')).toBe(false);
+    expect(local.boardGrid).toEqual(before);
+});
+
 async function crossedCascade() {
     const columns = [8, 8, 6, 2, 0, 8, 5, 1, 6, 4, 4];
     await columns.reduce((before, x) => before.then(() => {

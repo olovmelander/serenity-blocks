@@ -268,7 +268,8 @@ export function observeConsumedBurst(game, state, player, view) {
     // When the host trails us, require the outgoing burst to agree with
     // the reliable notice down to every hole.
     const notice = announcements.get(player);
-    if (notice && notice.liftSequence === state.attackSeq && notice.sequence !== state.attackSeq) {
+    if (notice && notice.sequence !== state.attackSeq && (notice.liftSequence === state.attackSeq
+        || (notice.liftSequence === notice.sequence && notice.sequence + 1 === state.attackSeq))) {
         // A visible queue after the supposed skip contradicts that observation.
         delete notice.liftSnapshot;
         delete notice.liftSequence;
@@ -297,8 +298,14 @@ function announcedRows(game, state, player, view) {
         || notice.epoch !== game.migrationEpoch || notice.life !== player._respawnSeq) return null;
     // The reliable echo and the previous-placement snapshot can cross.
     // Require both, then the acknowledged drop and a complete board replay.
+    // The host can also publish the lifted stack one sequence earlier,
+    // before recording our counter. The confirming frame must still show
+    // the same drop acknowledged with no intervening queue or command.
+    const beforeEcho = notice.liftSequence === notice.sequence && notice.consumedBehind === undefined
+        && notice.first === notice.sequence && !notice.grid && game._garbageDrainAll
+        && view.garbagePending === 0 && !player.garbageQueue?.entries?.length;
     const crossed = notice.sequence + 1 === state.attackSeq && notice.followedBySelf === state.attackSeq
-        && notice.liftSequence === state.attackSeq && state.attackSeq === game._attackSeq;
+        && (notice.liftSequence === state.attackSeq || beforeEcho) && state.attackSeq === game._attackSeq;
     if (notice.sequence !== state.attackSeq && !crossed) return null;
     if (notice.first !== game._attackSeq + 1) {
         if (state.attackSeq !== game._attackSeq || notice.placement !== board.piecesPlaced
@@ -906,6 +913,15 @@ export function tryPeerBoardRepair(game, state, view) {
     if (!view.currentPiece) return false;
     if (view.piecesPlaced + 1 === board.piecesPlaced) return replayLiftBeforeDrop(game, state, player, view);
     const queued = player.garbageQueue?.entries;
+    if (queued?.length || view.garbageEntries?.length) {
+        const observed = announcements.get(player);
+        if (observed && observed.liftSequence === observed.sequence && observed.sequence + 1 === state.attackSeq) {
+            // Snapshot adoption will replace this queue. A later empty
+            // queue cannot prove that the earlier lift consumed it.
+            delete observed.liftSequence;
+            delete observed.liftSnapshot;
+        }
+    }
     const ahead = consumedAhead.get(player);
     const confirmed = ahead && queued?.length === 0 && ahead.snapshot < state.snapshotSeq
         && ahead.host === game.network.hostSteamId && ahead.round === game.roundGeneration
@@ -999,7 +1015,8 @@ function applyRepair(game, player, trial, repair) {
     } = repair;
     const board = player.gameState;
     const notice = announcements.get(player);
-    if (notice && (notice.sequence === attack || notice.liftSequence === attack)) {
+    if (notice && (notice.sequence === attack || notice.liftSequence === attack
+        || (notice.liftSequence === notice.sequence && notice.followedBySelf === attack))) {
         announcements.delete(player);
     }
     restoreBoardState(board, { grid: trial.boardGrid, lockedPieces: trial.lockedPieces }, {
