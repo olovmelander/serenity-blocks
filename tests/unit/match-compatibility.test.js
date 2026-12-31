@@ -110,8 +110,9 @@ const PINNED = {
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    // Version 19 shares host rules and messages. Only a guest's local spawn repair changed.
-    versusRules: '2bd6fc953f4b4c61',
+    // Version 19 still shares host rules and messages. Faster removal of stale
+    // blind markers preserves the restored cells, piece times and clock.
+    versusRules: '0cb630de4c67aa0c',
     ruleFixtures: '9b08f8be44d04a50',
 };
 

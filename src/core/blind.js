@@ -366,6 +366,15 @@ export function sameBlindCells(left, right) {
     return true;
 }
 
+// Most packed cells and pieces never had a marker. Check for its presence
+// before doing an own-property lookup, even for zero or undefined times.
+/** @param {unknown} cell */
+function clearCellBlind(cell) {
+    if (cell && typeof cell === 'object' && 'blind' in cell && Object.hasOwn(cell, 'blind')) {
+        delete cell.blind;
+    }
+}
+
 /**
  * Adopt a board's blind from the wire, onto the board adopted with it: the listed cells are
  * hidden for their time, every other cell shows. A piece whose cells disagree takes the
@@ -403,14 +412,19 @@ export function restoreBlindSnapshot(gameState, snapshot) {
         // Most boards have no hidden cells. Stale times still need clearing, but there
         // is no shape to expand, no per-cell lookup and nothing to mirror back.
         for (const piece of gameState.lockedPieces || []) {
+            if (piece && typeof piece === 'object' && !('blindTicks' in piece)) continue;
             if (Object.hasOwn(piece, 'blindTicks')) delete piece.blindTicks;
         }
     }
     const grid = gameState.boardGrid;
     if (Array.isArray(grid)) {
-        grid.forEach((row) => row?.forEach?.((cell) => {
-            if (cell && typeof cell === 'object' && Object.hasOwn(cell, 'blind')) delete cell.blind;
-        }));
+        for (const row of grid) {
+            if (!Array.isArray(row)) {
+                row?.forEach?.(clearCellBlind);
+                continue;
+            }
+            for (let x = 0; x < row.length; x += 1) clearCellBlind(row[x]);
+        }
     }
     if (hasCells) syncBlindGrid(gameState);
     bumpVersion(gameState);
