@@ -34,6 +34,9 @@ const consumedAhead = new WeakMap();
 const partialSettles = new WeakMap();
 // A one-cell fall through two aligned holes can clear the newer row.
 const sharedHoles = new WeakMap();
+// A counter from our previous lock can arrive during the next flash.
+// It can advance the attack sequence without changing our incoming row.
+const flashCounters = new WeakMap();
 
 /** @param {Record<string, any>} board */
 function copyPieces(board) {
@@ -114,12 +117,27 @@ export function rememberLateAttack(game, msg) {
     const player = game.players.get(game.localPlayerId);
     const board = player?.gameState;
     const color = game.players.get(data.from)?.color;
-    if (!player?.isAlive || !board?.currentPiece || !color) return;
+    if (!player?.isAlive || !board || !color) return;
     if (data.from === game.localPlayerId) {
         // The host can report our counter before we see its next spawn.
         // Keep the mask for comparison only. Never enqueue a self attack.
         if (!data.targets.length || data.targetCount !== data.targets.length
             || !data.targets.every((id) => id !== game.localPlayerId && game.players.has(id))) return;
+        if (!board.currentPiece) {
+            const rows = player.garbageQueue?.entries;
+            if (board.isProcessingPhysics && board.comboState?.depth === 0 && data.attackSeq === game._attackSeq + 1
+                && rows?.length === 1 && isCompleteBurst(game, { attackSeq: game._attackSeq }, rows)
+                && isPredictedFirstWave(board)) {
+                flashCounters.set(board.comboState, {
+                    host: msg.from,
+                    epoch: game.migrationEpoch,
+                    life: player._respawnSeq,
+                    sequence: data.attackSeq,
+                    row: { ...rows[0] },
+                });
+            }
+            return;
+        }
         const saved = partialSettles.get(board.comboState);
         if (saved && data.attackSeq === saved.rows[0].attackSeq + 2 && data.attackSeq === game._attackSeq + 1) {
             if (data.cancelledLines !== 0 || data.rawLines !== 1 || masks.length !== 1
@@ -138,7 +156,7 @@ export function rememberLateAttack(game, msg) {
         }
         return;
     }
-    if (!data.targets.includes(game.localPlayerId)) return;
+    if (!board.currentPiece || !data.targets.includes(game.localPlayerId)) return;
     const rows = masks.map((holeMask, i) => ({
         type: 'line', attackId: data.attackId, color, holeMask, isLastInBurst: i === masks.length - 1,
     }));
@@ -491,8 +509,8 @@ function replacedQueue(game, state, queued, pending) {
     return valid(queued, 0, prior) && valid(pending, prior, state.attackSeq);
 }
 
-/** @param {Record<string, any>} game @param {any[]} rows */
-function completeQueue(game, rows) {
+/** @param {Record<string, any>} game @param {any[]} rows @param {number} [latest] */
+function completeQueue(game, rows, latest = game._attackSeq) {
     if (!Array.isArray(rows) || !rows.length || rows.length > VERSUS_MAX_PENDING_LINES) return false;
     let seq = rows[0]?.attackSeq;
     let start = 0;
@@ -509,7 +527,7 @@ function completeQueue(game, rows) {
             seq++;
         }
     }
-    return start === rows.length && seq - 1 === game._attackSeq;
+    return start === rows.length && seq - 1 === latest;
 }
 
 /**
@@ -850,6 +868,11 @@ function replayCrossedClear(game, state, player, view) {
     const pose = view.currentPiece;
     const piece = board.lockedPieces?.at(-1);
     const drop = game.inputHistory?.at(-1);
+    const echo = flashCounters.get(combo);
+    const previous = echo && echo.host === game.network.hostSteamId && echo.epoch === game.migrationEpoch
+        && echo.sequence === game._attackSeq && echo.life === player._respawnSeq && rows?.length === 1
+        && echo.row.attackId === rows[0]?.attackId && echo.row.holeMask === rows[0].holeMask
+        && echo.row.attackerId === rows[0].attackerId && echo.row.color === rows[0].color;
     if (!pose || board.currentPiece || view.interruptedClear || !combo || crossedClears.has(combo)
         || !game._garbageDrainAll || !game._garbageIdempotentEnabled || game._peerConsumedBursts?.size !== 0
         || game.matchConfig?.garbageCancellation !== 'disabled' || game.matchConfig?.attackStyle !== 'standard'
@@ -857,7 +880,7 @@ function replayCrossedClear(game, state, player, view) {
         || !board.disableLevelProgression || board.lockBonusPolicy !== 'legacy-max' || player.crowdStamps
         || game._desyncCount || board._deferredHardDrop || board.inputQueue?.length
         || state.attackSeq !== game._attackSeq || view.garbagePending !== 0 || view.garbageEntries?.length !== 0
-        || !completeQueue(game, rows) || !sameDeal(board, view)
+        || !completeQueue(game, rows, previous ? game._attackSeq - 1 : game._attackSeq) || !sameDeal(board, view)
         || view.dropInterval !== board.dropInterval || !Number.isSafeInteger(view.pieceCursor)) return false;
 
     if (combo.depth !== 0 || combo.complexity !== 0 || combo.twist || combo.lockFootprint?.length !== 4
@@ -874,14 +897,19 @@ function replayCrossedClear(game, state, player, view) {
     if (taps.length !== gap) return false;
     const local = resolveCascade(board.lockedPieces, { comboState: combo, level: board.level });
     const count = local.linesClearedThisTurn;
-    if (local.waves.length !== 1 || local.perfectClear || count < 1 || count > 4
-        || board.linesUntilNextLevel + count > 15) return false;
+    const first = local.waves[0];
+    if (!first || local.perfectClear || count < 1 || count > 4
+        || board.linesUntilNextLevel + first.fullLines.length > 15) return false;
+    const chain = local.waves.length > 1;
+    const remaining = count - first.fullLines.length;
+    if ((previous && !chain) || (chain && (remaining >= board.linesUntilNextLevel
+        || local.waves.some((wave) => wave.twist || wave.b2bFired)))) return false;
 
     // Either the entire incoming burst was a rigid lift, or one row
     // settled and cleared before the host received our multi-line drop.
-    const credit = view.lines - (board.lines - count);
+    const credit = view.lines - (board.lines - first.fullLines.length);
     if (credit === 1) {
-        if (count < 2 || rows.length < 2 || !gap || taps.some((tap) => tap?.type !== 'move')) return false;
+        if (chain || count < 2 || rows.length < 2 || !gap || taps.some((tap) => tap?.type !== 'move')) return false;
     } else if (credit !== 0 || (piece.type === 'T' && taps.at(-1)?.type === 'rotate')) return false;
     const options = { clears: credit, liftOnly: credit === 0 };
     // The versus lock already credited its fixed bonus and the flashing rows.
@@ -891,9 +919,9 @@ function replayCrossedClear(game, state, player, view) {
     const before = {
         lockedPieces,
         boardGrid: grid,
-        score: board.score - local.scoreDelta - lockBonus,
-        lines: board.lines - count,
-        linesUntilNextLevel: board.linesUntilNextLevel + count,
+        score: board.score - first.points - lockBonus,
+        lines: board.lines - first.fullLines.length,
+        linesUntilNextLevel: board.linesUntilNextLevel + first.fullLines.length,
         level: board.level,
         disableLevelProgression: true,
         lineClearCounts: board.lineClearCounts,
@@ -919,14 +947,26 @@ function replayCrossedClear(game, state, player, view) {
     const host = resolveCascade([...lifted.lockedPieces, { ...piece, y }], {
         comboState: { ...combo, lockFootprint }, level: lifted.level,
     });
-    if (host.waves.length !== 1 || host.perfectClear || host.scoreDelta !== local.scoreDelta
-        || JSON.stringify(local.waves[0].holeMasks) !== JSON.stringify(host.waves[0].holeMasks)) return false;
+    if (host.waves.length !== local.waves.length || host.perfectClear || host.scoreDelta !== local.scoreDelta
+        || JSON.stringify(local.comboStateAfter.holeMask) !== JSON.stringify(host.comboStateAfter.holeMask)) {
+        return false;
+    }
+    if (chain && local.waves.some((wave, i) => {
+        const other = host.waves[i];
+        return wave.points !== other.points || other.twist || other.b2bFired
+            || wave.fullLines.length !== other.fullLines.length
+            || wave.fullLines.some((line, j) => line - shift !== other.fullLines[j]);
+    })) return false;
+    // The live board has credited just the first wave. Wait for all
+    // remaining credits and masks before applying the verified lift.
+    const score = board.score + local.scoreDelta - first.points;
+    const lines = board.lines + remaining;
     const final = replayGarbage({
         ...before,
         lockedPieces: local.lockedPiecesAfter,
-        score: board.score,
-        lines: board.lines,
-        linesUntilNextLevel: board.linesUntilNextLevel,
+        score,
+        lines,
+        linesUntilNextLevel: board.linesUntilNextLevel - remaining,
     }, rows, options);
     if (!final || final.score !== view.score + lockBonus + host.scoreDelta || final.lines !== view.lines + count
         || final.linesUntilNextLevel !== view.linesUntilNextLevel - count
@@ -944,9 +984,9 @@ function replayCrossedClear(game, state, player, view) {
         final,
         grid: local.boardAfter,
         liveGrid: board.boardGrid,
-        holes: local.waves[0].holeMasks,
-        score: board.score,
-        lines: board.lines,
+        holes: local.comboStateAfter.holeMask,
+        score,
+        lines,
     });
     game._peerBoardHistory.record({ ...view, boardGrid: lifted.boardGrid }, game.roundGeneration);
     return true;

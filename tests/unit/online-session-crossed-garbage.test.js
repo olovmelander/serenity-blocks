@@ -946,3 +946,108 @@ it.each([
     expect(recover).toHaveBeenCalledTimes(1);
     expect(capture()).toEqual(initial);
 });
+
+async function liftedChain(change, withCounter = true) {
+    // The O completes row 22. A loose cell drops through the vacated
+    // column into the bottom gap, clearing a second line after gravity.
+    session.wire.dropOutgoing = host.localPlayerId;
+    for (const board of [local, remote]) {
+        const lockedPieces = [[1, 23, 9], [0, 22, 4], [6, 22, 4], [0, 21, 1]].map(([x, y, w], i) => ({
+            x, y, shape: [Array(w).fill(1)], pieceId: 10 + i, type: 'I', shapeKey: 'I', color: '#00ffff',
+        }));
+        const grid = rebuildBoardGridFromPieces(lockedPieces);
+        restoreBoardState(board, { grid, lockedPieces }, { adoptBoard: true });
+    }
+    host._attackSeq = 1;
+    seat.garbageQueue.enqueue(rows('P2', 1, [1]));
+    peer.syncFromHost(frame());
+    dropAtColumn(peer, 4);
+    await vi.advanceTimersByTimeAsync(64);
+    expect(local).toMatchObject({ isProcessingPhysics: true, score: 325, lines: 1 });
+    const echo = notice('P1', ['H0', 'P2'], 2, 512);
+    if (withCounter) {
+        change?.(echo);
+        rememberLateAttack(peer, echo);
+        host._attackSeq = 2;
+        peer.syncFromHost(frame());
+    }
+    host.insertPendingGarbage('P1');
+    expect(remote).toMatchObject({ score: 0, lines: 0 });
+    return frame();
+}
+
+it.each([true, false])('keeps the lifted cascade across a hard drop with a counter %s', async (withCounter) => {
+    const state = await liftedChain(null, withCounter);
+    const flash = structuredClone(local.boardGrid);
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const history = structuredClone(peer.inputHistory);
+    const pool = piecePool.active.size;
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(local.boardGrid).toEqual(flash);
+    expect(local.lines).toBe(1);
+    expect(local.score).toBe(325);
+    expect(peer.inputHistory).toEqual(history);
+    expect(piecePool.active.size).toBe(pool);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(remote.comboState.complexity).toBe(2);
+    expect(local.comboState.holeMask).toEqual(remote.comboState.holeMask);
+    expect(local.lines).toBe(2);
+    expect(local.score).toBe(820);
+    expect(local.score).toBe(remote.score);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+    expect(local.linesUntilNextLevel).toBe(remote.linesUntilNextLevel);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    peer.syncFromHost(frame());
+    session.wire.dropOutgoing = null;
+    dropAtColumn(peer, 5);
+    await advanceFrames(vi, session.wire, 720);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.score).toBe(remote.score);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['a missing counter', (e) => { delete e.data; }],
+    ['a different sender', (e) => { e.from = 'P3'; }],
+    ['another source', (e) => { e.data.from = 'P2'; }],
+    ['the wrong targets', (e) => { e.data.targets[0] = 'P1'; }],
+    ['an old round', (e) => { e.data.roundGeneration--; }],
+    ['another host epoch', (e) => { e.data.migrationEpoch++; }],
+    ['another life', null, () => { peer.getLocalPlayer()._respawnSeq++; }],
+    ['another attack', null, () => { peer.getLocalPlayer().garbageQueue.entries[0].holeMask = 2; }],
+    ['a missing drop', null, () => { peer.inputHistory.pop(); }],
+    ['an interrupted clear', null, (v) => { v.interruptedClear = {}; }],
+    ['the wrong score', null, (v) => { v.score++; }],
+    ['a different grid', null, (v) => { v.grid.at(-1)[1] = null; }],
+    ['another credit boundary', null, () => { local.linesUntilNextLevel = 1; }],
+    ['a buffered movement', null, () => { local.inputQueue = [{ type: 'move', direction: 1 }]; }],
+])('leaves a lifted cascade untouched with %s', async (_, change, after) => {
+    const state = await liftedChain(change);
+    after?.(view(state));
+    const recover = vi.spyOn(peer, '_requestResync');
+    const capture = () => ({
+        grid: local.boardGrid,
+        score: local.score,
+        lines: local.lines,
+        counts: local.lineClearCounts,
+        history: peer.inputHistory,
+        cursor: local.randomGenerator.getState(),
+        pool: piecePool.active.size,
+    });
+    const before = structuredClone(capture());
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(capture()).toEqual(before);
+});
