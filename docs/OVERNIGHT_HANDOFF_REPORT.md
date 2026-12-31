@@ -14,7 +14,9 @@
 
 **03:24 CET.** Shared-hole fix committed in `742efc2a`. 34169 tests passed with three existing skips and a successful build. The fix for multi-stage clears in `b902aae2` passed 34185 tests with three existing skips and matched all 74 completed multi-stage replays. It removed the original 1360 ms hold, though counts over a second increased by one in 480 games. An input clock correction passed 56 focused tests and left 48 ordinary games unchanged. A longer 12-game control reproduced a 1968 ms pause in a later round. The extra prediction for a counterattack after a hard drop was rejected. It saved only 0.15% and the longest simulated pause rose by 48 ms. See the audit for the exact reproduction. All 48 views agreed and simulated timers cleared on disposal.
 
-A later-collapse experiment is excluded after 61 long pauses against 50. Three new tests caught a separate problem with host admission during system clock changes. The prototype matched the original on 200000 ordinary-clock validation decisions. Compatibility tests and full checks are pending.
+A later-collapse experiment is excluded after 61 long pauses against 50. Three new tests caught a separate problem with host admission during system clock changes. The prototype matched the original on 200000 ordinary-clock validation decisions. The host fix left all recorded outcomes unchanged across another 84 games. Full checks are pending.
+
+**03:39 CET.** Rejected the extra late-attack prediction. Two observations could not be verified, and waiting changed by less than 2% across the other 158 links. One drop would arrive after time ran out. The other exposed a difference between a double and two singles. This also happens on the starting code. The measured scores, line totals and published results agreed. Use host statistics for this breakdown if it is exposed in future.
 
 ---
 
