@@ -22,6 +22,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **04:11 CET.** Receiver trial also matched all recorded outcomes across 84 games. A separate prediction for a settling garbage cell did not show a benefit over 480 games and stays out. New high-speed duel and eight-player tests are probing late movements and ordered retries.
 
+**04:26 CET.** Host input clock and bounded counts committed in `39f92ec0`, 34196 passed. The original 144-game endurance run agreed across all 720 views and released its active pieces, handlers and timers. The receiver change is in full verification. Traced the intermittent Odyssey test to the first sky texture completing between builds. A test-only correction passed five full-file runs. Two additional recovery experiments have shown no convincing benefit.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
