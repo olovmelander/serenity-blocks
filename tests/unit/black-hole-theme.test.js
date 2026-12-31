@@ -14,7 +14,11 @@ vi.mock('three/webgpu', async (importOriginal) => {
         constructor(options) {
             this.options = options;
             this.isWebGPURenderer = true;
-            this.backend = { isWebGPUBackend: !options.forceWebGL, trackTimestamp: false };
+            this.backend = {
+                isWebGPUBackend: !options.forceWebGL, hasTimestamp: rendererState.timestamps,
+                beginTimer: vi.fn(() => ({})), endTimer: vi.fn(async () => ({ delta: 4 })),
+                getTimestampUID: () => 'r:1:0:f1', beginRender: vi.fn(),
+            };
             this.domElement = { style: {}, setAttribute: vi.fn(), parentNode: null };
             this.init = vi.fn(() => rendererState.init(this));
             this.dispose = vi.fn(() => Promise.resolve());
@@ -25,7 +29,6 @@ vi.mock('three/webgpu', async (importOriginal) => {
             this.getDrawingBufferSize = vi.fn((target) => target.set(1280, 720));
             this.render = vi.fn();
             this.hasFeature = vi.fn(() => rendererState.timestamps);
-            this.resolveTimestampsAsync = vi.fn(() => Promise.resolve(4));
             rendererState.candidates.push(this);
         }
     }
@@ -459,9 +462,9 @@ describe('Black Hole dynamic resolution wiring', () => {
     it('samples GPU render time only where the backend reports it', async () => {
         const theme = await started();
         expect(theme.gpuTiming.enabled).toBe(false);
-        expect(rendererState.candidates[0].backend.trackTimestamp).toBe(false);
+        expect(rendererState.candidates[0].backend.hasTimestamp).toBe(false);
         theme.sampleGpuTiming();
-        expect(rendererState.candidates[0].resolveTimestampsAsync).not.toHaveBeenCalled();
+        expect(rendererState.candidates[0].backend.beginTimer).not.toHaveBeenCalled();
 
         window.location.search = '';
         rendererState.timestamps = true;
@@ -469,13 +472,15 @@ describe('Black Hole dynamic resolution wiring', () => {
         const renderer = rendererState.candidates.at(-1);
         expect(native.isWebGPU).toBe(true);
         expect(native.gpuTiming.enabled).toBe(true);
-        expect(renderer.backend.trackTimestamp).toBe(true);
+        const original = renderer.backend.beginRender;
         native.time = 1;
-        native.sampleGpuTiming();
-        native.sampleGpuTiming();
-        expect(renderer.resolveTimestampsAsync).toHaveBeenCalledTimes(1);
-        await Promise.resolve();
-        await Promise.resolve();
+        const finish = native.sampleGpuTiming();
+        renderer.backend.beginRender({});
+        native.finishGpuTiming(finish);
+        expect(native.sampleGpuTiming()).toBeNull();
+        expect(renderer.backend.beginRender).toBe(original);
+        expect(renderer.backend.endTimer).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(native.gpuTiming.pending).toBe(false));
         expect(native.resolution.gpu).toMatchObject({ valid: true, ms: 4, at: 1 });
         expect(native.gpuTiming.pending).toBe(false);
     });
@@ -486,17 +491,20 @@ describe('Black Hole dynamic resolution wiring', () => {
         const theme = await started();
         const renderer = rendererState.candidates.at(-1);
         const query = deferred();
-        renderer.resolveTimestampsAsync.mockImplementation(() => query.promise);
+        renderer.backend.endTimer.mockImplementation(() => query.promise);
         const { resolution, gpuTiming } = theme;
         theme.time = 1;
-        theme.sampleGpuTiming();
+        const original = renderer.backend.beginRender;
+        const finish = theme.sampleGpuTiming();
+        renderer.backend.beginRender({});
+        theme.finishGpuTiming(finish);
         expect(gpuTiming.pending).toBe(true);
 
         theme.stop();
-        expect(renderer.backend.trackTimestamp).toBe(false);
-        query.resolve(12);
+        expect(renderer.backend.beginRender).toBe(original);
+        query.resolve({ delta: 12 });
         await query.promise;
-        await Promise.resolve();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
         expect(resolution.gpu.valid).toBe(false);
         expect(theme.gpuTiming).not.toBe(gpuTiming);
         expect(theme.gpuTiming).toMatchObject({ enabled: false, pending: false });

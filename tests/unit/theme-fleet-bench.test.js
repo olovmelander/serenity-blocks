@@ -39,7 +39,7 @@ describe('theme fleet bench page sources', () => {
 
     it('keeps GPU timestamps off outside an explicit gpu window', () => {
         expect(BENCH_BOOTSTRAP).toContain('!B.allowTimestamps');
-        expect(buildWindowSource({ kind: 'rest', ms: 1 })).toContain('be.trackTimestamp = false');
+        expect(buildWindowSource({ kind: 'rest', ms: 1 })).toContain('S.trackTimestampArmed = false');
     });
 });
 

@@ -85,7 +85,7 @@ GPU and fails on a weaker one, and every tier down to a phone's WebGL2 has to dr
 
 | Feature | What it unlocks here |
 |---|---|
-| `timestamp-query` | GPU timings (`trackTimestamp`, the playground's `profile=1`): the verified instrument of ADR-0016 |
+| `timestamp-query` | GPU timings (`GPUTimer`, playground `profile=1&trackTimestamp=1`): the verified instrument of ADR-0016 |
 | `float32-filterable` | Linear filtering of float32 textures |
 | `subgroups` | `subgroupSize` and the other subgroup builtins in compute |
 | `texture-compression-bc` / `-etc2` / `-astc` | Compressed texture formats |

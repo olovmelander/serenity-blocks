@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three/webgpu';
+import { beginGpuSample } from '../gpu-pass-timing.js';
 import { OdysseyPathRenderer } from './OdysseyPathRenderer.js';
 import { LevelNodeManager } from './LevelNodeManager.js';
 import { PerfRing } from '../../utils/perf-ring.js';
@@ -235,8 +236,7 @@ const MIN_SCENE_RENDER_SCALE = 0.5;
 // under half a second there, so three compile frames were 5% of a window (2026-10-19).
 const DRS_FRAME_WINDOW = 180;
 const DRS_EVAL_INTERVAL_MS = 1000; // evaluate at ~1Hz (policy cooldowns gate actual changes).
-// GPU samples for the adaptive controller's headroom veto: one timestamp resolve this often
-// (each yields the last frame's GPU time; the 2048-query pool holds ~50 frames of this graph).
+// Only arm timers on frames the adaptive controller samples for its headroom veto.
 const ADAPTIVE_GPU_RESOLVE_MS = 250;
 // Frames drawn under a transition are slowed by the transition, not by the map: an orb's gate
 // closing over it (0.9 s, then the map is paused), the return's gate opening on it while the map's
@@ -758,15 +758,8 @@ export class OdysseyBoardController {
         // enable the debug overlay — and then measured a frame with the overlay in it.
         this.gpuProfileEnabled = readBooleanUrlFlag('odysseyGpuProfile');
         this.gpuProfileRing = this.gpuProfileEnabled ? new PerfRing(600) : null;
-        // WAVE -1b — one ring PER RENDER PASS, from the same resolves that feed the aggregate
-        // ring above. three 0.185.1 retains a resolved duration per pass uid
-        // (WebGPUTimestampQueryPool `this.timestamps.set(uid, duration)`); only the per-frame
-        // SUM is published as info.render.timestamp, which is why the split used to be taken as
-        // an A/B matrix across runs. It no longer has to be: the scene pass, each bloom mip and
-        // the composite each carry their own GPU ms, so a SINGLE run splits the frame — with no
-        // differential to subtract and no baseline drift to bound. That matters here because a
-        // Lane A frame is ~22 timestamp ticks total (65.536 us quantum), far too coarse for the
-        // 0.0-0.3 ms per-object deltas an A/B is asked to resolve.
+        // Fold per-pass timers from the same frame as the total. Label by full UID
+        // because different bloom levels can reuse the same render context.
         this._gpuPassRings = this.gpuProfileEnabled ? new Map() : null;
         // WAVE -1c — `uid -> human pass name`, written on the render path by the inspector hook
         // (_installPassLabelInspector) and consumed by _recordPassTimestamps. Keyed by the FULL
@@ -3723,14 +3716,6 @@ export class OdysseyBoardController {
             // force_low_power_gpu switch says — the measurement would silently be Lane A
             // again, at Lane B's resolution, and nobody would be able to tell from the file.
             powerPreference,
-            // Batch0: enable GPU timestamp tracking so renderer.info.render.timestamp is
-            // populated (resolved after each render). ONLY when the ?odysseyAAA debug overlay is
-            // active — otherwise the query pool fills and overflows (the renderer tracks queries
-            // that nothing resolves once the per-frame resolve is gated to the overlay too).
-            // Also for the adaptive controller's GPU headroom veto (WebGPU only, resolved every
-            // ADAPTIVE_GPU_RESOLVE_MS by _tickAdaptiveGpuTiming so the pool never fills).
-            trackTimestamp: isOdysseyAAADebugEnabled() || readBooleanUrlFlag('odysseyGpuProfile')
-                || (this._adaptiveGpuTiming && !forceWebGL),
         });
         await this.renderer.init();
         // three's mipmap pipelines compiled off the GPU process's main thread before the chapters'
@@ -3743,19 +3728,14 @@ export class OdysseyBoardController {
         // WAVE -1c — name the passes the timestamp pool measures. AFTER init(): the renderer
         // constructs its own default InspectorBase and calls its init() from inside the init
         // promise, so replacing the slot afterwards is the clean seam. Gated on the profile flag
-        // (not on trackTimestamp, which the ?odysseyAAA overlay also turns on) so the render-path
+        // (independent of the debug overlay) so the render-path
         // callback exists only in runs that actually read passes[].
         if (this.gpuProfileEnabled) this._installPassLabelInspector();
         this.isWebGPU = this.renderer.backend?.isWebGPUBackend === true;
         this.isWebGL = this.renderer.backend?.isWebGLBackend === true;
         // The veto rides WebGPU timestamps only (the WebGL2 pool is 256 queries and its timer
         // queries are another driver path); a device without timestamp-query drops it by itself.
-        if (this._adaptiveGpuTiming && (!this.isWebGPU || this.renderer.backend?.trackTimestamp !== true)) {
-            this._adaptiveGpuTiming = false;
-            if (this.isWebGL && !isOdysseyAAADebugEnabled() && !readBooleanUrlFlag('odysseyGpuProfile')) {
-                this.renderer.backend.trackTimestamp = false;
-            }
-        }
+        if (!this.isWebGPU || this.renderer.backend?.hasTimestamp !== true) this._adaptiveGpuTiming = false;
         // Tonemapping happens in the TSL post graph (manual ACES) → renderer stays linear.
         this.renderer.toneMapping = THREE.NoToneMapping;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -4792,62 +4772,32 @@ export class OdysseyBoardController {
         if (until > this._adaptiveHoldUntil) this._adaptiveHoldUntil = until;
     }
 
-    /**
-     * Feed the adaptive controller's GPU headroom veto: one timestamp resolve every
-     * ADAPTIVE_GPU_RESOLVE_MS (each reports the last frame's GPU time), sooner if a burst of
-     * renders (a warm sweep) has filled half the query pool. Compute passes keep a pool of their
-     * own, which is emptied the same way when it has anything in it.
-     * @private
-     */
-    _tickAdaptiveGpuTiming() {
-        const now = performance.now();
-        const pools = this.renderer?.backend?.timestampQueryPool;
-        const renderPool = pools?.[THREE.TimestampQuery?.RENDER ?? 'render'];
-        const filling = (renderPool?.currentQueryIndex ?? 0) > (renderPool?.maxQueries ?? 2048) / 2;
-        if (!filling && now - this._adaptiveGpuResolveAt < ADAPTIVE_GPU_RESOLVE_MS) return;
-        this._adaptiveGpuResolveAt = now;
-        this._resolveRenderTimestamps();
-        const computePool = pools?.[THREE.TimestampQuery?.COMPUTE ?? 'compute'];
-        if ((computePool?.currentQueryIndex ?? 0) > 0) {
-            this.renderer.resolveTimestampsAsync(THREE.TimestampQuery?.COMPUTE ?? 'compute').catch(() => {});
+    /** Only pay for the pass timers on a frame the controller or profiler needs. */
+    _beginRenderTimestamps() {
+        if (this._gpuTimestampPending) return null;
+        if (!this.debugOverlayActive && !this.gpuProfileEnabled) {
+            if (!this._adaptiveGpuTiming) return null;
+            const now = performance.now();
+            if (now - this._adaptiveGpuResolveAt < ADAPTIVE_GPU_RESOLVE_MS) return null;
+            this._adaptiveGpuResolveAt = now;
         }
+        return beginGpuSample(this.renderer);
     }
 
-    /**
-     * Batch0 — resolve GPU timestamp queries so renderer.info.render.timestamp is populated
-     * for the debug overlay, AND record one profile sample per resolved query.
-     *
-     * THE SAMPLE MUST BE TAKEN HERE, not per frame (fixed 2026-08-12). `Info.reset()` clears
-     * drawCalls/triangles but deliberately NOT `render.timestamp` — only `dispose()` does — so
-     * the field holds the last RESOLVED value indefinitely. The profiler used to read it every
-     * frame and push unconditionally, which meant a "600 sample" window was really one resolved
-     * value repeated however many frames it happened to dwell for. That is not merely imprecise:
-     * a slower lane resolves less often, so its samples are weighted more heavily, biasing the
-     * p50 in a direction no post-processing can undo. It is the same shape the playground
-     * already got right (src/playground/main.js resolveGpuTimestamp).
-     *
-     * One resolve in flight at a time; the epoch guard drops a resolve that outlived a ring
-     * reset. Guarded for backends/builds without the API.
-     * @private
-     */
-    _resolveRenderTimestamps() {
+    _resolveRenderTimestamps(finish) {
         const { renderer } = this;
-        if (typeof renderer?.resolveTimestampsAsync !== 'function') return;
-        if (this._gpuTimestampPending) return;
-        const renderType = THREE.TimestampQuery?.RENDER ?? 'render';
         const epoch = this._gpuTimestampEpoch;
         this._gpuTimestampPending = true;
-        renderer.resolveTimestampsAsync(renderType)
-            .then(() => {
-                const ts = renderer.info?.render?.timestamp;
-                // The adaptive controller's GPU headroom veto: one sample per resolve.
-                if (Number.isFinite(ts) && ts > 0) this.adaptiveQuality?.recordGpuFrame?.(ts, performance.now());
-                // The first resolves land as null/0 while the query pool warms; not frames.
-                if (this.gpuProfileRing && epoch === this._gpuTimestampEpoch
-                    && Number.isFinite(ts) && ts > 0) {
+        finish()
+            .then((sample) => {
+                if (renderer !== this.renderer || this._disposed || !sample) return;
+                const ts = sample.renderMs;
+                if (!Number.isFinite(ts) || ts <= 0) return;
+                renderer.info.render.timestamp = ts;
+                this.adaptiveQuality?.recordGpuFrame?.(ts, performance.now());
+                if (this.gpuProfileRing && epoch === this._gpuTimestampEpoch) {
                     this.gpuProfileRing.push(ts);
-                    // Same resolve, same guards — the per-pass durations this resolve produced.
-                    this._recordPassTimestamps(renderType);
+                    this._recordPassTimestamps(sample.passes);
                 }
             })
             .catch(() => {})
@@ -4915,27 +4865,9 @@ export class OdysseyBoardController {
         return passLabelFor(renderTarget, scene, this.postProcessingStack?.scenePass?.renderTarget);
     }
 
-    /**
-     * WAVE -1b — fold one resolve's PER-PASS durations into their rings.
-     *
-     * three 0.185.1 keeps a resolved duration per render-pass uid — `timestamps.set(uid,
-     * duration)` in renderers/webgpu/utils/WebGPUTimestampQueryPool.js — with the uid built as
-     * `<prefix>:<contextId>:f<frame>` by renderers/common/Backend.js and one query pair
-     * allocated per pass by WebGPUBackend's `initTimestampQuery`. Only the per-frame SUM is
-     * published as `info.render.timestamp`; the split is already measured and thrown away.
-     *
-     * `<prefix>:<contextId>` is the pass key. Earlier frames' entries stay in the Map, so only
-     * the newest frame is folded in — otherwise a pass that stopped rendering would keep
-     * contributing its final value forever and read as a live cost.
-     *
-     * Read through the public field rather than `backend.getTimestamp(uid)` because the uids
-     * are not enumerable from outside, and `getTimestamp` warns on a miss.
-     * @param {string} renderType
-     * @private
-     */
-    _recordPassTimestamps(renderType) {
+    /** Fold the newest frame of the completed sample by its original inspector UIDs. */
+    _recordPassTimestamps(map) {
         const rings = this._gpuPassRings;
-        const map = this.renderer?.backend?.timestampQueryPool?.[renderType]?.timestamps;
         if (!rings || !map || typeof map.forEach !== 'function' || map.size === 0) return;
         let newest = -Infinity;
         map.forEach((_ms, uid) => {
@@ -4945,20 +4877,7 @@ export class OdysseyBoardController {
         if (!Number.isFinite(newest)) return;
         map.forEach((ms, uid) => {
             const frame = frameOfTimestampUID(uid);
-            // PRUNE, and work around an upstream leak while we are here. three's pool does
-            // `timestamps.set(uid, duration)` and NEVER clears the Map — TimestampQueryPool
-            // creates it once and _resolveQueries resets only the query index and offsets. Since
-            // the uid carries `:f<frame>`, every pass of every frame adds a permanent entry:
-            // ~10 a frame at 60 Hz is ~36k a minute for the life of the page, and this method
-            // scans the whole thing per resolve. That makes the profiler a growing CPU cost
-            // inside the very runs whose open question is unexplained CPU — and it means a long
-            // run's later samples are not comparable to its earlier ones.
-            //
-            // Safe to delete: nothing inside three reads this Map. It exists for external
-            // `getTimestamp(uid)` / `hasTimestampQuery(uid)` lookups and we are the only
-            // consumer. Anything at or BELOW the frame being folded is finished with, because
-            // this method always folds the newest frame and never revisits an older one.
-            // Deleting the current key during Map.forEach is well-defined.
+            // Release consumed UIDs before processing the next sample.
             if (frame <= newest) map.delete(uid);
             if (frame !== newest) return;
             if (!Number.isFinite(ms) || ms <= 0) return;
@@ -5016,15 +4935,8 @@ export class OdysseyBoardController {
     /**
      * WAVE -1 — record this frame's GPU time and publish a throttled percentile summary.
      *
-     * `renderer.info.render.timestamp` is one aggregate number per frame. The per-PASS split
-     * is published alongside it as `summary.passes` (see _recordPassTimestamps) — three
-     * 0.185.1 retains a duration per pass uid, so the split no longer needs the A/B MATRIX
-     * across runs (bloom off, post off, level nodes hidden, ...) that this comment used to
-     * mandate. Keep the matrix for what it is still the only instrument for: pricing an
-     * OBJECT, which no pass boundary isolates.
-     *
-     * Sampling is per-frame and allocation-free; the O(n log n) summary is throttled to ~4 Hz
-     * and parked on window for the harness to read.
+     * Each resolved sample supplies the total and the split in summary.passes.
+     * Keep A/B captures for costs within a single pass. Throttle the summary to ~4 Hz.
      * @private
      */
     _sampleGpuProfile() {
@@ -5904,18 +5816,13 @@ export class OdysseyBoardController {
         this.postProcessingStack?.update(delta, this.cinematicJourneyActive ? directorState : undefined);
         // Covered: no draw, so nothing this frame to count, time or judge quality by.
         if (!draw) return;
-        this._drawPosedFrame();
-        this._recordPerfCounters();
-
-        // Batch0: resolve GPU timestamps so the debug overlay can read render.info.timestamp.
-        // ONLY when the overlay is active (?odysseyAAA=1) — otherwise this scheduled an async GPU
-        // timestamp readback + allocated a Promise + a .catch closure EVERY frame for data that
-        // nothing reads (per-frame GC the board never needed in normal play). Zero visual effect.
-        if (this.debugOverlayActive || this.gpuProfileEnabled) {
-            this._resolveRenderTimestamps();
-        } else if (this._adaptiveGpuTiming) {
-            this._tickAdaptiveGpuTiming();
+        const finishTiming = this._beginRenderTimestamps();
+        try {
+            this._drawPosedFrame();
+        } finally {
+            if (finishTiming) this._resolveRenderTimestamps(finishTiming);
         }
+        this._recordPerfCounters();
         if (this.gpuProfileRing) this._sampleGpuProfile();
 
         // Wave 2: feed this frame's wall-clock time into the adaptive-quality controller. It

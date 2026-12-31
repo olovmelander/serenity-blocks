@@ -24,6 +24,7 @@
 // event fire after the first frame has compiled + rendered. Agent API on `window.__PLAYGROUND__`.
 import './playground.css';
 import * as THREE from 'three/webgpu';
+import { beginGpuSample } from '../rendering/gpu-pass-timing.js';
 import { computeScenePixelRatio } from '../utils/desktop-performance-policy.js';
 import { gpuResilience } from '../utils/gpu-context-resilience.js';
 import { readFlag } from '../core/flags.js';
@@ -51,8 +52,7 @@ let simDt = 0; // last frame's sim delta — 0 while fixed/paused, so capture mo
 const orbitEnabled = params.get('orbit') !== '0';
 const profileEnabled = params.get('profile') === '1';
 const timestampRequested = params.get('trackTimestamp') === '1';
-// Timestamp tracking allocates query slots in r181. Only enable it when this harness
-// will also drain those queries through the bounded profiler.
+// Only open timers when the bounded profiler will consume the sample.
 const trackTimestamp = profileEnabled && timestampRequested;
 // The renderer's MSAA: a pass() scene node takes the renderer's sample count, so a surface that
 // ships with antialias: false (the breathing stage) is measured as it ships only with antialias=0.
@@ -110,7 +110,6 @@ const profileState = {
     droppedFrames: 0,
     lastFrameStart: null,
     timestampPending: false,
-    computeTimestampPending: false,
     timestampError: null,
     computeTimestampError: null,
     heapStart: null,
@@ -300,20 +299,15 @@ function readGpuMemoryMB() {
     };
 }
 
-function resolveGpuTimestamp() {
-    if (!profileEnabled || !trackTimestamp || profileState.timestampPending) return;
-    if (typeof renderer?.resolveTimestampsAsync !== 'function') {
-        profileState.timestampError = 'renderer.resolveTimestampsAsync unavailable';
-        return;
-    }
+function resolveGpuTimestamp(finish) {
     profileState.timestampPending = true;
     const { epoch } = profileState;
-    renderer.resolveTimestampsAsync('render')
-        .then(() => {
-            const timestamp = renderer.info?.render?.timestamp;
-            if (epoch === profileState.epoch && Number.isFinite(timestamp) && timestamp > 0) {
-                recordProfileSample(profileState.gpuMs, 'gpuCount', timestamp);
-            }
+    finish()
+        .then((sample) => {
+            if (!sample || epoch !== profileState.epoch) return;
+            if (sample.renderMs > 0) recordProfileSample(profileState.gpuMs, 'gpuCount', sample.renderMs);
+            if (sample.computeMs > 0) recordProfileSample(profileState.computeMs, 'computeCount', sample.computeMs);
+            window.__PLAYGROUND__?.onGpuPasses?.(sample.passes);
         })
         .catch((error) => {
             profileState.timestampError = String(error?.message || error);
@@ -323,27 +317,6 @@ function resolveGpuTimestamp() {
         });
 }
 
-function resolveComputeTimestamp() {
-    if (!profileEnabled || !trackTimestamp || profileState.computeTimestampPending) return;
-    if (typeof renderer?.resolveTimestampsAsync !== 'function') return;
-    profileState.computeTimestampPending = true;
-    const { epoch } = profileState;
-    renderer.resolveTimestampsAsync('compute')
-        .then(() => {
-            const timestamp = renderer.info?.compute?.timestamp;
-            if (epoch === profileState.epoch && Number.isFinite(timestamp) && timestamp > 0) {
-                recordProfileSample(profileState.computeMs, 'computeCount', timestamp);
-            }
-        })
-        .catch((error) => {
-            profileState.computeTimestampError = String(error?.message || error);
-        })
-        .finally(() => {
-            profileState.computeTimestampPending = false;
-        });
-}
-
-// ---- time ----
 function tick() {
     const now = performance.now() / 1000;
     const wallDt = now - lastWall;
@@ -652,7 +625,7 @@ function exposeApi() {
 
 async function init() {
     const forceWebGL = params.get('forceWebGL') === '1';
-    renderer = new THREE.WebGPURenderer({ antialias, forceWebGL, trackTimestamp });
+    renderer = new THREE.WebGPURenderer({ antialias, forceWebGL });
     await renderer.init();
     // As the game's renderers: three's uniform groups without their per-upload Set (?uniformRangeCounters=0).
     if (readFlag('uniformRangeCounters', true)) ensureUniformRangeCounters(renderer);
@@ -756,21 +729,23 @@ async function init() {
             if (heap != null && heap > profileState.heapPeak) profileState.heapPeak = heap;
         }
         const time = tick();
-        applyFrame(time, simDt);
+        const sample = trackTimestamp && !profileState.timestampPending
+            && (window.__PLAYGROUND__?.onGpuPasses || (profileState.cpuCount + 1) % 30 === 0);
+        const finish = sample ? beginGpuSample(renderer, true) : null;
+        if (sample && !finish) profileState.timestampError = 'GPU timestamps unavailable';
         try {
+            applyFrame(time, simDt);
             if (current?.render) current.render();
             else renderer.render(scene, camera);
         } catch (e) {
             showError(`render failed:\n${e?.stack || e}`);
             renderer.setAnimationLoop(null);
             return;
+        } finally {
+            if (finish) resolveGpuTimestamp(finish);
         }
         if (profileEnabled) {
             recordProfileSample(profileState.cpuMs, 'cpuCount', performance.now() - frameStart);
-            if (profileState.cpuCount % 30 === 0) {
-                resolveGpuTimestamp();
-                resolveComputeTimestamp();
-            }
         }
         updateHud(time);
     });

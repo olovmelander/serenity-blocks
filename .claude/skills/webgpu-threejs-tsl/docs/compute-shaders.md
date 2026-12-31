@@ -574,7 +574,7 @@ caller's fallback path: a CPU twin of the simulation.
 - `computeNode.dispose()` frees the pipeline, bindings and node data. It does NOT free storage
   buffers: those go with `storageNode.value.dispose()` or with `renderer.dispose()`.
 - Dispose compute nodes before their renderer.
-- `await renderer.dispose()`: it is async (`docs/three-r187.md`, `docs/device-loss.md`).
+- `await renderer.dispose()`: it is async (`docs/three-r188.md`, `docs/device-loss.md`).
 
 ## Reading Back Data (GPU to CPU)
 

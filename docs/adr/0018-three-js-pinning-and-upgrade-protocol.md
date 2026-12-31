@@ -57,7 +57,7 @@ had also quietly pinned us for nine months, because on a `0.x` dependency a care
 - Contract tests reading `node_modules/three`: `bloom-dispose-contract`,
   `webgpu-backend-dispose-contract`, `odyssey-post-target-compile`,
   `base-theme-dispose-timestamp-quiesce`, `mrt-blend`, `async-render-pipelines-contract`,
-  `three-r187-compute-pipeline-contract` (ADR-0020).
+  `three-r188-compute-pipeline-contract` (ADR-0020).
 - The skill's stamp and API names: `agent-skill-contract` fails until the
   `webgpu-threejs-tsl` skill names the installed, pinned version and every three name it
   imports exists in that package; `agent-skill-template` builds the skill's starter template to

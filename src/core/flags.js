@@ -273,8 +273,8 @@ export const FLAG_REGISTRY = [
     {
         name: 'switchSlicedBuilds',
         default: true,
-        purpose: 'three r187: the hidden incoming theme of an in-play switch builds every new material between '
-            + 'frames, a shader stage at a time (NodeBuilder.buildAsync), instead of whole inside a frame; rollback =0',
+        purpose: 'three r188 builds hidden incoming theme materials between frames, yielding between objects '
+            + 'during in-play switches. Set to 0 to use only the frame budget.',
         kind: 'refactor',
         graduationBar: 'delete after the theme fleet bench switch freezes stay at or below the r187 baseline '
             + 'for one release',

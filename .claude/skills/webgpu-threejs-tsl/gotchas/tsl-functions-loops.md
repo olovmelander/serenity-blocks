@@ -2,6 +2,11 @@
 
 Read before writing a shared helper `Fn`, giving one a `setLayout`, looping over event rows or fixed slots, or packing data into `uniformArray`s; and when the WGSL is tens of KB, a pipeline takes seconds, or the parser reports an unresolved `nodeUniformN`.
 
+**r188 update for #94 and #95.** Three now builds uniform-dependent layout functions per shader
+stage and builder. The two-material test in `tests/unit/odyssey-tsl-fn-binding-guard.test.js`
+checks shared texture bindings and includes a broken-shader control. Prefer explicit parameters
+for portable helpers. Repeat that test for new binding types before sharing them.
+
 **The rule of thumb.** A helper called more than once gets `setLayout` (one real shader function instead of a copy per call) and must then be PURE and FLAT: every value comes in as a parameter (no captured uniforms or textures), it calls no other laid-out helper, and its parameter names are not words WGSL or GLSL reserve. A helper that reads the uniform bag or a texture stays an inline `Fn` or a plain JavaScript function. Data for many things goes in ONE `uniformArray` of `vec4` rows read by ONE `Loop` to a live count.
 
 One gotcha per line; the number is the row's permanent id (cited elsewhere as "gotcha #NN"). Rows numbered below 300 were numbered before these files existed and keep their numbers, in no order. A NEW row goes at the END of this table and takes the next free number in **400–499**. To search: `node .claude/skills/webgpu-threejs-tsl/scripts/gotcha.mjs <words>` (`README.md` in this folder).

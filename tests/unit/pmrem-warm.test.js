@@ -102,6 +102,29 @@ describe('the PMREM warm', () => {
         expect(new Set(disposed).size).toBe(2);
     });
 
+    it('exposes the live target between async passes and respects later target changes', async () => {
+        let binding = ['initial', 3, 1];
+        const seen = [];
+        const renderer = {
+            backend: { isWebGPUBackend: true },
+            hasInitialized: () => true,
+            getRenderTarget: () => binding[0],
+            getActiveCubeFace: () => binding[1],
+            getActiveMipmapLevel: () => binding[2],
+            setRenderTarget(target, face = 0, mip = 0) { binding = [target, face, mip]; },
+            async compileAsync() {
+                expect(binding[0].isCubeRenderTarget).toBe(true);
+                await Promise.resolve();
+                seen.push(binding);
+                this.setRenderTarget('live', 5, 2);
+            },
+        };
+        const release = await warmPmremPipelines(renderer, { image: { width: 2048, height: 1024 } });
+        release?.();
+        expect(seen).toEqual([['initial', 3, 1], ['live', 5, 2], ['live', 5, 2]]);
+        expect(binding).toEqual(['live', 5, 2]);
+    });
+
     it('is released with Chiral Gold\'s runtime', () => {
         const theme = source('src/themes/chiral-gold/chiral-gold-theme.js');
         expect(theme).toContain(

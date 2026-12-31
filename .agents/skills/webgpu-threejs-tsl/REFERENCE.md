@@ -1,6 +1,6 @@
-# TSL quick reference (three r187)
+# TSL quick reference (three r188)
 
-The API on one page, checked against the installed `three@0.187.0`. Where a line has a trap
+The API on one page, checked against the installed `three@0.188.0`. Where a line has a trap
 behind it, the gotcha's number is given. For anything not here, test the name
 (`node -e "import('three/tsl').then(m => console.log('name' in m))"`) before using it.
 
@@ -117,7 +117,7 @@ const v = varying(expression, 'vName');          // computed in the vertex stage
   centroid (`src/themes/shared/centroid-varying.js`).
 - WebGPU binds 8 vertex buffers a pipeline: pack instance attributes into one
   `InstancedInterleavedBuffer` (#99).
-- `instancedBufferAttribute(typedArray, 'float')` is NOT instanced in r187; pass a real
+- `instancedBufferAttribute(typedArray, 'float')` is NOT instanced in r188; pass a real
   `new THREE.InstancedBufferAttribute(array, n)`.
 
 ## Functions
@@ -277,14 +277,14 @@ Compute is the exception here (the WebGL2 backend needs a CPU twin). `docs/compu
 - `await renderer.dispose()`: it is async. Device loss arrives at `renderer.onDeviceLost`
   (`docs/device-loss.md`).
 - `renderer.compileAsync(object, camera, scene)`; one call at a time per renderer
-  (`docs/three-r187.md`). A theme leaves pipelines to the theme manager.
+  (`docs/three-r188.md`). A theme leaves pipelines to the theme manager.
 - Shadows: `renderer.shadowMap.enabled = true`, `PCFShadowMap` (the soft type is gone), and
   `shadow(light)` from `three/tsl` in an unlit material (#84).
 - `requiredLimits` and features: `docs/limits-and-features.md`.
 
 ## Renamed and removed
 
-| Was | Now (r187) |
+| Was | Now (r188) |
 |---|---|
 | `THREE.PostProcessing` | `THREE.RenderPipeline` (alias warns) |
 | `atan2(y, x)`, `.equals()` | `atan(y, x)`, `.equal()` |
@@ -296,7 +296,7 @@ Compute is the exception here (the WebGL2 backend needs a CPU twin). `docs/compu
 | `burn`, `dodge`, `screen`, `overlay` | `blendBurn`, `blendDodge`, `blendScreen`, `blendOverlay` |
 | `AnamorphicNode.js` | gone: BloomNode's `highPassFn` / `bloomTintColors` |
 | `reflector({ resolution })` | `reflector({ resolutionScale })` |
-| `backend.hasTimestamp(uid)` | `backend.hasTimestampQuery(uid)` |
+| `backend.hasTimestamp(uid)` | `backend.hasTimestamp` is a boolean. Use `GPUTimer` for measurements. |
 | `CubeUVReflectionMapping` | gone: PMREMs are cube render targets |
 | `iridescenceThicknessRange` | `iridescenceThicknessMinimum` / `Maximum` |
 

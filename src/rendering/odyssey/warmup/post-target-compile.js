@@ -45,7 +45,7 @@
  * uploads, first update(), the non-representative bucket members' first draw).
  */
 
-import { ensurePrecompileRestoresLiveState, watchCompileDrain } from '../../three-precompile-live-restore.js';
+import { watchCompileDrain } from '../../three-precompile-live-restore.js';
 
 /**
  * The renderer's ACTUAL bound target + MRT, bypassing the live-compile read override
@@ -271,8 +271,7 @@ export async function compileGroupThroughPost(
     options = {},
 ) {
     const postActive = !!postProcessingStack?.scenePass?.renderTarget;
-    // r187: each drained object puts back the binding that was live when it began.
-    ensurePrecompileRestoresLiveState(renderer);
+    // r188: each drained object puts back the binding that was live when it began.
     if (renderLoopActive && postActive) {
         if (!options.live) return false;
         return compileGroupUnderLiveLoop(renderer, postProcessingStack, scene, camera, group, options);
@@ -431,16 +430,8 @@ export function beginDeferredSideCapture(renderer) {
 export const DEFAULT_COMPILE_CONCURRENCY = 6;
 
 /**
- * three r187 keeps ONE precompile state per renderer (`_precompilationState`, set by
- * `_beginPreCompile`, read and cleared by `_finishPreCompile`) while a compileAsync drains its
- * queue, and the drain awaits between them. Two compileAsync calls draining at once on one renderer
- * finish each other's items: three throws ("Cannot destructure property 'useFrameBufferTarget' of
- * 'this._precompilationState' as it is null") and leaves the renderer half switched (the call depth,
- * the render context, the target). Measured 2026-10-30 in the real game: every Odyssey prewarm
- * failed that way and the board's canvas stopped presenting after the start. r187 also compiles up
- * to 16 of one call's pipelines at once itself (#34816), the parallelism the fan-out was for.
- *
- * So on r187 a group is ONE compileAsync, and calls on one renderer take turns.
+ * Three r188 restores nested state before yielding. Keep the scene-pass overrides serialized
+ * while draining the group. The final pipeline wait can still overlap another launch.
  * @param {object} renderer
  * @returns {boolean}
  */
@@ -581,7 +572,7 @@ export async function compileObjectsFannedOut(
     // (A pseudo-group, such as the board's presentation residue over the scene's own children, is
     // not an Object3D three can project: it keeps one call per object, in turns.)
     if (shared && group?.isObject3D === true && typeof group.traverse === 'function' && !hasVisibleLight(group)) {
-        // three r187: the whole group in one call, in its turn (see drainsShareRendererState). A call
+        // three r188: the whole group in one call, in its turn (see drainsShareRendererState). A call
         // per object compiled every visible renderable whatever its containers' visibility, so the
         // hidden containers are shown for the call's synchronous prologue (the live path's prologue
         // reveals the renderables too). A visible light under the group would enter the render list
@@ -711,6 +702,10 @@ export function beginLiveCompileReads(renderer, binding) {
     if (!renderer || typeof renderer.getRenderTarget !== 'function' || typeof renderer.getMRT !== 'function') {
         return null;
     }
+    // r188 captures the target and MRT on each item and restores the live binding
+    // before every yield. Shadowing the fields here would expose the scene pass to
+    // unrelated callers between items. Keep the override for earlier renderers only.
+    if (typeof renderer._getPrecompilationState === 'function') return null;
     const existing = renderer.__odysseyLiveCompileReads;
     if (existing) {
         existing.count += 1;
@@ -728,7 +723,7 @@ export function beginLiveCompileReads(renderer, binding) {
         count: 1,
         binding,
         liveDepth: 0,
-        /** Above 0 while three's own precompile hooks run (r187): their writes are dropped. */
+        /** Above 0 while the older precompile hooks run (r187): their writes are dropped. */
         inPrecompile: 0,
         backing: { renderTarget: renderer._renderTarget ?? null, mrt: renderer._mrt ?? null },
         release: null,
@@ -747,10 +742,8 @@ export function beginLiveCompileReads(renderer, binding) {
         get() { return active() ? state.binding.mrt : state.backing.mrt; },
         set(value) { if (state.inPrecompile === 0) state.backing.mrt = value; },
     });
-    // r187's drain binds each item's queue-time target + MRT around its build and then the launch's
-    // (_beginPreCompile / _finishPreCompile; three-precompile-live-restore.js). The launch here bound
-    // the scene pass, so those writes would leave it in the backing the next live frame draws with.
-    // The drained builds read the binding above anyway: drop the hooks' writes.
+    // While reads are shadowed, the old save/restore pair would write the scene-pass
+    // target back to the real binding. Keep those paired writes local to the compile.
     ['_beginPreCompile', '_finishPreCompile'].forEach((name) => {
         const original = renderer[name];
         if (typeof original !== 'function') return;
@@ -843,6 +836,8 @@ export function beginLiveCompileReads(renderer, binding) {
  */
 export function launchCompileInScenePassPrologue(renderer, scenePass, object, call) {
     const { previousTarget, previousMRT } = rawBinding(renderer);
+    const previousFace = renderer.getActiveCubeFace?.() ?? 0;
+    const previousMip = renderer.getActiveMipmapLevel?.() ?? 0;
     const overrides = [];
     const reveal = (node) => {
         if (!node || node.isLight) return;
@@ -874,7 +869,7 @@ export function launchCompileInScenePassPrologue(renderer, scenePass, object, ca
                 context.stencil = !!target.stencilBuffer;
             }
         }
-        renderer.setRenderTarget(previousTarget);
+        renderer.setRenderTarget(previousTarget, previousFace, previousMip);
         renderer.setMRT(previousMRT);
         for (const { node, visible, frustumCulled } of overrides) {
             node.visible = visible;
@@ -901,7 +896,6 @@ export async function compileGroupUnderLiveLoop(renderer, postProcessingStack, s
     const scenePass = postProcessingStack?.scenePass;
     if (!scenePass?.renderTarget || typeof renderer?.compileAsync !== 'function') return false;
     if (renderer._isDeviceLost === true) return false;
-    ensurePrecompileRestoresLiveState(renderer);
     const binding = { renderTarget: scenePass.renderTarget, mrt: scenePass.getMRT?.() ?? null };
     const releaseReads = beginLiveCompileReads(renderer, binding);
     const releaseSideCapture = beginDeferredSideCapture(renderer);

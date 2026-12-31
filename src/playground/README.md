@@ -43,7 +43,9 @@ then call `window.__PLAYGROUND__.profile.reset()`. After the measurement window,
 `window.__PLAYGROUND__.profile.snapshot()` for CPU, frame-interval, and available GPU
 p50/p95/p99 values plus internal resolution and effect renderer counters. Unsupported or
 zero GPU timestamps remain explicitly unavailable; they are never reported as a passing
-zero-cost sample.
+zero-cost sample. On r188 the sampler arms render and compute timers every 30th drawn
+frame when the previous sample has settled. The breathing benchmark requests the next
+available frame through `onGpuPasses`. Each timer contributes once to a completed sample.
 
 ## Authoring an effect
 

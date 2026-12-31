@@ -118,7 +118,6 @@ export const BENCH_BOOTSTRAP = `(() => {
       arm(renderer, attempt);
       try {
         if (!B.allowTimestamps && PS.trackTimestampArmed && renderer && renderer.backend) {
-          renderer.backend.trackTimestamp = false;
           PS.trackTimestampArmed = false;
         }
       } catch (_) {}
@@ -349,8 +348,8 @@ export function buildWindowSource({ kind, ms, everyMs = 350 }) {
     if (be) {
       if (wantGpu) {
         const has = be.isWebGPUBackend ? !!(be.device && be.device.features && be.device.features.has('timestamp-query')) : !!be.disjoint;
-        if (has) { B.allowTimestamps = true; be.trackTimestamp = true; S.trackTimestampArmed = true; gpuArmed = true; }
-      } else { be.trackTimestamp = false; S.trackTimestampArmed = false; }
+        if (has) { B.allowTimestamps = true; S.trackTimestampArmed = true; gpuArmed = true; }
+      } else { S.trackTimestampArmed = false; }
     }
   } catch (_) {}
   if (wantGpu) await sleep(500);
@@ -373,7 +372,7 @@ export function buildWindowSource({ kind, ms, everyMs = 350 }) {
   let size = null;
   try { const c = S && S.renderer && S.renderer.domElement; if (c) size = [c.width, c.height]; } catch (_) {}
   const a = window.serenityBlocks.themeManager.activeTheme;
-  if (wantGpu) { B.allowTimestamps = false; try { const be = S.renderer.backend; be.trackTimestamp = false; S.trackTimestampArmed = false; } catch (_) {} }
+  if (wantGpu) { B.allowTimestamps = false; try { S.trackTimestampArmed = false; } catch (_) {} }
   return {
     kind, ms: +(performance.now() - t0).toFixed(1), gpuArmed, events: kind === 'storm' ? k : 0,
     active: a && a.name, pixelRatio: pr, canvasSize: size,
