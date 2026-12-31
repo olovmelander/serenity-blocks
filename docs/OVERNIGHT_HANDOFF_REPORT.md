@@ -1,5 +1,73 @@
 # Overnight handoff
 
+## 31 December 2026 · Multiplayer recovery follow-up
+
+### TL;DR
+
+- Fixed one disagreement about singles and doubles and two unnecessary pauses when incoming rows crossed a drop.
+- Across 624 simulated four-player games on the default protocol, the worst interruption fell from **1696 to 1376 ms**. Total time waiting changed only 0.1%.
+- A separate Counter replay went from **1296 to 944 ms**. The guest now preserves the host’s piece order.
+- Removed 7488 JSON conversions from two recorded traces with identical packet bytes. Desktop FPS still needs hardware testing.
+- Eight players at 768 kbps remain a release risk. V1 saturated the upload. On V2 the host could not confirm a winner. Both problems reproduced on both revisions.
+
+### Before versus after
+
+Local branch `codex/serenity-smoothness-2026-12-30`. Started at `0994a9b29748903611ab29b920b9d04658d39e52`. See [the audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for reproduction, hardware limits and records of failed attempts.
+
+| Matched scenario | Before | After |
+|---|---:|---:|
+| Guest singles / doubles at placement 103 on 1333584848 | 39 / 8 | 37 / 9, matches host |
+| V1 1302596354 peak / total across three games | 1696 / 17536 ms | 912 / 17824 ms |
+| V1 3334106 peak / total | 848 / 15296 ms | 720 / 11840 ms |
+| V1 208 links, total active waiting | 3137.968 s | 3134.800 s |
+| V1 holds / over 1 s / affected links | 7263 / 75 / 59 | 7255 / 73 / 58 |
+| V1 median / p95 / p99 | 400 / 768 / 1008 ms | unchanged |
+| V1 stale commands / expired | 226 / 162 | 220 / 162 |
+| Reserved V2, 144 games, peak | 1440 ms | unchanged |
+| Eight original Counter profiles, 24 games, active waiting | 357.872 s | 353.488 s |
+| Same Counter sample, holds over 1 s | 9 | 6 |
+| 12-round endurance, agreed / total views | 720 / 720 | 720 / 720 |
+| Isolated queue comparisons, CPU median | 20.56 ms | 1.48 ms |
+| Suite including three existing skips | 34199 passing | 34256 passing |
+| Extra Counter links, 24 games, peak | 1520 ms | unchanged |
+| Vite build / modules | 56 s / 2490 | 73 s / 2490 |
+| Main static closure / entry | 1250 / 12 KB | 1250 / 12 KB |
+
+**Trend · 31 December follow-up.** Worst four-player V1 interruption in the 208-link panel fell from 1696 to 1376 ms. These simulations do not show a general latency improvement. The changed connections can follow different inputs and packet loss after a correction. The comparison uses the previous archived branch results and fresh reruns of the affected connections. The earlier test and build counts come from the overnight report. Durations reflect different machine loads.
+
+### Completed improvements
+
+| Commit | Tier | Change and verification |
+|---|---|---|
+| `145838d1` | A | Correct the clear grouping only after a detached replay and next deal agree. Fourteen regression tests cover both matching and conflicting evidence. |
+| `274e77c5` | A | Verify the moves, drop and row color before restoring a surviving row. Eleven tests plus 256 strict four-player profiles. |
+| `6e8afb2d` | A | Compare ordered binary queue fields directly. Fifteen tests, 6689 nonempty captured pairs and 20000 generated pairs. |
+| `039dd485` | A | Reconcile an entire predicted cancellation only when the host confirms zero cancellation and proves both boards around the drop. Seventeen tests cover piece order, continued play and conflicting evidence. |
+
+All 1765 test files passed, including 57 new tests. Type checking, architecture, lifecycle, build and post-build gates passed. CI lint matched its 31-error baseline. The seven changed files had zero lint issues. Odyssey's steady-state budget still lacks recorded measurements. The Steam AppID and privacy contact remain open release tasks.
+
+All 20 partitions, 168 host migrations and two refresh tests passed. The 12 original mixed-version games and 12 Counter games agreed on 96 outcomes, across both host directions and protocols. A separate 144-game endurance run completed 132 rematches. At the final cleanup check the 60 clients had no active pieces, owned handlers, seats, queues or timers left. The extreme upload trials are separate from these passing checks.
+
+The 208-link panel used the first two fixes. The final source reproduced all three affected V1 traces. Running the updated code on eight fresh Counter links reproduced the same 1520 ms maximum as the control. For scripts, measurements and the incremental Git bundle see `Serenity-Blocks-Phone-2026-12-31.zip`.
+
+### Local verification · 12 minutes with four clients
+
+1. **4 min.** In a private four-player online timed match use Standard attacks, cancellation disabled and High graphics. Have two players send rows to one player during rapid rotations, sideways moves and drops. Check the surviving garbage row matches the attacker's color. Compare singles and doubles at equal line totals after a double and the next piece.
+2. **4 min.** Play a rematch with full garbage cancellation. Build a cascade, receive two attacks during the flash and immediately move and drop the following piece. Compare the host and guest after the next piece spawns. Expect the same stack, colors and preview, without duplicated lines or an extra drop.
+3. **4 min.** Have the host exit during a clear, finish the match and rematch with the successor. Compare winner, newly dealt pieces and control response. Record the negotiated protocol, upload rate, packet-size distribution and a timestamp for any stall. Repeat the affected replay from the audit for an exact comparison.
+
+### Remaining work and recommendations
+
+1. Measure the host queue and result confirmation on an eight-seat, upload-limited host. On V2, link 7434684 missed every deadline. An isolated trial withholding intermediate updates during the check completed six games on two links. A 6544 ms pause remained. Test host migration and healthy peers before considering this policy. Preserve the winner checks.
+2. Confirm real Steam send-type promotion and queue times on two machines. The same 768 kbps scenario reached 2112 ms in the ordinary simulation and 1152 ms in the desktop-policy model. Do not switch protocols on that evidence.
+3. Check fast copies of inputs arriving just after the host locks at high levels. Keep rejecting moves that belong to an earlier piece.
+4. Follow up on two remaining unmatched statistical samples on 1333584848. The specific strict failure is fixed.
+5. Trace Counter cases that lack the complete host reply or span more than one intervening drop. Preserve exact recovery whenever the evidence is ambiguous.
+
+Hardware performance, packaged Electron, Steam delivery and controller feel remain unverified.
+
+All four changes are committed locally. No reversions, changes to gameplay timing or graphics, protocol switch, push or deployment. The prior nightly record follows unchanged.
+
 ## 31 December 2026 · Overnight multiplayer responsiveness
 
 ### TL;DR

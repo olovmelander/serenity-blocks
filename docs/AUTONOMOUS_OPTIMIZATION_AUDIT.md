@@ -1,5 +1,140 @@
 # Autonomous optimization audit
 
+## 31 December 2026 · Multiplayer recovery follow-up
+
+- Started 2026-12-31T09:12:14+01:00, Europe/Stockholm, on the clean branch `codex/serenity-smoothness-2026-12-30` at `0994a9b29748903611ab29b920b9d04658d39e52`. The overnight session had ended. No publication or changes to protocol selection, timing, visuals, dependencies or saved data.
+- Phase complete at 11:30 CET. Last verified code commit `039dd485`. Local verification complete. No new deadline. Next priority is host upload saturation and result publication in extreme eight-player games. Verify Steam delivery before changing traffic policy.
+
+### Session history
+
+- 09:12–09:18. Reproduced N30 on the starting revision and reduced it to a real guest session in `tests/unit/online-session-crossed-garbage.test.js`. Added one positive case and thirteen altered-evidence cases. Verified the new counter correction on the same connection. Started full checks.
+- 09:18–09:23. Reproduced N31, including the new attack in the first of two snapshots received in the same step. Eleven new tests. The original guest requested recovery. The trial verified the pending taps and retained the green row. Baseline and candidate source copies were isolated for comparison.
+- 09:23–09:31. Strict reserved V1 replay completed 48 of 48 connections. The first production build was killed under memory pressure when a type check and full test suite were concurrent. Retried with only light concurrent work. Reproduced N27 and N28 independently. Observed the desktop unreliable size threshold on the recorded queue.
+- 09:47. Verified N30 commit `145838d1` after 34213 tests, the three existing skips and all static and build checks. Production build retry passed. Staged diff and source hashes matched. Integrated the matching N31 trial.
+- 09:48–10:03. Measured the binary comparator and tested the Counter case in separate source copies. Added sixteen negative cases and a second-drop assertion to a positive regression that originally requested recovery. The first prototype missed the host's internal piece order. Both the strict host observer and a separate unit test caught that. Stored the authoritative order and passed both unchanged checks.
+- 10:03–10:17. Rechecked 20 partitions, 168 migrations, two refresh cases. The first mixed comparison failed during V2 setup. A symlinked test helper imported a second instance of the transport, so the protocol spy never applied. Rebuilt the control with private helpers. Verified 243 source and helper blobs including package metadata against `0994a9b2` via `git ls-tree`. Git archive was unavailable offline. The original strict counter failure and both changed connections reproduced again, and the fresh four- and eight-player packet and queue traces matched exactly. Repeated the full mixed comparison with the isolated helpers. All 12 mixed games and eight rematches passed in both host directions.
+- 10:15. Verified N31 commit `274e77c5` after the 160 main and 96 reserved profiles, 34224 tests and the build. Selected redundant JSON work for the next comparison. Launched the 12-round profile series against the combined source.
+- 10:17–10:38. One of the four Vitest workers was lost under memory pressure at 1764 of 1765 files. Reran the whole suite on three workers. The endurance run finished all 12 profiles after resuming the interrupted batch. Rechecked the Counter cases on a second set of eight profiles.
+- 10:38–10:53. Finished clean run and production build. Verified CPU commit `6e8afb2d` at 10:52. Reviewed and staged N28. Matched all six source and test file hashes to the combined comparison build. Began full N28 checks. Ran the saturated V1 comparison to its original timeout on both versions.
+- 10:53–11:03. Static checks passed. Rechecked the queue, compatibility and the three affected V1 links against the actual working tree. All 270 tests in the two edited test files passed together. Reproduced the V2 result failure in the extreme 8-seat case on both builds. Compared two adapter experiments. No production transport changes.
+- 11:03–11:11. Checked another independently chosen eight-player seed. The first combined run had 34255 passing, three skips and one failure at the match compatibility source pin. Reviewed the exact input file and the pin's update policy.
+- 11:11–11:30. Recorded the reviewed source digest and kept match version 19. All five focused compatibility tests passed. Repeated the full suite and the build, including mixed Counter replays with each host version. Committed N28 as `039dd485`. All commits local.
+
+### Evidence
+
+| ID | Subsystem and files | Evidence and impact | Tier and risk | Action and result |
+|---|---|---|---|---|
+| N30 | P1 statistics, `src/core/multiplayer/ffa/late-garbage.js` and `interrupted-clear.js` | On V1 link 1333584848 P1 in game 2 consumed attacks 95 and 96 on opposite sides of the lock. At placement 81 both scored 21325 with 51 lines. The guest had 33 singles and 7 doubles. The host had 31 and 8. | A, moderate | Record the counts at the single-line lock. Prove the host double with an independent resolve and next spawn before regrouping two singles. At 184672 ms snapshot 4853 supplied proof. Strict placement 103 at 196896 ms changed from 39/8 to 37/9, matching the host. |
+| N31 | P1 row survival, `src/core/multiplayer/ffa/late-garbage.js` | On link 1302596354 P3, attack 61 (green) and 62 (red) shared a hole. Ack 559 still had a left rotation, a right move and a hard drop outstanding. Ack 562 followed in the same step. The guest needed the green row after the red one cleared. | A, moderate | Recreate the pending actions without kicks on a detached board, prove the first settle, then require the exact acknowledged well and next piece. P3 retains 61 on placement 138 at 120840 ms. The previous wait at 121560 ms included 939 ms behind a separate reliable message. |
+
+### Default and opt-in transport replays
+
+Simulated four-seat timed games with deterministic greedy input, 16 ms steps, 80–240 ms delay, 8% loss, bursts, duplication, reordering and 2 Mbps sender service. Three two-minute games per link. The primary panel used 160 seeds on V1. Reserved used the same 48 other seeds on V1 and V2. Simulated input unavailable to an otherwise playable seat is summed across players. This excludes time with no usable piece. All 256 updated profiles ran here with the strict observer. Before values come from the retained `0994a9b2` observations. Both changed connections and the previously failing strict case were separately rerun on the verified control. The protocol experiment uses a separate model.
+
+| Profile | Total wait in ms | Holds over 1000 ms | Peak in ms | Stale commands |
+|---|---:|---:|---:|---:|
+| Main V1 | 2395344 → 2391888 | 50 → 50 | 1312 → 1312 | 170 → 163 |
+| Reserved V1 | 742624 → 742912 | 25 → 23 | 1696 → 1376 | 56 → 57 |
+| V1 combined | 3137968 → 3134800 | 75 → 73 | 1696 → 1376 | 226 → 220 |
+| Reserved V2 | 725088 → 725088 | 25 → 25 | 1440 → 1440 | 76 → 76 |
+
+- V1 624 games, 2496 agreeing player results. Holds 7263 → 7255. Median, p95 and p99 were unchanged at 400, 768 and 1008 ms. Total waiting decreased by 3168 ms or 0.10%, within variation. 58 of the updated V1 links had at least one interruption over a second. V2 144 games, 576 agreeing results. No remaining timers after the 20-second check in either panel. One flash in the primary panel ended without a completed comparison. All 758 completed V1 flash comparisons and 473 V1 lift comparisons matched. The independent piece-order witness matched all four V1 same-hole repairs. V2 completed 162 and 110 flash and lift checks respectively.
+- V1 link 3334106 also exercised the new shared-hole path. P1, game 1, life 2, placement 141. Active wait 15296 → 11840, peak 848 → 720 ms and late inputs 7 → 0. On 1302596354, 17536 → 17824 ms, peak 1696 → 912 ms and late 0 → 1. Both pauses over a second disappeared there but more short waits were observed. One correction can alter subsequent input and packet draws. No general reduction in latency is inferred.
+- Across V1, 143 of the 220 stale commands were moves, 75 drops and two rotations. At send time 207 still aimed at the host's current placement and 13 were already behind. In 180 cases the trace showed a change in host placement before rejection. Also observed 162 expired commands. Preserve admission. Compare the last grounded frame with the first actual arrival before changing fast copies.
+- N30 on 1333584848. At matching player, round, life, placement, lines and score, 68 of 2191 sampled records differed in the line buckets before and two afterward. Those other samples are still open. Same 17472 total active ms, 880 ms peak and 26285446 uploaded bytes in each run. The guard corrects a verified grouping without changing line count, score, board identity, RNG cursor or controls. Equal totals alone do not authorize a change.
+
+### Counter and bandwidth
+
+| ID | Subsystem and files | Evidence and impact | Tier and risk | Action and result |
+|---|---|---|---|---|
+| N28 | P1 Counter, `src/core/multiplayer/ffa/garbage-insert.js`, `late-garbage.js` | On V2 link 1007042787 P2 in round one, the guest canceled P3's two yellow rows 15 and H0's red row 16 at 48800 ms. At 48992 ms the host inserted them. The real clear report reached the host after insertion. By 49176 ms the guest had already dropped O. | A, moderate | Keep a whole known cancellation only when the guest has excess lines to send. Prove the host's uncancelled reply, lock 54, masks, colors and both sides of the subsequent drop. Store the proven host order. Require a second complete board with the actual drop ACK. |
+| N27 | P1 sender backlog, `electron/p2p-packet-codec.js`, `src/core/network/network-impairment.js` | V1 link 1653663374 at 768 kbps. First reply queued 1303.917 ms, 10069 bytes to send. The earlier simulator missed desktop send-type promotion. | C for any policy change | Used the production send-type selector in a separate replay. Queue observations below. No transport change. |
+| N3 | P1 late moves, `src/core/multiplayer/ffa-input-batching.js` | In the changed connection P2 sent move 380 in game 2 at 214624 ms, still on J 96. The host advanced to L 97 at 214736. It rejected the move at 214768. | C for timing or admission changes | The move would have affected the next piece. Preserve rejection. Measure the opportunity before lock separately from moves already sent too late. |
+| F04 | P2 CPU, `src/core/network/binary-encoding.js` | Same-length queues were fully serialized to JSON twice per comparison. Non-wire metadata inflated the work. | A, low | Compare the fields written by the binary codec in row order. All 14 single-field changes were visible on decode. |
+
+#### Host insertion during a counter
+
+Before the repair, the host and guest agreed on placement 56, 14245 points, 29 lines, next deal and the top seven occupied row masks. The three extra rows all had the same hole. The guest had already placed O with inputs 233–235. The host confirmed the original clear as attack 17 with four masks and zero cancellations. Snapshot 1269 showed O after move 233, including all three inserted rows. Snapshot 1272 at 49272 ms confirmed 235 and the following J. The prior game asked for recovery at 49816 ms. The candidate had a fully verified board before that request.
+
+A trial initially matched occupied cells, scores and future deal but put O before the garbage rows in the locked-piece list. A stricter observer comparing ordered piece identities, positions, types, shapes and colors rejected it. A regression test reproduced the different order. Keeping the replayed host order passed the unchanged observer on P2's placement 56. This check compares complete boards and the reported clear, never the number of matching hole masks alone. Unknown or partial cancellations, duplicate replies, changed actions, lives, mismatched previews and unacknowledged drops still use normal host recovery.
+
+The matched Counter sample ran eight profiles on each revision, 24 games and 84 views each. One profile changed. On it, active wait fell 63216 → 58832 ms and peak 1296 → 944 ms. Over one second 3 → 0. Across the eight, 357872 → 353488 ms (−1.2%, noise), 9 → 6 over one second, 922 → 920 stale commands. Nine aligned cancellation cases with host insertion remained in the new trajectories, five with a subsequent zero-cancel notice. A notice alone is insufficient to apply rows. The updated simulation also checked the host’s piece order.
+
+#### Transfer time and the desktop size threshold
+
+At 768000 bits/s the default V1 connection 1653663374 reproduced 2112 ms, with 35664 active ms summed over three games. Between the last empty host queue at 236371 ms and the first repair at 242240 ms, 663 packets accounted for 688600 bytes. At 96 bytes/ms this leaves 1303.917 ms outstanding. The 10069-byte repair adds 104.89 ms in service. Raw bodies of 456 deltas totaled 228117 bytes, base64 expansion 76623 and envelope fields 171387 for 476127 in all. The 69 full snapshots added 127998. Of those 456 deltas, 162 exceeded 1200 bytes.
+
+The default impairment model charges packet size but does not call the desktop send-type selector. For the separate experiment `wire-study.py` copied the actual `resolveP2PSendType` function's module into the test fixture. It modeled promoted packets as ordered and reliable while keeping the sender budget. On the V1 link 993 snapshots were promoted over three games. Peak fell to 1152 ms. The corresponding V2 replay promoted 15 and peaked at 736 ms. Across the four links on both protocols (24 games) the ordinary model had 212736 active ms, 33 pauses over one second and a 2112 ms peak. With promotion the simulation had 187840 active ms, 17 such pauses and a 1632 ms peak. Changed loss draws and input paths make this a sensitivity study. It does not show a real-world latency saving. Preserve the protocol default, reliable repairs, acknowledgements and admission gates.
+
+#### Queue encoding
+
+The matched four-seat 768 kbps and eight-seat 2 Mbps traces contained 35444 and 75608 player deltas. Of 6689 pairs with a nonempty queue on either side, 3744 had the same nonzero length. The previous encoder made 7488 JSON serializations producing 7771222 characters. The replacement made zero. In isolated re-encoding of the queue comparisons, holding the other player fields constant, all emitted bytes matched, including the original recorded queue flag. Another 20000 seeded comparisons (1592602881) matched 3295819 bytes across changed order, deletions, additions, replacements, missing fields and null entries.
+
+Node, single thread, forced GC before each sample, three warm-ups then eight alternating pairs of nine repetitions on CPU 4. Median process CPU per 6689 nonempty pairs 20.56 → 1.48 ms (−92.8%). Ranges 16.94–43.41 and 0.85–1.86 ms. Median elapsed 24.30 → 1.50 ms. Shared CPU load varied. The measurements cover isolated comparisons over entire traces. Frame cost was not measured. The queue change alone does not reduce bytes sent for valid identical state.
+
+### Additional stress and release limits
+
+**N28 · Fresh cases.** Four additional link seeds chosen before the comparison (1751460457, 1567864775, 1600022921, 1812779260) each ran with both protocols. Each revision produced 96 agreeing views from 24 games. All eight profiles had identical metrics, including 517200 ms total, 1148 holds, 20 over one second, four stale inputs and no remaining timers. The longest pause was **1520 ms on both**. V2, 1812779260, P2, game 3, placement 47, sequence 193 at 306120 ms. The first ready message took 873 ms with two retries. The next spent 410 ms waiting for it. The repair sent at 307000 took 638 ms, including one retry and 193 ms of ordering delay. P2 acknowledged at 307640. See `data/extra-peak.json`. Follow up by measuring the earliest authenticated ready signal at the host. A duplicate cannot be allowed to release a different input barrier.
+
+**N32 · P1 · Eight players, severely constrained upload.** This remains a release risk. Wi-Fi profile 7, link 7434684, seed 11953, level 5, time goal two minutes, three games requested, 768000 bits/s. The impairment harness charges each copy to a sender queue before loss. This test assumes all outgoing copies enter that queue. It cannot determine the Steam client's native backlog, loss of obsolete updates or actual retry policy.
+
+- V1. Both versions hit the fixture's 220-second wall limit. No complete game series. Host packets matched exactly for the first 60 simulated seconds, starting at 6219 ms. 14471 submissions totaling 11527782 bytes, service capacity 5760000 bytes. State updates alone were 10956585 bytes (95.0%), of which 8410177 were intermediate deltas. Backlog immediately before the final packet in that interval was 60109.812 ms. This queue estimate does not measure a player freeze. `src/core/steam/steam-networking.js` wraps each V1 binary state with base64, ACKs, generation and digest. Preserve these guarantees. Reducing the CPU spent comparing the garbage queue cannot resolve this bandwidth deficit.
+- V2. Same seed and limit. Both revisions failed to start game two. Their entire 32282-entry host traces matched. In the first minute 5744374 bytes were submitted, with 1353 ms of queued work before the last submission. When the game reached its result, all 105 result checks waited 2705–4047 ms before transmission. The host submitted 1411815 bytes during confirmation, including 634032 bytes on channel 1. No match end was sent. At 140000 ms the host sent seven removal messages.
+- `src/core/multiplayer/ffa/result-confirmation.js` requires fresh replies before either phase of result publication. `src/core/network/host-migration.js` sets 2000 ms per exchange and 15000 ms overall. In this replay even the shortest queue exceeded the per-exchange limit. `src/core/multiplayer/ffa/presence.js` retires the host after confirmation expires. This is a failure to publish a result, distinct from a disputed winner. Protect the two checks and the roster. All standard partition cases passed.
+- Tier C experiment, separate from the source. In the harness only, after two seconds of waiting for result verification, withhold only unreliable intermediate deltas. Keep full keyframes, inputs, voting, retries and every original assertion. 1484 sends were withheld. The first check was still at 124651, the match end went out at 134040 and a result commit at 134768 ms. The scripted first vote was at 134608. The round index still failed. Starting at the first check in the test adapter held 3603 intermediate sends. The host committed at 133096 ms. All 24 results agreed over three games and two rematches, but 51 of 62 holds exceeded one second with a 6544 ms peak.
+- On a new V2 seed 1029005187 from `random.Random(311220261104).randrange(1000000000,1900000000)`, the current game sent 35 match-end messages but no result commit. It also missed game two. With the immediate experiment the first commit was at 129000 ms. 1778 withheld, all 24 views agreed, 35 of 48 holds over one second with a 4608 ms peak. On both seeds the measured submission prefix matched through the first check. Use `LINK_SEED=1029005187` with `overload-v2` and `result-early` for this additional pair. No tests were relaxed. The trial withholds deltas even from healthy peers, risks older views during a handover and still leaves severe interruptions during play. Keep it out of the game pending targeted checks. Next compare sender queue age and pending snapshot replacements on live hardware. A trial should preserve every reliable keyframe and must pass the original result, rematch, partition and migration checks.
+
+**Endurance and compatibility.** The 12-round series used six scenarios per protocol at 2 Mbps, including eight seats on 7434684. The outer command limit interrupted the batch after nine profiles. Kept only complete records and reran the other three. All 144 games completed with 132 rematches. All 720 observer results matched the host. Against the prior archive, 340000 active ms, 1001 holds, 1104 ms peak and 3675 stale commands were unchanged. Across 60 clients, post-round handler counts held at 41. The piece pool retained 40 entries and 228684 pieces were reused and released. Three timers remained immediately after cleanup and zero after the 20-second check. No active pieces, seats, owned handlers, queues or active timers survived shutdown. These counters do not measure retained GPU memory.
+
+- 20 winner partitions, 168 host migrations and two refresh cases passed. Both protocols with both old and new hosts passed 12 mixed games, eight rematches and 48 result comparisons. Inputs and payload format are unchanged.
+- The portable compatibility check compared 200000 board-history decisions over 20 seeds, 16000 generated blind boards and 9382 received snapshots (4651 four-seat and 4731 eight-seat). All 47060 opponent restorations matched. Its first operation-count run mistakenly used the starting revision as the historical positive control for an optimization already present. Both ordinary runs measured zero. Reran the unmodified counter against the file from the parent of `1db94b4e`, verifying the control file by Git blob ID. The historical control made 951892 and 775968 checks per marker. Both this session's versions made zero. This confirms preservation of a prior improvement.
+
+### Verification record
+
+Linux x64, AMD EPYC 9V45, four CPU quota, 16 GiB, Node 24.22.3, npm 11.19.1, offline. The starting suite and entry size in the handoff use the previous verified report at `0994a9b2`. New results below are local runs. Production builds used disposable source copies with the checkout's dependencies and assets. The source trees were compared after the build. No live Steam, packaged Electron, hardware rendering, audio or controller test.
+
+| Code | Full suite passing | Suite duration | Vite build |
+|---|---:|---:|---:|
+| `145838d1` | 34213 | 1648.71 s | 75 s |
+| `274e77c5` | 34224 | 1584.62 s | 76 s |
+| `6e8afb2d` | 34239 | 1008.69 s | 75 s |
+| `039dd485` | 34256 | 1039.53 s | 73 s |
+
+All four successful runs covered 1765 files. Three existing skips in each. Durations reflect different worker counts and concurrent probes. Do not compare them as performance measurements. The full 208 V1 and 48 V2 panel used the source for `274e77c5`. The two later changes had separate byte and cancellation tests. Replaying all three affected V1 links against the final source reproduced the panel's metrics, endpoints and trace summaries exactly. Console results from the combined candidate use the same hashes as the committed code. The independent Counter and endurance checks used this combined source. Only the source pin and its comment changed after these tests.
+
+**Compatibility decision.** The source digest in `tests/unit/match-compatibility.test.js` covers the entire `garbage-insert.js`, including local bookkeeping and a diagnostic log line. The first N28 run failed just this assertion after 1094.12 s. The only modified file on its rules list was `garbage-insert.js`. Its `predictLocalCounter` returns immediately for hosts. It still calls the same cancellation function once with the same arguments. A guest may now retain a copy after that call to compare with later host boards. Old guests continue through normal recovery. Host rules, serialized fields, body and protocol versions, sidecar fields, and the hand-calculated rules fixtures are unchanged. Following the compatibility test's policy, updated only the source pin from `0cb630de4c67aa0c` to `e493c3ad63f03c43` with that justification. Version 19 and every assertion stay in place.
+
+The additional `counter-mixed` replay ran 1007042787 in each host direction on each protocol. All 12 games, eight rematches and 48 views passed. Every metric, endpoint count and trace summary matched the appropriate guest-only replay. On V1 both directions peaked at 1216 ms. On V2 the original host with updated guests peaked at 944 ms and the updated host with original guests at 1296 ms.
+
+- Standard and Infinity, seed 8088, 10800 ticks each, plus cascade. All three SHA-256 digests matched the unchanged source. Exact results in `data/replays.jsonl`. Final Vite 2490 modules, 1250 / 12 KB main and entry closures. Main asset 1,256.88 kB, 376.37 kB gzip. Mixed import and chunk warnings remain.
+- Type checks and CI gates passed. Scoped ESLint zero errors and warnings. Overall lint 31 pre-existing errors against baseline 31, 2772 warnings, zero fatal. Type coverage 258 files against 257 recorded, `src/core/validation/input-arrival-window.js` still unpinned. No baseline edits. The Odyssey budget check skipped steady-state performance due to absent committed measurements. Steam release AppID and privacy contact remain unset. Architecture checks, dependency boundaries, theme lifecycle scan, boot closure, IP strings and Pages artifact passed. The lifecycle check is static.
+- Recovery. Use `git log -1 --oneline` for the latest checkpoint and `git log -1 --oneline -- src tests` for the last source change. No changes reverted. The incremental bundle and standalone runner in `Serenity-Blocks-Phone-2026-12-31.zip` use the starting SHA above. Verify the archive with `sha256sum --check --quiet SHA256SUMS` and `python3 check.py | diff -u data/summary.txt -`.
+
+#### Local commands
+
+Run the following from the game checkout with dependencies already installed. An isolated build directory protects any pre-existing output.
+
+```sh
+npm run typecheck
+npm run lint:ci
+node scripts/ts-ratchet-check.mjs
+node scripts/architecture-fitness-check.mjs
+npm run check:boundaries
+npm run audit:theme-lifecycle
+npm run check:release-gates
+npm run perf:budgets:gate
+node --single-threaded scripts/bench-offline-simulation.mjs --verify-only
+node_modules/.bin/vitest run --maxWorkers=1 --no-cache --reporter=dot tests/unit/online-session-crossed-garbage.test.js tests/unit/binary-encoding-roundtrip.test.js
+node_modules/.bin/eslint --max-warnings=0 $(git diff --name-only 0994a9b2 039dd485 -- src tests)
+npm test -- --no-cache --maxWorkers=3 --reporter=dot
+npm run build
+npm run check:boot-closure
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+From the extracted archive set `BEFORE` and `AFTER` to separate prepared checkouts of `0994a9b2` and `039dd485`. Run `JOBS=1 bash phone.sh "$BEFORE" "$AFTER" incidents`. Substitute `primary`, `reserved`, `counter-case`, `counter`, `extra-counter`, `counter-trace`, `bandwidth`, `promotions`, `queue`, `counter-mixed`, `correctness`, `recovery`, `mixed` or `endurance`. The two extreme tests `overload` and `overload-v2` are known failures. Run each with the second path set to each revision in turn. Use `python3 inspect-overload.py RESULT_FOLDER` for partial statistics. `result-probe` and `result-early` run only the isolated traffic experiments. The archive README has details.
+
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
