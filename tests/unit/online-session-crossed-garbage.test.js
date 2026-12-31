@@ -848,3 +848,101 @@ it('never replays a rigid lift for an unknown piece sequence', async () => {
     expect(peer.getLocalPlayer().garbageQueue.entries).toEqual(queue);
     expect(peer._desyncCount).toBe(0);
 });
+
+async function sharedHole(change) {
+    // The lone cell falls through the common hole and clears the bottom
+    // row. Both sides earn a single. Only the host still has the first row.
+    for (const board of [local, remote]) {
+        const lockedPieces = [{
+            x: 0, y: 23, shape: [[1]], pieceId: 'loose', type: 'I', shapeKey: 'I', color: '#00ffff',
+        }];
+        const grid = rebuildBoardGridFromPieces(lockedPieces);
+        restoreBoardState(board, { grid, lockedPieces }, { adoptBoard: true });
+    }
+    host._attackSeq = 1;
+    seat.garbageQueue.enqueue(rows('P2', 1, [512]));
+    peer.syncFromHost(frame());
+    session.wire.dropOutgoing = host.localPlayerId;
+    dropAtColumn(peer, 4);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local).toMatchObject({ piecesPlaced: 2, lines: 1 });
+    expect([...peer._peerConsumedBursts]).toEqual(['r1-a1:0']);
+    host._attackSeq = 2;
+    seat.garbageQueue.enqueue(rows('P3', 2, [512]));
+    peer.syncFromHost(frame());
+    const proof = frame();
+    change?.(view(proof));
+    peer.syncFromHost(proof);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(1);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(remote).toMatchObject({ piecesPlaced: 2, lines: 1, score: local.score });
+    expect(remote.boardGrid.at(-1)[9].color).toBe(host.players.get('P2').color);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    return frame();
+}
+
+it('retains only the surviving first row after two attacks with the same hole', async () => {
+    const state = await sharedHole();
+    const recover = vi.spyOn(peer, '_requestResync');
+    const { currentPiece, score, dropCounter } = local;
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(peer._desyncCount).toBe(0);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.score).toBe(score);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+    expect(peer._peerConsumedBursts.size).toBe(0);
+    dropAtColumn(peer, 6);
+    await advanceFrames(vi, session.wire, 720);
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(remote.piecesPlaced).toBe(3);
+    expect(local.piecesPlaced).toBe(3);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.score).toBe(remote.score);
+});
+
+it.each([
+    ['a missing first row', (v) => { v.garbageEntries.shift(); v.garbagePending--; }],
+    ['a different hole', (v) => { v.garbageEntries[0].holeMask = 32; }],
+    ['a different first colour', (v) => { v.garbageEntries[0].color = '#111111'; }],
+    ['a broken queue boundary', (v) => { v.garbageEntries[0].isLastInBurst = false; }],
+    ['a prior board mismatch', (v) => { v.grid.at(-1)[0] = null; }],
+    ['an unconfirmed drop', null, (v) => { v.lastInputSeq--; }],
+    ['a different surviving colour', null, (v) => { v.grid.at(-1)[9].color = '#000000'; }],
+    ['a broken body', null, (v) => { v.grid.at(-1)[9].id = 'separate'; }],
+    ['a different score', null, (v) => { v.score++; }],
+    ['a new movement', null, () => { peer.sendInput('move', { direction: 1 }); }],
+    ['a new life', null, () => { peer.getLocalPlayer()._respawnSeq++; }],
+    ['a replacement host', null, () => { peer.network.hostSteamId = 'P3'; }],
+    ['a cancelled burst', null, () => { peer._peerConsumedBursts.clear(); }],
+    ['a buffered move', null, () => { local.inputQueue = [{ type: 'move', direction: 1 }]; }],
+    ['an intervening snapshot', null, () => { peer.snapshotSeq++; }],
+    ['cancellation enabled', null, () => { peer.matchConfig.garbageCancellation = 'full'; }],
+])('falls back on a shared hole with %s', async (_, before, after) => {
+    const state = await sharedHole(before);
+    const recover = vi.spyOn(peer, '_requestResync');
+    after?.(view(state));
+    const capture = () => ({
+        grid: local.boardGrid,
+        counts: local.lineClearCounts,
+        score: local.score,
+        history: peer.inputHistory,
+        cursor: local.randomGenerator.getState(),
+        piece: local.currentPiece,
+        pool: piecePool.active.size,
+    });
+    const initial = structuredClone(capture());
+    for (let i = 0; i < 3; i++) {
+        state.snapshotSeq++;
+        expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+    }
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(capture()).toEqual(initial);
+});

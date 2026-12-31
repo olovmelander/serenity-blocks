@@ -32,6 +32,8 @@ const unconfirmed = new WeakMap();
 const consumedAhead = new WeakMap();
 // Each lock owns a new combo. Keep its pre-insertion well for this one spawn only.
 const partialSettles = new WeakMap();
+// A one-cell fall through two aligned holes can clear the newer row.
+const sharedHoles = new WeakMap();
 
 /** @param {Record<string, any>} board */
 function copyPieces(board) {
@@ -235,10 +237,16 @@ function observeSkippedQueue(game, state, player, view) {
  */
 export function observeConsumedBurst(game, state, player, view) {
     const queued = player.garbageQueue?.entries;
-    if (!Array.isArray(queued) || view.garbageEntries?.length !== 0
+    if (!Array.isArray(queued)
         || !Number.isSafeInteger(state.snapshotSeq) || state.snapshotSeq <= game.snapshotSeq
         || state.roundGeneration !== game.roundGeneration
         || (state.migrationEpoch ?? 0) !== game.migrationEpoch) return;
+    if (view.garbageEntries?.length !== 0) {
+        if (view.garbageEntries?.length === 2 && queued.length === 1 && game._peerConsumedBursts?.size === 1) {
+            observeSharedHole(game, state, player, view, queued[0]);
+        }
+        return;
+    }
     if (!queued.length) {
         observeSkippedQueue(game, state, player, view);
         return;
@@ -524,6 +532,73 @@ function sameSpawnQueue(game, view, rows) {
             || host.isLastInBurst !== row.isLastInBurst) return false;
     }
     return true;
+}
+
+/**
+ * With a common hole the block that filled our only row can fall
+ * through both of the host's rows. Require a snapshot showing both
+ * consecutive attacks before the host acknowledges our hard drop.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ * @param {Record<string, any>} queued
+ */
+function observeSharedHole(game, state, player, view, queued) {
+    const board = player.gameState;
+    const first = view.garbageEntries[0];
+    const drop = game.inputHistory?.at(-1);
+    if (!first || !queued || first.holeMask !== queued.holeMask || first.color === queued.color
+        || !Number.isInteger(first.holeMask) || (first.holeMask & (first.holeMask - 1))
+        || !first.isLastInBurst || !game._peerConsumedBursts.has(garbageBurstKey(first))
+        || state.attackSeq !== game._attackSeq || !sameSpawnQueue(game, view, [first, queued])
+        || !board.currentPiece || board.isProcessingPhysics || !view.currentPiece || view.interruptedClear
+        || !view.isAlive || view.awaitingSpawn || board.isGameOver || !player.isAlive || player.awaitingSpawn
+        || view.piecesPlaced + 1 !== board.piecesPlaced || view.lines + 1 !== board.lines
+        || board.comboState?.depth !== 0
+        || game._desyncCount || game.resyncInputFrozen || game.gamePhase !== 'playing' || state.gamePhase !== 'playing'
+        || drop?.seq !== game.inputSequence || drop?.type !== 'drop' || drop.data?.type !== 'hard'
+        || drop.data.placement !== view.piecesPlaced || view.lastInputSeq !== drop.seq - 1
+        || game._peerBoardHistory?.compare(view) !== 'agree') return;
+    sharedHoles.set(board.comboState, {
+        host: game.network.hostSteamId,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        life: player._respawnSeq,
+        snapshot: state.snapshotSeq,
+        placement: board.piecesPlaced,
+        drop: drop.seq,
+        first: { ...first },
+        last: queued.attackId,
+        attacker: queued.attackerId,
+    });
+}
+
+/**
+ * The lower row disappeared. Only lift by the surviving first row
+ * if it reproduces the host's complete well without another settle.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ * @param {any[]} queued
+ */
+function survivingRow(game, state, player, view, queued) {
+    const board = player.gameState;
+    const pair = sharedHoles.get(board.comboState);
+    if (!pair || pair.snapshot !== game.snapshotSeq || pair.host !== game.network.hostSteamId
+        || pair.round !== game.roundGeneration || pair.epoch !== game.migrationEpoch || pair.life !== player._respawnSeq
+        || pair.placement !== board.piecesPlaced || pair.drop !== game.inputSequence || pair.drop !== view.lastInputSeq
+        || !game._garbageIdempotentEnabled || game._peerConsumedBursts?.size !== 1
+        || !game._peerConsumedBursts.has(garbageBurstKey(pair.first))
+        || game.matchConfig?.garbageCancellation !== 'disabled' || game.matchConfig?.attackStyle !== 'standard'
+        || game.matchConfig.minAttackLines !== MIN_ATTACK_LINES_DEFAULT || game.matchConfig.attackRules
+        || player.crowdStamps || !board.disableLevelProgression || game._desyncCount || board._deferredHardDrop
+        || board.inputQueue?.length || !isCompleteBurst(game, state, queued) || view.garbagePending !== 0
+        || view.dropInterval !== board.dropInterval || queued[0]?.attackId !== pair.last
+        || queued[0].attackerId !== pair.attacker || queued[0].holeMask !== pair.first.holeMask
+        || !completeQueue(game, [pair.first, queued[0]])) return null;
+    return replayGarbage(board, [pair.first], { liftOnly: true });
 }
 
 /**
@@ -1003,15 +1078,19 @@ export function tryPeerBoardRepair(game, state, view) {
         || !Number.isInteger(piece.y) || piece.y < hostY || piece.y >= board.boardGrid.length) return false;
     const lock = !rows?.length && queued?.length === 0 && Number.isSafeInteger(state.attackSeq)
         && state.attackSeq === game._attackSeq ? replayGravityLock(game, board, view.lastInputSeq) : null;
-    const trial = lock?.trial ?? replayGarbage(board, rows, { clears: settle ? 1 : 0 });
+    let trial = lock?.trial ?? replayGarbage(board, rows, { clears: settle ? 1 : 0 });
     if (!trial) return false;
     if (settle && (trial.score !== view.score || trial.lines !== view.lines
         || trial.level !== view.level || trial.linesUntilNextLevel !== view.linesUntilNextLevel)) return false;
     // For a verified gravity lock all outstanding inputs belong to the
     // previous piece. Leave them in history until the real ACK arrives.
     const gap = lock ? 0 : game.inputSequence - view.lastInputSeq;
-    if (!sameWell(trial.boardGrid, view.grid)
-        || !matchesPredictedPose(view, piece, trial, game.inputHistory, gap)) return false;
+    if (!sameWell(trial.boardGrid, view.grid)) {
+        if (settle || pending.length || rows !== queued || rows?.length !== 1) return false;
+        trial = survivingRow(game, state, player, view, rows);
+        if (!trial || !sameWell(trial.boardGrid, view.grid)) return false;
+    }
+    if (!matchesPredictedPose(view, piece, trial, game.inputHistory, gap)) return false;
 
     applyRepair(game, player, trial, {
         rows, settle, lock, attack: state.attackSeq,
