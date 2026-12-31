@@ -103,6 +103,32 @@ export function registerFfaResyncInputBarrierHandlers(game, registry) {
 // A fast READY can carry commands for only one piece. If the pending
 // window crosses a lock, retain the bare reply for this exact barrier.
 const splitReplies = new WeakMap();
+const queuedAttacks = new WeakSet();
+
+/** @param {Record<string, any>} game @param {unknown} sent */
+export function noteAttackBeforeReady(game, sent) {
+    const barrier = game.peerResyncInputBarrier;
+    if (sent === true && game.resyncInputFrozen && barrier?.readySentAt === null) queuedAttacks.add(barrier);
+}
+
+// A clear can queue an attack ahead of READY on the ordered lane. Only
+// arm a retry if at least a full hint window is still pending through
+// the previous hard drop, with another hard drop at the fence.
+/** @param {Record<string, any>} game @param {number} fence */
+function previousDropSequence(game, fence) {
+    const history = game.inputHistory;
+    const last = history?.at(-1);
+    if (last?.seq !== fence || last.type !== 'drop' || last.data?.type !== 'hard'
+        || !Number.isSafeInteger(last.data.placement)) return null;
+    for (let i = history.length - 2; i >= MAX_DROP_HINT_COMMANDS - 1; i -= 1) {
+        const input = history[i];
+        if (input.data?.placement === last.data.placement) continue;
+        if (input.type !== 'drop' || input.data?.type !== 'hard'
+            || !Number.isSafeInteger(input.data.placement) || input.data.placement >= last.data.placement) return null;
+        return input.seq;
+    }
+    return null;
+}
 
 /**
  * Give the first timed retry a quarter interval to get through. Stop
@@ -133,16 +159,21 @@ function noteRepeatedReady(game, barrier, host, payload, sent) {
 /** @param {Record<string, any>} game @param {number} sequence */
 export function confirmFfaResyncInputs(game, sequence) {
     const barrier = game.peerResyncInputBarrier;
-    if (!barrier || sequence !== barrier.inputFence) return;
+    if (!barrier) return;
     const split = splitReplies.get(barrier);
+    if (sequence !== (split?.previousDrop ?? barrier.inputFence)) return;
     const pending = split ?? repeatedReplies.get(barrier);
     if (!pending) return;
     const now = Math.floor(sessionTimeMs());
     if (split) {
-        // One opportunity halfway to the host's normal PREPARE retry.
+        // The earlier drop only paces one bare copy. The host still needs
+        // every command through the original fence before it can capture.
         splitReplies.delete(barrier);
         const age = now - barrier.readySentAt;
-        if (age < RESYNC_INPUT_BARRIER_RETRY_MS / 2 || age >= RESYNC_INPUT_BARRIER_RETRY_MS) return;
+        const halfway = RESYNC_INPUT_BARRIER_RETRY_MS / 2;
+        if (split.previousDrop !== undefined) {
+            if (age < REPLY_SPACING_MS || age >= halfway || !supportsBoardRepair(game, game.localPlayerId)) return;
+        } else if (age < halfway || age >= RESYNC_INPUT_BARRIER_RETRY_MS) return;
     } else {
         // Fresh snapshots pace at most two bare replies through a burst
         // of lost packets. Never replay commands or start another timer.
@@ -187,6 +218,10 @@ export function drainFfaPeerResyncInputBarrier(game) {
                     if (inputs && barrier?.readySentAt === null
                         && Number.isSafeInteger(first) && first < inputs.placement) {
                         splitReplies.set(barrier, { host, payload });
+                    } else if (!inputs && payload.boardRepair && sent === true
+                        && barrier?.readySentAt === null && queuedAttacks.has(barrier)) {
+                        const previousDrop = previousDropSequence(game, fence.inputFence);
+                        if (previousDrop !== null) splitReplies.set(barrier, { host, payload, previousDrop });
                     }
                     const hint = inputs ? { ...payload, ...inputs } : payload;
                     network.sendUnreliableNoDelay?.(host, MessageTypes.GAME_STATE_RESYNC_READY, hint);

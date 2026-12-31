@@ -2936,17 +2936,17 @@ export class FFAGameStateP2P {
     sendGarbageAttack(cascadeSummary) {
         if (!this.isHost) {
             const board = this.getLocalPlayer()?.gameState;
-            this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.GAME_ATTACK_REQUEST, {
+            const sent = this.network.sendP2PMessage(this.network.hostSteamId, MessageTypes.GAME_ATTACK_REQUEST, {
                 cascadeSummary,
                 placement: board?.piecesPlaced,
                 waveDigest: predictedWaveDigest(board, cascadeSummary),
                 roundGeneration: this.roundGeneration, // host drops requests from a finished round
                 timestamp: Date.now(),
             });
+            resyncInputBarrier.noteAttackBeforeReady(this, sent);
             return;
         }
 
-        // Host routes attack
         this._recordNetEvent?.('attack_local', {
             attackerSteamId: this.localPlayerId,
             cascadeSummary,

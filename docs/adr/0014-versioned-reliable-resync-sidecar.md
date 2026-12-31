@@ -83,6 +83,13 @@ rejecting the transfer.
   first acknowledges the exact fence 250–499 ms after READY, the peer may repeat the
   bare reply once before the ordinary PREPARE retry. A host change, a retry or an
   inbound repair suppresses it. Reliable delivery and all capture checks still apply.
+  If a clear instead queues a reliable attack while frozen before the first READY,
+  an unhinted board-repair reply can take an earlier opportunity. This requires two
+  outstanding hard drops on distinct placements, the last at the fence and at least
+  six pending commands through the earlier drop. The first live acknowledgement
+  of exactly that earlier drop at age 50–249 ms can pace one bare copy. It carries
+  the original full fence. The host still waits for all inputs and an idle capture.
+  No attack or command is resent. The same cancellation conditions apply.
   If the first PREPARE stages a full hint window of commands or more, the replay
   and READY share a busy ordered lane. Only then, if the host repeats PREPARE after
   acknowledging the exact fence, a predicting player may echo the bare READY twice
