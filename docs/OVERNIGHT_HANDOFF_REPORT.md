@@ -20,6 +20,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **03:53 CET.** Guest input timing fix committed in `dd04f932` after 34192 passing tests. A system clock correction no longer suppresses a needed fast copy or sends one prematurely. The host validator passed 698 focused tests and the build. The receiver trial preserved 9380 decoded snapshots and avoided copying 156783 occupied cells. Timing and heap results were inconclusive. Match and full-suite verification are pending.
 
+**04:11 CET.** Receiver trial also matched all recorded outcomes across 84 games. A separate prediction for a settling garbage cell did not show a benefit over 480 games and stays out. New high-speed duel and eight-player tests are probing late movements and ordered retries.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
