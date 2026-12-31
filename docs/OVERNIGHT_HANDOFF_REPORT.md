@@ -34,6 +34,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **05:48 CET.** Visibility checks committed in `1db94b4e`. 34199 tests passed, three existing skips. A spectator and four players agreed on all 90 views per version. The new Counter replay showed three locally canceled rows inserted on the host. The existing safety fallback stays in place. Starting the final reserved-seed, full-suite and endurance checks.
 
+**06:18 CET.** Across the original 480 games the final branch reduced total simulated waiting by 16.0%. The original suite passed 34076 tests with three skips. The auxiliary observer passed 207 profiles and found a mismatch in cumulative single and double clear counts on one new seed. The host and guest had already counted those clears differently 22 placements before the observed correction. Scores and results agreed. The new worst four-player wait reached 1696 ms including 939 ms behind a delayed attack notice.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
