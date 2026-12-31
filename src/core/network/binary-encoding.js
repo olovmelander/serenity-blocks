@@ -202,15 +202,8 @@ export class BinaryEncoder {
             mask |= DELTA_FLAGS.NEXT;
         }
 
-        // Garbage check
-        // Check counts primarily, usually sufficient for sync
-        if (current.garbageEntries?.length !== baseline.garbageEntries?.length) {
+        if (this._garbageChanged(current.garbageEntries, baseline.garbageEntries)) {
             mask |= DELTA_FLAGS.GARBAGE;
-        } else if (current.garbageEntries?.length > 0) {
-            // Deep check needed if lengths same
-            if (JSON.stringify(current.garbageEntries) !== JSON.stringify(baseline.garbageEntries)) {
-                mask |= DELTA_FLAGS.GARBAGE;
-            }
         }
 
         // Grid check
@@ -299,6 +292,30 @@ export class BinaryEncoder {
         if (p1 === p2) return false;
         if (!p1 || !p2) return true; // One is null
         return p1.x !== p2.x || p1.y !== p2.y || p1.rotation !== p2.rotation || p1.type !== p2.type;
+    }
+
+    /**
+     * Match the fields written by _encodeGarbageEntry. Queue order matters,
+     * but local metadata such as clearSummary never travels in this packet.
+     * @param {GarbageEntrySnapshot[]} entries
+     * @param {GarbageEntrySnapshot[]} base
+     */
+    _garbageChanged(entries, base) {
+        if (entries === base) return false;
+        if (entries?.length !== base?.length) return true;
+        if (!entries?.length) return false;
+        for (let i = 0; i < entries.length; i++) {
+            const a = entries[i];
+            const b = base[i];
+            if (a === b) continue;
+            if (!a || !b || a.type !== b.type || a.attackerId !== b.attackerId
+                || a.attackSeq !== b.attackSeq || a.attackId !== b.attackId || a.lineIndex !== b.lineIndex
+                || a.holeMask !== b.holeMask || a.variant !== b.variant || a.isLastInBurst !== b.isLastInBurst
+                || a.ticks !== b.ticks || a.color !== b.color || a.createdSimTick !== b.createdSimTick
+                || a.sourceSimTick !== b.sourceSimTick || a.sourceLockSeq !== b.sourceLockSeq
+                || a.applyAfterLockSeq !== b.applyAfterLockSeq) return true;
+        }
+        return false;
     }
 
     _nextPiecesChanged(n1, n2) {
