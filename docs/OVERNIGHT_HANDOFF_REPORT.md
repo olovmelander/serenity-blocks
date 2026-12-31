@@ -1,5 +1,62 @@
 # Overnight handoff
 
+## 31 December 2026 · Host upload pressure in eight-player rooms
+
+### TL;DR
+
+- Average time to drain the host upload queue fell **14%** on poor simulated connections. Boards spent less time stale.
+- All 2112 simulated seat results agreed across 264 updated games. Pauses over a second went from 115 to 104. The evidence for fewer freezes remains inconclusive.
+- The change only paces intermediate boards when eight players share a congested link. Reliable refreshes, controls, effects, rules and the network format are unchanged.
+- Start by comparing an eight-player Steam match and a normal small room. Real Steam delivery, visuals and input feel remain unverified.
+
+### Before versus after
+
+Same 44 link seeds, both wire formats and three two-minute games per setting. Eight-player timed FFA, 768 kbps upload per sender, 80–240 ms latency, 8% packet loss plus bursts, duplication and reordering. Active waits exclude physics. Changed timing can change later loss draws. This offline stress test does not estimate normal player experience.
+
+| Measured outcome | Starting branch | Updated |
+|---|---:|---:|
+| Average upload backlog | 101.26 ms | 87.31 ms |
+| Total time with more than 250 ms queued | 4618 s | 3661 s |
+| Time with the latest accepted board over 500 ms old | 23.75% | 21.23% |
+| Time with boards over a second old | 1.90% | 1.58% |
+| Board traffic ahead of first repairs during long pauses | 40.93 s | 34.19 s |
+| Recovery intervals with active input wait | 1525 | 1520 |
+| Pauses over a second / games affected | 115 / 80 | 104 / 67 |
+| Pauses over a second on independent profiles | 95 | 93 |
+| Total active waiting across all players | 904.90 s | 882.48 s |
+| Worst pause, all links / independent links | 1936 / 1648 ms | 1680 / 1680 ms |
+| Rejected late inputs | 9339 | 9381 |
+| Over one second between board receipts | 465 | 503 |
+| Receipt gap, median / p95 / p99 | 96 / 352 / 560 ms | 96 / 352 / 560 ms |
+
+Of the 44 links, 36 were held back from tuning. **All 36 had lower average upload backlog** when combining both formats. The small differences in total waiting, long pauses, late inputs and receipt gaps are within observed variation. Some players waited longer. In two V1 cases, several repairs reached the host together after the send rate rose, producing waits up to 1680 ms. See N38 for seeds, confidence intervals and reproduction.
+
+
+### Completed improvement
+
+`db41433b` · Tier B · Multiplayer host pacing in `src/core/multiplayer/ffa/snapshot-pressure.js` with 14 regression cases in `tests/unit/ffa-snapshot-recovery-cadence.test.js`. When the room recovers after widespread delay, the host now takes longer to return to full board speed. This leaves more upload capacity for repairs. A new round, host or room, lost feedback or renewed pressure retires or overrides the temporary limit.
+
+- All 34318 executed tests passed (three existing skips). All 20 partition cases, 168 migration cases and two refresh tests passed. Standard, Infinity and cascade digests matched. Typecheck, architecture, dependency boundaries, theme lifecycle and release gates passed. CI lint passed at 31 existing errors and 2772 warnings. The edited files passed direct lint.
+- Production built in 105 seconds. Startup closure was four chunks, 1250 KB. Boot, IP and Pages artifact gates passed. Vite still warns about mixed imports and large chunks. The budget script has no steady-state baseline. No performance claim about real GPUs.
+- All profile metrics matched in 72 constrained four-player games and 72 games at 2 Mbps. In 24 consecutive games split across both formats on a poor eight-player link, pauses over one second went from 26 to 14. Total waiting was similar and late inputs rose from 918 to 985.
+- All 24 eight-player mixed-version games followed the host revision. Four-player mixed games passed in both directions. Replaying the saved pilot again matched both versions.
+- **Desktop delivery risk.** The simulator used the Electron code that switches large packets to reliable delivery. Over 60 games per build, average backlog fell from 117 to 101 ms and pauses over one second were unchanged at 22. One of 20 profiles (V1 link 1991351833) needed extra result checks after the change. A check queued for 1401 ms behind boards and repairs. All players agreed. Check the end of rounds on Steam.
+
+### Morning verification · 12 minutes once set up
+
+1. **Three minutes.** Use two PCs with Steam running, different accounts, identical builds and default networking. Open Online FFA, hold direction through spawns, hard-drop and start a rematch. Check both players can move, see fresh boards and agree on the result. A web build with local mock networking cannot validate this.
+2. **Six minutes.** With eight separate seats, run two two-minute timed FFA games at level 5. On a disposable test connection only, limit host upload to 768 kbps for the first game and remove the limit before the rematch. Keep the same graphics settings. Send simultaneous garbage and compare host and guest network diagnostics. Check for acceptance of movement, frozen boards, recovery during cascades and result delays. If eight seats are unavailable, leave full-room behavior unverified.
+3. **Three minutes.** Leave as host mid-game in a small room and verify one successor, usable controls and a clean result. If a repeatable regression tracks the new pacing, revert `db41433b` with `git revert db41433b`. No wire or save migration is needed. Use [the complete Steam checklist](TWO_MACHINE_STEAM_VALIDATION.md) before release.
+
+### Recommendations and remaining work
+
+1. Test the jump from one to three intermediate updates. Reproduce V1 links 631878768 and 2081995395 near 78–82 s in round one, then check different game seeds. Both can refill a drained queue within eight keyframes.
+2. Investigate larger V1 updates and queueing ahead of results with `electron/p2p-packet-codec.js`. Preserve the 1200-byte limit and reliable repair ordering.
+3. Compare true Steam delivery with the simulator, including repeated sessions and host departure. Confirm the age of displayed opponents and input feel on real machines.
+4. Evaluate Three.js r188 separately under ADR-0018. A 32-sparkle Nimbus Veil test counted 128 buffer writes via r187's WebGPU code with a fake queue. Four contiguous spans could require just four writes with r188. This prediction needs a GPU comparison. Check Odyssey lighting and transition stutters. No graphics upgrade or FPS claim in this patch.
+
+No retained experiments beyond the pacing change, no wire changes and no deployment. The accompanying `Serenity-Blocks-Host-Pacing-2026-12-31.zip` contains the offline replay driver, the two local commits and the raw summaries. See the [audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for adverse cases and checks.
+
 ## 31 December 2026 · Recovery after a delayed attack
 
 ### TL;DR
