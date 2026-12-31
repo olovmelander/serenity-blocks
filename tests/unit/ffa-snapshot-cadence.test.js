@@ -337,6 +337,87 @@ describe('shared snapshot pressure', () => {
         expect(held()).toBe(true);
     });
 
+    // Eight players, link 576490285. Three older replies let the first
+    // delayed ping open a sampling window. Only four guests then report
+    // together, while the host is preparing repairs for three peers.
+    function overlappingRepairs(seats = 8) {
+        const { game, report, held } = session(seats);
+        const first = game.snapshotSeq;
+        vi.advanceTimersByTime(300);
+        game.broadcastGameState();
+        const later = advanceBoards(game, 100);
+        for (const id of ['P5', 'P6', 'P7']) report(id);
+        vi.advanceTimersByTime(800);
+        game.hostResyncInputBarriers = new Map(['P1', 'P2', 'P3'].map((id) => [
+            id, { status: 'prepare', roundGeneration: game.roundGeneration },
+        ]));
+        expect(held(250)).toBe(false);
+        report('P1');
+        report('P2');
+        return {
+            game, report, held, first, later,
+        };
+    }
+
+    it('briefly spaces intermediate boards when late replies confirm overlapping repairs', () => {
+        const { report, held, later } = overlappingRepairs();
+        report('P3');
+        expect(held(35)).toBe(false);
+        report('P4', { seenSnapshot: later });
+        expect(held(35)).toBe(true);
+        vi.advanceTimersByTime(124);
+        expect(held(124)).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(held(125)).toBe(false);
+        expect(held(250)).toBe(false);
+        vi.advanceTimersByTime(874);
+        expect(held(35)).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(held(35)).toBe(false);
+    });
+
+    it('never relaxes severe pacing when a fourth delayed guest reports during repairs', () => {
+        const { report, held } = overlappingRepairs();
+        report('P3');
+        report('P4');
+        vi.advanceTimersByTime(150);
+        expect(held(150)).toBe(true);
+        expect(held(250)).toBe(false);
+    });
+
+    it.each(['missing', 'ready', 'old round', 'duplicate', 'moderate', 'stale', 'disconnected', 'smaller'])(
+        'leaves intermediate updates alone when evidence of shared repair pressure is %s',
+        (kind) => {
+            const {
+                game, report, held, first, later,
+            } = overlappingRepairs(kind === 'smaller' ? 7 : 8);
+            const barriers = game.hostResyncInputBarriers;
+            if (kind === 'missing') barriers.delete('P3');
+            if (kind === 'ready') barriers.get('P3').status = 'requirement';
+            if (kind === 'disconnected') {
+                barriers.set('P5', barriers.get('P3'));
+                barriers.delete('P3');
+                game.players.get('P5').isDisconnected = true;
+            }
+            if (kind === 'old round') barriers.get('P3').roundGeneration -= 1;
+            report('P3', { seenSnapshot: kind === 'moderate' ? later : first });
+            if (kind === 'stale') vi.advanceTimersByTime(500);
+            report(kind === 'duplicate' ? 'P3' : 'P4', { seenSnapshot: later });
+            expect(held()).toBe(false);
+        },
+    );
+
+    it.each(['roundGeneration', 'migrationEpoch'])('drops the brief spacing on a new %s', (key) => {
+        const {
+            game, report, held, later,
+        } = overlappingRepairs();
+        report('P3');
+        report('P4', { seenSnapshot: later });
+        expect(held()).toBe(true);
+        game[key] += 1;
+        expect(held()).toBe(false);
+    });
+
     it('does not count staggered replies from one moderate pulse as sustained delay', () => {
         const { game, report, held } = session(8);
         advanceBoards(game, 550);
