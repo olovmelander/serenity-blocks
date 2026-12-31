@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 02:52 CET, 5 h 08 min remaining. Last verified code commit `742efc2a`. N9 in checkout. Validate against `N9.patch` and `N9.sha`. Check N9-ci/validate.log and `checksuite.py N9` before committing. Check pass10 against checked9. N11 in `clockfix`, N15 in `cut`, N14 in `notice` and N16 in `inside` are independent trials on N9. Use fresh integrated checks for any retained trial.
+- Phase 2, 03:11 CET, 4 h 49 min remaining. Last verified code `742efc2a`. N9 in checkout. Validate `N9-ci/validate.log`, `N9.sha`, `N9.patch`, `python3 "$N/checksuite.py" N9` and staged diff, then commit N9. N10 rejected on evidence. Next `bash "$N/apply-clock" N11 clockfix N9`. Finish N15 and N14 comparisons on N9 before any integration.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -26,12 +26,12 @@
 | N7 | Ordinary hard drop, ffa/late-garbage.js | P1 on 449434957 at 46840 ms held for 1120 ms when a row crossed the previous lock | A, high | Require both event orders, known queue, full board, counters, preview and landing | Verified in 564dc5bf |
 | N8 | Split attack with one settle, ffa/late-garbage.js | P2 on 888754938 at 78920 ms held for 1312 ms. Only 36 spent locally, both 36 and 37 spent remotely | A, high | Check the surviving garbage colour and verify a single settle on both orders | Verified in 742efc2a |
 | N9 | Multi-stage cascade, ffa/late-garbage.js | P3 at 62328 on 1794885. Same three clear waves, 1360 ms of waiting after three retries | A, high | Compare all waves, host echo, score, cells and next piece. Require every real credit | 160 links checked, CI running |
-| N10 | Self echo during a hard drop, ffa/late-garbage.js | Follow-up 656 ms wait when attack 30 was followed by the guest’s attack 31 | A, high | Require the echoed action, exact previous drop and the real pending row. No inference from sequence alone | 160-link comparison running |
+| N10 | Self echo during a hard drop, ffa/late-garbage.js | Follow-up 656 ms wait when attack 30 was followed by the guest’s attack 31 | A, high | Require the echoed action, exact previous drop and the real pending row. No inference from sequence alone | Rejected after comparison |
 | N11 | Input age, ffa/drop-hint.js | Two cases of eliminating or requesting a redundant copy under a clock change and a lost deadline in the session harness | A, low | Use elapsed time at input creation, retain all wire fields | 56 focused checks pass, pending CI |
 | N12 | Chapter 7 build parity, odyssey-chapter-build-slicing.test.js | One mismatch under concurrent load, all five repeats passed | C for chapter changes | Preserve the failure and repeat in isolation. Never update an expected fingerprint to fit | Intermittent, monitor |
 | N13 | Partial collapse, ffa/late-garbage.js | P2 at 347624 on 1007042787 held 1312 ms. Four rows arrived before a J, a fifth after | A, high | Only a complete first-wave reconstruction could justify early correction | Defer, no speculative fix |
-| N14 | Late attack notice, ffa/late-garbage.js | P1 at 101352 on 136553939 held 1232 ms. Notice arrived 352 ms after the first difference | A, high | Only use a new, complete and independently verified notice | Positive on another link |
-| N15 | Partial line collapse, ffa/late-garbage.js | P1 at 194528 on 5937219 held 1232 ms. The line was already removed | A, high | Remember shapes for one pending hard drop, verify the cut or completed fall exactly | 182 targeted tests passed |
+| N14 | Late attack notice, ffa/late-garbage.js | P1 at 101352 on 136553939 held 1232 ms. Notice arrived 352 ms after the first difference | A, high | Only use a new, complete and independently verified notice | 52 links complete, 108 pending |
+| N15 | Partial line collapse, ffa/late-garbage.js | P1 at 194528 on 5937219 held 1232 ms. The line was already removed | A, high | Remember shapes for one pending hard drop, verify the cut or completed fall exactly | 182 targeted passed, evaluating |
 | N16 | Garbage settling below a flash, ffa/late-garbage.js | P1 at 194944 on 2605611 held 1248 ms. A cell fell without disturbing the old stack | A, moderate | Prove both event orders and preserve shifted groups | 175 focused tests, pilot adverse |
 | N17 | Longer rematches, session harness | Control P3 at 451232 on 5397347 held 1968 ms | A, moderate | Check rematches, timers, new rounds and message delays | Baseline pilot complete |
 
@@ -83,6 +83,8 @@
 
 - 02:39–02:48. Verified checkpoint `c6074a86`. N8 CI passed with 469 targeted and all 34169 suite tests, three existing skips across 1765 files. Production build 53.35 s, entry 12 KB, main 1249 KB. No change in lint count. Committed N8, verified `742efc2a` and clean status before starting N9.
 - 02:48–02:52. N9 in full checks. Running N10 in the disposable folder pass10. The alternative N15 and N14 branches of the experiment start at the same N9 files. The first 16 N16 links changed one result, the original trigger. 240800 → 249024 ms of combined waiting, 30 → 34 stale inputs. 49 completed flashes and 40 hard drops matched. Require wider evidence.
+
+- 02:52–03:11. Verified checkpoint `c6797d38`. N9 static checks, build (57.24 s), all three artifact checks, timing and large asset groups passed. Remainder in progress. Compared N10 and rejected that isolated experiment. For N14, 189 focused tests passed. First 52 links in pass14 checked including 176 complete host flashes and 180 ordinary lifts. Full pass15 and first 16 matched links for allocation counting under overhead15 in progress. The optional count is outside the checkout. Check `cut-assess.py overhead15 pass15` against unaffected records.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
@@ -139,6 +141,8 @@ The guest was dropping before the host received its commands. The host had alrea
 - On 1794885, in the N9 trial a different incoming row (30) crossed placement 69 while the next host message acknowledged attack 31 from the guest. Test whether the reliable notice, current queue, drop, self echo, host identity and replay all agree. A trial on top of N9 kept the first 69 samples unchanged up to snapshot 1631. All 33 lines, score 14895, preview, pose, cell grouping and RNG matched the host at input 283. No inferred ACK.
 - This removed the 656 ms hold. Longest wait 1040 → 768 ms across the three games, total 14176 → 17216 ms. Evaluate the competing effects before committing. No widening of move or lock timing.
 
+- **Decision. Do not retain N10.** All 480 games agreed at publication, 596 completed host flashes and 395 lifts matched. Only 18 links changed, and recovery packets stayed at 5722. Holds 5578 → 5574, time 2395344 → 2391872 ms (−0.145%, paired interval −30352 to +18736 ms), over a second 50 → 50, peak 1312 → 1360 ms, stale 170 → 166. The extra prediction rules do not justify the trade-off. No retry policy or timing changes were made. Scratch only, no revert required.
+
 ### N11 · Local drop eligibility
 
 - `onReliableInputBatch` subtracted two wire timestamps from Date.now(). During a backward clock correction a 96 ms old move missed its hard-drop copy. With 160 ms simulated latency plus 370 ms reliable delay the host had processed zero instead of both commands after another 176 ms. Moving the clock forward by one minute caused an extra hint at 79 ms. A backward step suppressed it at 80 ms. Both ordinary boundary cases passed on the original. Keep the wire data unchanged and measure input age at issue, regardless of network flushing.
@@ -155,6 +159,7 @@ The guest was dropping before the host received its commands. The host had alrea
 
 - `python3 "$N/opps.py" checked9` classified the first differences leading to recoveries. 179 cases on 106 links with an incoming event observed on a newly dealt piece, a nominal 84704 ms at stake before any checks. This is a screening count. Of 42 with no notice at first difference, keep exact recovery, including 136553939. For 957437557, P3 at 242688, snapshot 6492, the event was available. 50 samples matched beforehand. The trial required the same notice, no cancellation, complete target list, full comparison of both stacks, the preceding input suffix, the preview and RNG. Peak 1104 → 928 ms, total waiting 15232 → 13936 ms and no stale command. Two red cases passed. Same three-match probe invocation as N13, names `seen14` and `trial14`.
 - The N15 pilot kept only shape references for the single-line cut when a hard drop was still pending with known incoming rows. A new fixture at 170 ms failed twice before the change. Checking only the instant after removal left the actual 1232 ms pause unchanged. At snapshot 5132 the player had finished falling. Requiring an exact match with the deterministic final grid at this stage also reproduced both in-game outcomes. Trial `trial15b` had 38 identical samples until the spawn, 18240 → 14432 ms, longest 1232 → 736 ms and stale commands 0 → 2. Added round, host, epoch, command identity, life, queue, exact cut and completed fall checks. All 182 focused tests passed. Compare the cost with the actual number of successful corrections.
+- The N14 pilot (52 connections, including three known notice cases) reduced active waiting 782704 → 774400 ms, within noise. 1829 → 1774 holds and 69 → 51 stale inputs. Over one second 20 → 17, maximum 1248 → 1312 ms. N14 still needs full comparison. Neither the late-notice experiment nor the cut experiment changes online authority or input timing.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
