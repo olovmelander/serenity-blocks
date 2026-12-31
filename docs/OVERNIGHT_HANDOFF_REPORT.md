@@ -18,6 +18,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **03:39 CET.** Rejected the extra late-attack prediction. Two observations could not be verified, and waiting changed by less than 2% across the other 158 links. One drop would arrive after time ran out. The other exposed a difference between a double and two singles. This also happens on the starting code. The measured scores, line totals and published results agreed. Use host statistics for this breakdown if it is exposed in future.
 
+**03:53 CET.** Guest input timing fix committed in `dd04f932` after 34192 passing tests. A system clock correction no longer suppresses a needed fast copy or sends one prematurely. The host validator passed 698 focused tests and the build. The receiver trial preserved 9380 decoded snapshots and avoided copying 156783 occupied cells. Timing and heap results were inconclusive. Match and full-suite verification are pending.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
