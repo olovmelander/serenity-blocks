@@ -32,6 +32,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **05:32 CET.** Test-only fix committed in `ab5ab976` with 34198 passing on the first run. The larger 768 kbps comparison showed less total waiting and similar late input counts, but the highest peak grew to 2112 ms. 1304 ms of host backlog preceded the repair. The visibility change retains version 19 after wire and gameplay comparisons. Its source digest was updated per ADR-0026.
 
+**05:48 CET.** Visibility checks committed in `1db94b4e`. 34199 tests passed, three existing skips. A spectator and four players agreed on all 90 views per version. The new Counter replay showed three locally canceled rows inserted on the host. The existing safety fallback stays in place. Starting the final reserved-seed, full-suite and endurance checks.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
