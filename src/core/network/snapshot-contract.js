@@ -110,8 +110,10 @@ export function hydrateBinarySnapshot(snapshot, metadata = {}) {
 /**
  * Consume an unretained result of decodeDeltaSnapshot exactly once. A changed
  * grid and its reconstructed pieces are wholly new, down to each shape.
- * Unchanged boards belong to the keyframe. Active shapes can point into the
- * shared rotation tables even on a changed board, so always copy them.
+ * The decoder also creates a new preview list, garbage queue or interrupted
+ * turn in full when present in the delta. Check ownership independently of
+ * the grid. A retained keyframe stays private, as do the shared rotation
+ * tables used for active shapes.
  * @param {BinaryStateSnapshotV7} delta
  * @param {BinaryStateSnapshotV7} keyframe The exact baseline passed to the decoder.
  * @param {SnapshotHydrationMetadata} [metadata]
@@ -136,18 +138,24 @@ function hydrate(snapshot, metadata, keyframe) {
         players: snapshot.players.map((player, index) => {
             const previous = keyframe?.players[index];
             const fresh = previous && previous.grid !== player.grid && previous.lockedPieces !== player.lockedPieces;
+            const freshPreview = previous && previous.nextPieces !== player.nextPieces;
+            const freshQueue = previous && previous.garbageEntries !== player.garbageEntries;
+            const turn = player.interruptedClear;
+            const freshTurn = previous && previous.interruptedClear !== turn;
             return {
                 ...player,
                 grid: fresh ? player.grid : copyGridDeep(player.grid),
                 currentPiece: copyPiece(player.currentPiece),
-                nextPieces: Array.isArray(player.nextPieces) ? player.nextPieces.slice() : player.nextPieces,
-                garbageEntries: copyGarbageEntries(player.garbageEntries),
+                nextPieces: !freshPreview && Array.isArray(player.nextPieces)
+                    ? player.nextPieces.slice()
+                    : player.nextPieces,
+                garbageEntries: freshQueue ? player.garbageEntries : copyGarbageEntries(player.garbageEntries),
                 lockedPieces: !fresh && Array.isArray(player.lockedPieces)
                     ? player.lockedPieces.map(copyPiece)
                     : player.lockedPieces,
                 blind: player.blind && copyBlind(player.blind),
                 lastInputSeq: acknowledgements[player.steamId],
-                interruptedClear: player.interruptedClear && copyInterruptedClear(player.interruptedClear),
+                interruptedClear: turn && !freshTurn ? copyInterruptedClear(turn) : turn,
                 seat: player.seat && {
                     ...player.seat,
                     pending: player.seat.pending && structuredClone(player.seat.pending),
