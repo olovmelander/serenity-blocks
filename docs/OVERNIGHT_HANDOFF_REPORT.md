@@ -1,5 +1,72 @@
 # Overnight handoff
 
+## 31 December 2026 · Eight-player recovery queue
+
+### TL;DR
+
+- The 1952 ms input pause fell to **1520 ms** with the same packet losses, across five variations. Waiting for upload fell from 798 to 347 ms.
+- The ordinary replay reached 1008 ms. Its earlier board update escaped both losses. The controlled result is the better estimate of this fix.
+- Only one of 64 network profiles changed. All 1536 player results agreed, including rematches. Opponent boards may update less often for a second.
+- The new worst case was 1824 ms on a separate link. The first fast reply was lost and a reliable copy was behind a delayed attack.
+- All changes are local. Real Steam delivery, input feel and board smoothness still need a desktop check.
+
+### Before versus after
+
+Linux, Node 24, two-minute timed FFA at level 5, eight simulated players, 16 ms steps, seeded inputs and a 768 kbps upload cap per sender. The network models 80–240 ms delay, 8% loss, bursts, reordering and duplication. Active time counts only when the player has a piece and physics is idle.
+
+| V2 link 576490285, round one | Original | Same two earlier losses | Ordinary replay |
+|---|---:|---:|---:|
+| Bytes of intermediate updates before the reply, over 672 ms | 49098 | 5859 | 5859 |
+| Required full board updates for P7 | 3 | 3 | 3 |
+| Waiting behind earlier traffic on upload, ms | 798 | 347 | 347 |
+| Waiting for reliable order, ms | 584 | 600 | 0 |
+| Active input pause, ms | 1952 | 1520 | 1008 |
+| Waiting summed over four affected players, ms | 5424 | 3712 | 3312 |
+
+The earlier board still took two retransmissions in the controlled test. The repair itself took none. In the five paired variations, the median age of the latest board, averaged over seven guests during the five seconds after congestion was detected, fell from 738 to 479 ms. Two runs had larger gaps at the 95th percentile. In the ordinary three-game replay the age of arriving boards at the 95th percentile rose from 621 to 685 ms. The interval between arriving boards at that percentile stayed at 304 ms.
+
+| 192 simulated games per version, 32 links × 2 protocols | Before | After |
+|---|---:|---:|
+| Rematches / agreeing player results | 128 / 1536 | 128 / 1536 |
+| Pauses over one second | 98 | 95 |
+| Median / p95 / p99 hold, ms | 528 / 1104 / 1344 | 528 / 1088 / 1344 |
+| Longest pause, ms | 1952 | 1824 |
+| Time waiting summed over players, ms | 675824 | 668992 |
+| Late movement rejections | 6946 | 6885 |
+
+The 120-game starting figures use the previous verified archive, with six original profiles replayed here. The other 72 games ran on both versions. Overall waiting improved by only 1%. All 24 previously untested profiles were unchanged. There is no evidence of a general speedup.
+
+| Trend | Previous peak reproduced | Current controlled result |
+|---|---:|---:|
+| 31 December · V2 link 576490285, P7 | 1952 ms | 1520 ms, down 22.1% |
+
+### Completed improvement
+
+**142af09f · Tier B · Multiplayer recovery.** In an eight-player room, the host now briefly spaces intermediate board updates when four guests are far behind and at least three repairs are being prepared. This frees upload capacity 928 ms earlier in the replay. The full updates still go out. Existing stronger pacing takes priority. No change to gameplay rules, graphics, authority, input validation, packet format or the order of reliable delivery.
+
+### Verification
+
+- Added 12 cadence tests. All 1765 test files passed with 34294 tests passing and three existing skips. All 386 targeted checks, 20 winner partitions, 168 host succession cases and both refresh checks passed.
+- All 24 mixed-version eight-player games matched the host's version. Applying the Electron send-type selector to the original scenario gave the same results. These were local simulations.
+- Type, architecture, lifecycle, boundary, release and CI lint checks passed. Lint remains at 31 existing errors and 2772 warnings. No new diagnostics on the changed files. Standard, Infinity and cascade replay digests matched.
+- Production build passed in 124 s. Main JS 1256.88 kB, gzip 376.39 kB. Entry and main closures were 12 and 1250 KB. Boot, IP and Pages artifact checks passed. Eleven import advisories and two large chunks remain. The performance budget check lacks steady-state captures. Steam AppID and privacy contact release warnings remain.
+- All 174 control games matched previous metrics, including 72 four-player games, 72 faster-link games, six desktop packet controls and 24 endurance games. All 960 results agreed. No tracked timers, active pieces, handlers, seats or queues remained after shutdown.
+- A separate 39-game comparison per version matched all recorded metrics and traces. Twelve mixed four-player games passed. The replay driver reproduced both incidents and all five variations.
+
+### Gaming PC check · 12 minutes with the clients ready
+
+1. **3 minutes.** Start a private eight-player online FFA, timed two minutes, level 5, with a normal link. Keep graphics and themes unchanged. Rotate and drop during simultaneous clears. Check that boards advance, controls respond and everyone sees the same winner.
+2. **5 minutes.** Limit host upload to 768 kbps on a test network. Play two rounds including one rematch. Have several players clear lines together. Watch for a stuck opponent board, jumps after recovery or a pause over one second. Record times from both host and affected guest. Verify scores, winner, fresh boards and the first input after the rematch. Remove the limit.
+3. **4 minutes.** In a four-player room, disconnect the host during play and finish the round. Check one successor, agreement and a clean rematch. If the eight-player change causes a regression, retain the traces and use `git revert 142af09f` on a review branch.
+
+### Remaining work and recommendations
+
+1. **Reproduce the 1824 ms case first.** Run `bash driver.sh next` from the attached replay kit. On V1 link 1187433563, player P2's first fast reply was lost. The reliable copy waited 931 ms behind an attack with three retransmissions. A second fast copy arrived first. Investigate an earlier repeat in `src/core/multiplayer/ffa/resync-input-barrier-adapter.js`. Require the same valid input sequence and check for added congestion, duplicate attacks and late movement rejections.
+2. **Check the 600 ms wait behind the earlier board.** Use `bash driver.sh target` and `bash driver.sh vary`. Verify reliable delivery with real Steam before considering transport changes. Preserve keyframes and stale-state rejection.
+3. **Verify board freshness.** Capture guest boards and input timestamps in the desktop checks above. Review `src/core/multiplayer/ffa/snapshot-pressure.js` if larger gaps are noticeable. No hardware FPS, packaged build or live Steam verification here.
+
+The quarter-interval and longer cooldown experiments were rejected before commit. No reversions. Work stayed on `codex/serenity-smoothness-2026-12-30` from `9e54c1f0`. Last verified code `142af09f`. The first entry in `docs/AUTONOMOUS_OPTIMIZATION_AUDIT.md` includes the controls, exact commands and limitations.
+
 ## 31 December 2026 · Simultaneous multiplayer repairs
 
 ### TL;DR
