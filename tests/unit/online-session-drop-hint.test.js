@@ -607,3 +607,55 @@ it('keeps reliable recovery working if a delayed confirmation fails to send', as
     expect(peer.resyncInputFrozen).toBe(false);
     expect(seat.gameState.lockedPieces).toHaveLength(1);
 });
+
+it('still races an old move and drop if the system clock steps backwards', async () => {
+    const record = vi.spyOn(host, '_recordNetEvent');
+    peer.network.setNetworkImpairment({
+        enabled: true, minDelayMs: 160, maxDelayMs: 160, reliableDelayMs: 370,
+    });
+    left();
+    await advance(96);
+    vi.setSystemTime(Date.now() - 60000);
+    hard();
+    await advance(176);
+    expect(seat.lastInputSeq).toBe(2);
+    await advance(960);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(seat.gameState.lockedPieces[0].x).toBe(3);
+    expect(record.mock.calls.filter(([name]) => name === 'input_rejected')).toHaveLength(0);
+});
+
+it.each([[79, 60000, 0], [80, -60000, 1], [79, 0, 0], [80, 0, 1]])(
+    'uses %i ms of local input age after a wall clock change of %i ms',
+    async (age, shift, copies) => {
+        const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+        left();
+        peer.flushInputBatch();
+        await vi.advanceTimersByTimeAsync(age);
+        vi.setSystemTime(Date.now() + shift);
+        const wireTime = Date.now();
+        hard();
+        peer.flushInputBatch();
+        const hints = send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_INPUT_BATCH);
+        expect(hints).toHaveLength(copies);
+        expect(peer.inputHistory.at(-1).timestamp).toBe(wireTime);
+        if (copies) expect(hints[0][2].dropHint.at(-1)[3]).toBe(wireTime);
+    },
+);
+
+it.each([[79, 96, 0], [80, 0, 1]])(
+    'preserves a %i ms issue gap across a delayed input flush',
+    async (age, delay, copies) => {
+        const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+        const flush = vi.spyOn(peer, 'flushInputBatch').mockImplementation(() => {});
+        left();
+        await vi.advanceTimersByTimeAsync(age);
+        hard();
+        await vi.advanceTimersByTimeAsync(delay);
+        expect(peer.pendingInputs).toHaveLength(2);
+        flush.mockRestore();
+        peer.flushInputBatch();
+        expect(send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_INPUT_BATCH)).toHaveLength(copies);
+    },
+);

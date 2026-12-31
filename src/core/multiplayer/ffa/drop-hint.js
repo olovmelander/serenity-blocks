@@ -13,6 +13,17 @@ export const MAX_DROP_HINT_COMMANDS = 6;
 // The wire timestamp belongs to the wall clock. Keep elapsed time local,
 // with the same lifetime as the command and no extra network fields.
 const sentTimes = new WeakMap();
+const issuedTimes = new WeakMap();
+
+/**
+ * Compare command ages at input time, independent of delayed transport
+ * flushes and system clock corrections. Do not change wire timestamps.
+ * @param {object} input
+ * @param {number} now
+ */
+export function rememberInputTime(input, now) {
+    issuedTimes.set(input, Math.floor(now));
+}
 
 /** @param {any} game */
 function playing(game) {
@@ -43,8 +54,10 @@ export function onReliableInputBatch(game, inputs, queued) {
     if (drop?.type !== 'drop' || drop.data?.type !== 'hard') return;
     const history = game.inputHistory;
     const { placement } = drop.data;
-    if (!Number.isSafeInteger(placement) || history?.at(-1) !== drop
-        || drop.timestamp - history[0].timestamp < PENDING_MS) return;
+    if (!Number.isSafeInteger(placement) || history?.at(-1) !== drop) return;
+    const first = issuedTimes.get(history[0]);
+    const last = issuedTimes.get(drop);
+    if (first === undefined || last === undefined || last - first < PENDING_MS) return;
 
     const { network } = game;
     try {

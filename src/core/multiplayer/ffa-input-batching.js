@@ -1,6 +1,6 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
-import { onReliableInputBatch, readDropHint } from './ffa/drop-hint.js';
+import { onReliableInputBatch, readDropHint, rememberInputTime } from './ffa/drop-hint.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
 import {
     cancelResyncInputBarriers,
@@ -40,6 +40,7 @@ const fixedProducer = new WeakMap();
 // An ACK is final for one host only. Keep the same bounded window as the
 // input fence, independent of the short history used for local prediction.
 export function rememberFfaInput(game, input) {
+    if (game._peerLocalSimEnabled && !game._fixedTickEnabled) rememberInputTime(input, sessionTimeMs());
     let ring = producerHistory.get(game);
     if (!ring) {
         ring = [];
