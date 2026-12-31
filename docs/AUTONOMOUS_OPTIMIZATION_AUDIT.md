@@ -1,5 +1,152 @@
 # Autonomous optimization audit
 
+## 31 December 2026 · Shared host upload follow-up
+
+- Started 2026-12-31T12:05:46+01:00, Europe/Stockholm. No new deadline. Clean branch `codex/serenity-smoothness-2026-12-30` at `32fbf439548b9b12c54ae366653b54d91d4b5569`. Last verified code before this work `039dd485`.
+- Finished locally at 13:51 CET. Verified code `e76914c1`. No open implementation or deadline. Next, isolate overlapping board repairs on the eight-player V1 trace and test real Steam delivery. No push or deployment.
+
+### N32 · P1 · Missing round results and stalls with a saturated host
+
+**Baseline.** Reproduced on the starting revision. A timed eight-player match uses game seed 11953, level 5, link 7434684, three two-minute games requested and a 768000 bit/s service limit. One sender queue charges each copy before impairment. Its first minute can serve 5760000 bytes. The local harness runs real game and transport logic on a simulated network. No physical Steam clients were involved.
+
+- V1 submitted 11527782 bytes, including 10956585 board bytes, during the first minute. The queue just before its last submission that minute represented 60109.812 ms of work. The series hit the 220 s test limit. This timeout is wall time.
+- V2 submitted 5744374 bytes that minute, but later all 105 result checks waited 2705.104–4046.885 ms before transmission. The host left without a confirmed winner. The next game did not start. Every check was already outside the 2000 ms window before delivery.
+- `src/core/steam/steam-networking.js` measured local queue replacements. Once packets were accepted, the queue outside that process could continue to grow unseen. `src/core/multiplayer/ffa/result-confirmation.js` correctly requires timely confirmation. Changing who can publish a result or extending its timeout would leave the underlying delivery problem.
+- Tier B, medium risk. Pace expendable intermediate board updates only in active rooms of at least four using local prediction. Every delta refers to a reliable keyframe. The encoder and transport now share the ordered seat check, so a change of seats, forced recovery or due full board still goes through. No new message, timer, negotiation bit, gameplay clock or change to authority.
+
+### Decision log
+
+- 12:06–12:19 CET. Ran the failing cases against an isolated copy. A first experiment also reduced board cadence on faster connections. Required stronger evidence across separate seats. Two seeds on each protocol then completed twelve games. These were preliminary trials.
+- 12:21–12:25. Seven new tests failed on the starting version. Corrected a test instrument that counted queued deltas as delivered. Verified actual sends, queue cancellation and no change to the reliable baseline. A follow-up spy showed two discarded encodes on each protocol. Moved the decision before encoding. The two targeted files passed 46 tests including the JSON path.
+- 12:26. Standard, deep Infinity and cascade verification matched the starting replay records. Architecture, type check, boundaries, theme lifecycle and release gates passed. Started stress comparisons.
+- 12:37–12:44. The escalation trial completed another 60 constrained eight-player games with 480 agreeing results. Four faster controls needed attention. On 1846619011 the longest pause had increased from 848 to 1360 ms at 2 Mbps. Despite the queue staying below 50 ms, the Wi-Fi profile could produce three receipts of 509, 621 and 541 ms, sufficient to slow intermediate boards. A similar sequence had two slow endpoints and a third at 541 ms.
+- 12:45–12:46. Required the extra guest to report at least 600 ms of delay for a moderate response. Preserved the severe response and the 500 ms release threshold. A separate fake-clock test failed with staggered reports at 810, 810 and 540 ms against the previous candidate. After the change 49 of 49 focused tests passed. Rechecked the four affected controls, now all measures matched with no pacing. Staged eight code, test and type coverage files. Queued full test, release and simulation checks.
+- 12:46–12:54. The four-seat panel finished on the staged version. The initial lint ratchet and build passed. Boot closure, the Pages artifact with its additional study, and IP checks passed. Rechecked partitions, migrations and refresh. Started full Vitest with three workers.
+- 12:54–13:00. Finished the constrained eight-seat panel, desktop-size sensitivity run and both 12-round sessions. Replayed the longest cases in the three-game panels with extra ordering diagnostics. Both recorded outcomes were identical. The full 2 Mbps panel matched the baseline. Continued mixed-version checks and full tests.
+
+- 13:01–13:15. Traced repair deliveries and tried a delayed first retry in an isolated copy. Discarded the first trace because 1455 observer errors included request-only ACKs without a transfer ID. Filtered to transfer messages, checked every ID and repeated the run. Rejected the timing experiment after the wider comparison described under N33.
+- 13:15–13:20. The first full run took 1268.83 s with three assertion failures and one worker exit. The cgroup OOM kill count rose by one. All 115 tests in the two failing files passed on the starting revision. In the candidate, a single quiet broadcast crossing a ping made an up-to-date guest appear 1000 ms behind. This held the first attack in a counter and two simultaneous clears during succession. Reproduced at the first broadcast after a quiet second. Two new tests failed before the correction. Count age as zero with fewer than two newer broadcast sequences. Repeated all 115 successfully and started the split full suite with the largest files run one at a time.
+- 13:23. Rechecked 51 transport and cadence tests and 115 recovery and succession tests on the staged files. All passed. Scoped ESLint matched every original diagnostic.
+- 13:28–13:36. Repeated all constrained four- and eight-player profiles on the quiet-host fix. All 44 matched the preceding candidate's metrics exactly. Both 12-round profiles and both desktop-packet profiles matched as well. The long V1 queue and per-transfer extracts were byte-identical.
+- 13:41. The second part of the full suite finished. No new worker exits, failures or skipped tests in the complete split run.
+
+- 13:42–13:51. Rechecked partitions, migrations, legacy clients and the complete 2 Mbps panel. The fixed version matched all earlier candidate records and lifecycle summaries on 72 network profiles across all five final panels. Static gates, replay digests and production checks passed. Verified code checkpoint `e76914c1` with only these two reports left to commit.
+
+### N32 · Implementation and safeguards
+
+- `src/core/multiplayer/ffa/presence.js` adds two optional values to the existing guest ping, the highest applied board sequence and migration epoch. Older guests supply no evidence. Spectators, small games, non-playing phases and the fixed-tick clock do not send these values. The host uses its own monotonic clock for both the broadcast time and receipt time. The measured age includes both network directions and any gap between a board arriving and the next ping.
+- `src/core/multiplayer/ffa/snapshot-pressure.js` keeps 256 sequence and time pairs in a bounded 4096-byte typed array per active host. The state belongs to a weak map keyed by the game. A different round, epoch, session nonce or seat count gets a fresh window. Votes follow player objects. Ignore disconnected, missing or replaced seats and repeated, evicted or unknown sequences. The host assigns zero delay when fewer than two newer sequences exist, so a quiet board does not look congested. Guest clock values do not enter the calculation.
+- A majority of remote seats must report recent delay. At 1 s the host can temporarily pause intermediate updates and keep the usual keyframe schedule. Moderate delay requires one extra seat at or above 600 ms plus either a majority at 750 ms or an earlier elevated sample. Escalating within one pulse requires four or more distinct reports under 500 ms old. Release in steps, with a 3100 ms expiry without fresh majority evidence. The policy cannot protect a room with too few updated guests or a link too slow even for the reliable traffic.
+- `src/core/multiplayer/ffa/snapshot-codec.js` passes the hint on broadcasts only. `src/core/steam/steam-networking.js` respects the hint only in the intermediate binary path. It clears older queued updates there. `src/core/network/binary-encoding.js` owns the shared membership and order predicate. No skipped updates are used as bases. Full boards, forced refreshes, JSON broadcasts, commands, results and reliable repairs retain their existing handling.
+- Added 13 tests in `tests/unit/ffa-snapshot-cadence.test.js` and `tests/unit/steam-networking-raw-snapshot-v2.test.js`. Added the new checked source to `ts-ratchet.json`. The held board still gets captured and digested. The avoided work is encoding, delivery and queueing. In a matched preliminary comparison moving the check ahead of the encoder avoided 25377 encodes and 6987773 encoded bytes, with the same delivered results. This measures local encoding work. No change to assets, shaders, quality settings, physics, RNG, saved data, packet authority or protocol selection.
+
+### Final simulation evidence
+
+Cloud Linux x64, AMD EPYC 9V45, four CPU quota, Node 24.22.3. Local actors with separate game and networking state, deterministic greedy input, 16 ms steps, two-minute time limit, successive game seeds spaced by 7919. Profile 4 uses four seats, initial level 1 and game seed 517564. Profile 7 uses eight seats, initial level 5 and game seed 11953. The Wi-Fi profile adds 80–240 ms latency, 8% loss, 5% bursts of three, 2% duplication and 15% reordering. The packet model includes simulated reliable retransmission. It does not model real Steam congestion control.
+
+**Eight seats, 768 kbps.** Link 7434684, three games on each protocol. Each run ended with 24 matching results and two rematches. Both previously failed series are excluded from before/after freeze statistics.
+
+| Measurement | Original | Revised |
+|---|---:|---:|
+| V1 host bytes submitted in first minute | 11527782 | 4735480 (−58.9%) |
+| V1 board bytes that minute | 10956585 | 4090855 |
+| V1 queued ms just before the last submission that minute | 60109.812 | 0 |
+| V2 host bytes submitted in first minute | 5744374 | 4214452 (−26.6%) |
+| V2 queued ms just before the last submission that minute | 1353.125 | 0 |
+| V2 maximum queue time before a winner check | 4046.885 ms | 163.927 ms |
+| V2 winner checks | 105 without a result | 21 across three finished games |
+
+Ten links run on both protocols gave 60 games, 40 rematches, 480 out of 480 matching result views. Worst queue in front of a result check 743.094 ms. 372 waits with 33 over 1 s, median 496 ms, p95 1136 ms and p99 1440 ms. Worst V1 1472 ms and V2 1744 ms. The host requested pacing on 123506 broadcasts. Guests still logged 2107 stale-placement rejections. Median across links of p95 accepted update gaps was 400 ms for V1 and 304 ms for V2. The desktop packet-size sensitivity test reran 7434684, promoted 112 V1 board packets to reliable and zero V2 packets. All 48 views matched across six games. Maximum waits 1424 and 1744 ms respectively. This is a mock with the Electron size rule.
+
+**Four seats, 768 kbps.** Matched 12 links per protocol, three games per link. Both builds completed 72 games with 48 rematches and all 288 results matching. Active waits exclude periods in which the player could not have moved anyway. All times below are simulated milliseconds.
+
+| Measure | Starting version | Revised version |
+|---|---:|---:|
+| Active holds / over 1000 ms | 1065 / 72 | 1054 / 39 |
+| Median / p95 / p99 | 496 / 1056 / 1488 | 480 / 928 / 1168 |
+| Largest hold / maximum sender queue | 2112 / 1671.51 | 1488 / 1247.396 |
+| Active wait summed across players | 590336 | 545680 |
+| V1 over 1000 ms / total wait | 64 / 350640 | 30 / 306336 |
+| V2 over 1000 ms / total wait | 8 / 239696 | 9 / 239344 |
+| V1 median link peak / p95 board gap | 1376 / 192 | 1192 / 208 |
+| V1 median of p95 board age | 509 | 477 |
+| V2 median link peak / p95 board gap | 904 / 192 | 1024 / 192 |
+| Stale-placement commands | 54 | 34 |
+
+Across the sample, holds over one second fell 45.8%, the maximum fell 29.5% and p99 fell 21.5%. The 7.6% aggregate wait difference is too small to treat as a general speed improvement. For the default V1, total wait fell 12.6% and the median link peak fell 13.4%. On V1 link 1653663374 the maximum fell from 2112 to 1120 ms and the p95 board gap rose from 192 to 224 ms. The results are mixed. Across both protocols 11 link peaks fell, one was unchanged and 12 rose. V2 link 1765369633 rose from 768 to 1312 ms despite zero paced broadcasts. Guest ping size can shift delivery timestamps and changed packet counts can change later loss draws. A matched seed does not guarantee identical late-game inputs. Per-link maxima are noisy.
+
+**Faster controls.** 2 Mbps, 24 matched profiles across both protocols and player counts, 72 games, 48 rematches and 432 matching views on each version. The final program requested zero holds on intermediate boards. Every stored baseline metric matched, including host uploads, observed board gaps, age, 633 waits, seven over 1 s, 259600 ms total, 1200 ms maximum and 1086 stale-placement rejections. This comparison does not imply byte-identical guest pings.
+
+**Long session.** Link 7434684, 12 rounds per protocol at 768 kbps. 24 games, 22 rematches and 192 of 192 matching views. 179 holds, 29 over a second, p99 1920 ms, maximum 2080 ms on V1 and 1792 ms on V2. All 16 actors shut down with zero active timers, pieces, handlers, seats, input queues and recovery work in the tracked counters. Post-round subscription counts stayed at 41 per actor. Pooled pieces were returned and 62071 reuse and release pairs matched. Disposed objects still referenced up to six input history entries. Heap and GPU lifetimes require separate checks.
+
+**Compatibility.** All 20 winner partitions, 84 host migrations on each protocol and two refresh tests passed. In a separate comparison of two-, four- and eight-player games, 13 profiles matched every recorded metric, endpoint and event summary (39 games and 156 result views per revision). Both directions of a mixed-version four-player session on 946123191 passed with both protocols, 12 games, eight rematches and 48 agreeing views.
+
+At 768 kbps, mixed four-player sessions on 1653663374 and 77852434 completed another 24 games with 16 rematches and 96 matching views. With the new host and all old guests every recorded measure matched the old build, including a 2112 ms maximum pause. With the older host and new guests the maximum was 1664 ms. Neither group activated pacing. Enough guests and the host must update for the eight-player upload protection to work. Spectators and a room with only some updated guests need further coverage at this limit.
+
+### N33 · P1 · Remaining recovery delays
+
+1. V1, 7434684, round 8, P5 at 948272 ms. The 2080 ms hold included a repair sent at 948480 ms with 1396 ms sender service including its own bytes and 470 ms of link delay including a retry. The upload had already stopped sending intermediate boards. From 944000 through 945999 ms the host submitted 306848 bytes for 192000 bytes of capacity. Of those bytes, 141400 were reliable full boards and 138252 were repair chunks. At 946176 ms the queue reached about two seconds. Multiple guests required recovery together.
+2. V2, 7434684, round 3, P4 at 352440 ms. A 1744 ms pause included 833 ms of ordering delay on the first READY behind an input batch at 352296 ms with three retries. A second READY met the same ordering constraint. The repair took 704 ms including 87 ms behind a line clear. Preserve the input fence even if a future design changes delivery.
+3. V1, 77852434, four seats, round 1, P1 at 61256 ms. The 1488 ms pause included 926 ms of sender service for the repair and 113 ms behind an earlier line clear. No loss on that first repair.
+4. Confirmed repeats in `tickResyncTransfer` in `src/core/multiplayer/ffa/resync-coordinator.js`. Matched transfer IDs, indices, first receipt and returning ACK. In the V1 long session 100 distinct chunks accounted for 137 sends. The 37 repeats cost 331403 bytes. Of those, 24 repeats (227330 bytes) were already sent before the first copy arrived. Ten transfers starting between 944000 and 950999 ms generated 27 sends, with 15 repeats (148698 bytes) before first receipt. P5's sends occurred at 948480, 949380, 949980 and 950580 ms. The first arrived at 950352, the acknowledgement returned at 950800. The two early retries were added to an already congested queue.
+
+**Rejected timing experiment.** In a disposable copy of the pacing candidate before the quiet-host correction, I moved one 300 ms interval from the last retry wait to the first on slow handshakes for single compressed chunks. Kept the expiry, retry count and input barrier. V1 link 7434684 over 12 rounds improved from a 2080 to a 1552 ms peak and from 22 to 11 pauses over one second. Repeats before first receipt went from 24 (227330 bytes) to six (45223 bytes). Across the 20 constrained eight-player profiles pauses over one second went from 33 to 19. One seed, 1029005187, explained 13 of the net 14. Total waiting fell only 5.1% (205616 to 195072 ms), stale commands rose from 2107 to 2153. On V1 link 1665846024 peak delay went from 656 to 1472 ms, total wait from 4640 to 10224 ms and stale commands from 101 to 187. No retry change was retained. The next experiment should use measured overlap of repairs and verify isolated packet loss separately. Preserve the cutoff, retry cap and input order. Confirm the real Steam queue behavior on hardware.
+
+### Verification and reproduction
+
+The archived simulation driver uses the previous phone kit and adds an observer for applied sequence ages and gaps. With the two source trees and installed dependencies available, extract `Serenity-Blocks-Upload-2026-12-31.zip`. In that directory set BEFORE to the base checkout and AFTER to the revised checkout. Use `JOBS=1` on a slow CPU. A per-case timeout is an incomplete run.
+
+```sh
+export BEFORE=/path/to/original AFTER=/path/to/revised JOBS=2
+bash panel.sh "$BEFORE" "$BEFORE" failure-v1 768000
+bash panel.sh "$BEFORE" "$BEFORE" failure-v2 768000
+bash panel.sh "$BEFORE" "$AFTER" critical 768000
+for tree in "$BEFORE" "$AFTER"; do
+    bash panel.sh "$BEFORE" "$tree" limited-four 768000
+    bash panel.sh "$BEFORE" "$tree" control 2000000
+done
+DESKTOP=yes bash panel.sh "$BEFORE" "$AFTER" pair 768000
+SERIES=12 TRANSFERS=yes bash panel.sh "$BEFORE" "$AFTER" pair 768000
+ORDERS=yes bash panel.sh "$BEFORE" "$AFTER" details 768000
+bash additional.sh "$BEFORE" "$AFTER" recovery
+bash additional.sh "$BEFORE" "$AFTER" mixed
+bash panel.sh "$BEFORE" "$BEFORE" mixed-limited 768000 "$AFTER"
+bash panel.sh "$BEFORE" "$AFTER" mixed-limited 768000 "$BEFORE"
+python3 -B summary.py
+```
+
+The first two commands reproduce the old failures and are expected to return nonzero. Use `inspect-overload.py` on their result directories. For complete results use `table.py` and `explain.py`. Use `burst.py` on the long series and `transfers.py` on the transfer observer. See the archive README for arguments. The baseline comparisons combined smaller case lists with the same profiles as the final panel. Earlier partial trials and diagnostic repetitions are excluded from final counts.
+
+Local project checks used the following commands. The suite ran in the checkout. The build used isolated copies of the checked source and the pinned dependencies to leave existing output intact.
+
+```sh
+node_modules/.bin/vitest run --no-cache --maxWorkers=2 tests/unit/ffa-snapshot-cadence.test.js tests/unit/steam-networking-raw-snapshot-v2.test.js
+node_modules/.bin/vitest run --no-cache --maxWorkers=1 tests/unit/ffa-garbage-recovery.test.js tests/unit/online-session-succession.test.js
+npm run typecheck
+node scripts/ts-ratchet-check.mjs
+node --single-threaded scripts/bench-offline-simulation.mjs --verify-only
+node scripts/architecture-fitness-check.mjs
+npm run check:boundaries
+npm run audit:theme-lifecycle
+npm run check:release-gates
+npm run perf:budgets:gate
+npm run lint:ci
+npm test -- --no-cache --maxWorkers=1 --reporter=dot tests/unit/high-coast-prepared-session.test.js tests/unit/painted-ages-prepared-session.test.js
+npm test -- --no-cache --maxWorkers=3 --reporter=dot --exclude=tests/unit/high-coast-prepared-session.test.js --exclude=tests/unit/painted-ages-prepared-session.test.js
+NODE_OPTIONS=--max-old-space-size=4096 npm run build
+mkdir -p dist/playtests
+git show HEAD:reports/gravity-bot-rebuild/blind-review.html > dist/playtests/opponent-movement.html
+npm run check:boot-closure
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+- Type, architecture, lifecycle and release gates passed. No dependency violations in 2689 modules and 10219 dependencies. TS coverage 259 checked files, pinned 258. The existing `input-arrival-window.js` remains unpinned. Lint matched its existing allowance of 31 errors with 2772 warnings and no fatal errors. A separate ESLint comparison of every changed JS file matched each previous diagnostic by message, rule and severity, including seven formatting errors in the pre-existing cadence tests and two line-length warnings in the transport.
+- Standard and Infinity at seed 8088 for 10800 ticks each and the cascade fixture matched all three archived replay records byte for byte. Budget self-tests passed. Steady-state performance comparisons were skipped by the gate because no committed captures were available.
+- All 1765 test files passed on the revised source. The two high-memory tests passed in 139.53 s. The remaining 1763 files passed in 1299.36 s with 34267 passing and three existing skips. Combined total 34269 passing, 13 more than the starting version's recorded suite. The first run's three assertion failures and one worker exit are accounted for in the decision log above.
+- Vite transformed 2491 modules. Final build command 192 s during concurrent simulations. Entry static closure 12 KB and main closure 1250 KB. Main chunk 1256.88 kB, 376.38 kB gzip. Eleven mixed-import warnings and the large-chunk warning remain. IP, boot closure and Pages artifact checks passed including the tracked opponent study. The first staging attempt lacked the study in the sparse working tree. Took it from the exact tracked Git blob and verified its hash in the isolated build. No downloads or modifications to the existing build output. No registry audit, live Steam, packaged client, GPU or physical input verification. No change to network dependencies.
+- For manual validation and revert details see the newest section of [the handoff](OVERNIGHT_HANDOFF_REPORT.md).
+
 ## 31 December 2026 · Multiplayer recovery follow-up
 
 - Started 2026-12-31T09:12:14+01:00, Europe/Stockholm, on the clean branch `codex/serenity-smoothness-2026-12-30` at `0994a9b29748903611ab29b920b9d04658d39e52`. The overnight session had ended. No publication or changes to protocol selection, timing, visuals, dependencies or saved data.

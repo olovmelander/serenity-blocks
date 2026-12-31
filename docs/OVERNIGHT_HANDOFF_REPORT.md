@@ -1,5 +1,64 @@
 # Overnight handoff
 
+## 31 December 2026 · Shared host upload follow-up
+
+### TL;DR
+
+- The eight-player host now finishes both previously failing network simulations. All 480 player results agreed across 60 constrained games.
+- On four-player connections capped at 768 kbps, pauses over a second fell from 72 to 39. The worst pause fell from 2112 to 1488 ms.
+- The host can space out opponent boards when several guests fall behind. All 24 faster profiles matched their original measurements.
+- The longest 12-round test still reached 2080 ms. Real Steam delivery, input feel and board motion need gaming PC checks.
+- Local changes only. No protocol switch, gameplay adjustment, visual downgrade or change to winner confirmation.
+
+### Before versus after
+
+Starting revision `32fbf439548b9b12c54ae366653b54d91d4b5569`. Local branch `codex/serenity-smoothness-2026-12-30`. See [the audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for reproduction, test conditions and the limitations of these simulated connections.
+
+| Matched workload | Before | After |
+|---|---:|---:|
+| Eight players, 7434684 V1 | test timed out | 3 wins confirmed, 2 rematches |
+| V1 host upload submitted in the first minute | 11.53 MB | 4.74 MB |
+| Eight players, 7434684 V2 | no result, no rematch | 3 wins confirmed, 2 rematches |
+| V2 longest queue before checking the winner | 4047 ms | 164 ms |
+| Four players, 72 games at 768 kbps, holds over 1 s | 72 | 39 |
+| Same sample, p95 / p99 hold | 1056 / 1488 ms | 928 / 1168 ms |
+| Same sample, worst hold | 2112 ms | 1488 ms |
+| Same sample, stale commands | 54 | 34 |
+| Same sample, V1 median link p95 board gap | 192 ms | 208 ms |
+| 72 games at 2 Mbps, summed waiting / worst | 259600 / 1200 ms | identical |
+| Standard, Infinity and cascade replays | archived digests | identical |
+
+The default V1 protocol accounts for most of the benefit. The constrained four-player V2 sample had nine pauses over 1 s compared with eight before. Across both protocols 12 individual link peaks increased. Total waiting fell 7.6% across those games, too small to claim a general speedup. The packet stream can diverge after any change in traffic. The desktop packet-size simulation also passed all six games and 48 result checks.
+
+**Trend · 31 December upload follow-up.** The previous report left both eight-player overload scenarios open. Both failures reproduced on the starting revision. The same scenarios now finish, including both rematches. The 12-round stress test passed 22 rematches and 192 player results with zero tracked timers, live pieces or network subscriptions left at shutdown. A round-eight interruption remains reproducible.
+
+### Completed improvement
+
+**e76914c1 · Tier B · Multiplayer upload pacing.** Guests return the last applied board number in the existing ping. The host can skip intermediate boards after corroborating delays across multiple guests. A single slow player cannot activate it. Complete boards, repairs, inputs, round starts and result messages keep their existing delivery rules. Newer guests are needed to supply this feedback. Players can spend less time waiting for the host, with fewer intermediate opponent updates during congestion.
+
+### Verification
+
+- 51 snapshot tests including 13 new regressions, plus 115 recovery and succession tests. All 20 winner partitions, 168 host migrations and both refresh cases passed.
+- 36 mixed-version games passed with 24 rematches, including 24 games at 768 kbps. With all guests on the old version, the updated host kept the original behavior. The slowest of those pauses still took 2112 ms.
+- The full suite passed across 1765 files. 34269 passed and three existing tests were skipped. After the first attempt revealed three regressions and a worker exit, I fixed false congestion on quiet boards and ran the two memory-heavy files separately.
+- Type and architecture checks, lifecycle audit, boundaries, CI lint ratchet, release checks, production build and boot, IP and Pages checks passed. Lint still reports 31 pre-existing errors and 2772 warnings. The budget check skipped steady-state comparisons without committed captures.
+- Vite transformed 2491 modules. Build command 192 s with concurrent tests. Entry closure 12 KB and main closure 1250 KB. Large chunk and mixed import warnings remain. No live Steam, hardware FPS or packaged client result is implied.
+
+### Gaming PC checklist · 12–15 minutes
+
+1. **Three minutes.** Use two or more PCs and enough Steam accounts for at least four players. Keep the usual resolution, effects and quality. On a normal connection play one two-minute timed V1 match, rotate and hard drop during cascades. Verify that opponent boards stay current and everyone sees the same final scores.
+2. **Six minutes.** With eight accounts if available, start at level 5 and use a test router to shape only the host upload to 768 kbps. Play two two-minute rounds with a rematch. Expect sparser opponent updates under load, current garbage and controls, one agreed result and a working rematch. Record any pause over one second with the player, round and elapsed time.
+3. **Three minutes.** Restore normal upload during active play. Watch opponent motion return to normal as the queue drains. In the next round close the host client. Verify one successor, recovered input, shared scores and no old board appearing on restart.
+4. **Two minutes.** Compare against an unshaped run on the original build if normal board spacing or connection stability regresses. The isolated revert target is `git revert e76914c1`. Keep the old and new builds separate while testing.
+
+### Remaining work in priority order
+
+1. Investigate overlapping board repairs in round eight on V1, link 7434684. 24 repeats went out before first receipt. A blanket delay caused large regressions elsewhere and was discarded. Test overlap-aware retries on new connections.
+2. Recheck the V2 guest READY delayed 833 ms behind a movement batch that needed three retries. Preserve ordering of accepted inputs.
+3. Measure board freshness, player input and actual queue depth on Steam with real host upload shaping. The simulated queue cannot establish the Steam result.
+4. Test eight-player rooms with some older guests and spectators under constrained upload. The mixed tests so far used four players and a single guest version at a time.
+5. Check packet-loss variation on additional schedules before changing the pacing thresholds again. Track stale commands as well as cumulative freezes.
+
 ## 31 December 2026 · Multiplayer recovery follow-up
 
 ### TL;DR
