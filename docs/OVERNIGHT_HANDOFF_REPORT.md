@@ -1,5 +1,69 @@
 # Overnight handoff
 
+## 31 December 2026 · Simultaneous multiplayer repairs
+
+### TL;DR
+
+- In 120 simulated eight-player games per version, pauses over one second fell from 76 to 58. Most of the gain came from one V1 connection.
+- In a separate 12-round V1 run, the longest pause fell from 2080 to 1696 ms. The original player waited 1424 ms in the same round.
+- V2 still reached 1952 ms. Two of 40 profiles had more total waiting. All tested players agreed on results.
+- Real Steam delivery still needs testing. True loss of a large repair during congestion can now delay its first application retry by up to 600 ms.
+- Local commits only. No gameplay, visuals, settings, packet format or winner rules changed.
+
+### Before versus after
+
+Linux x64, Node 24.22.3, deterministic game inputs, 16 ms steps, two-minute games, 80–240 ms simulated delay and seeded loss, bursts, duplication and reordering. The main comparison uses a 768 kbps upload cap per sender, level 5, 20 link seeds, both protocols and three games per profile. Times are simulated. The same seeds can lose different packets when the send order changes.
+
+| 120 eight-player games per revision | Starting code | Revised |
+|---|---:|---:|
+| Rematches / agreeing player results | 80 / 960 | 80 / 960 |
+| Pauses over one second, V1 / V2 | 52 / 24 | 34 / 24 |
+| Pauses over one second, all | 76 | 58 |
+| Median / p95 / p99 hold, ms | 512 / 1120 / 1344 | 512 / 1072 / 1248 |
+| Longest pause, ms | 1952 | 1952 |
+| Time waiting, summed over players, ms | 447632 | 431424 |
+| Stale commands rejected | 4434 | 4360 |
+| Extra application sends / sent before receipt | 132 / 50 | 109 / 30 |
+| Duplicate bytes sent before receipt | 351820 | 221378 |
+
+There were 23.7% fewer pauses over a second in this set. Only five of the 40 profiles changed. One V1 profile accounted for 13 of the 18 fewer long pauses. Two profiles had more total waiting, including one V2 case with an extra long pause. Overall waiting fell just 3.6%. This does not establish a general speedup.
+
+| Trend | Previous finding reproduced | Current result |
+|---|---|---|
+| 31 December · V1 link 7434684, 12 rounds | 2080 ms maximum, 24 repeats before first receipt | 1696 ms maximum, 10 early repeats |
+
+### Completed improvement
+
+**50da448d · Tier B · Multiplayer recovery.** The host was sending duplicate copies of game state while the original replies were still in transit. In a full eight-player room, the host now gives a large compressed reply more time to arrive when two other players are also waiting for repairs. It still makes up to five sends with the same nominal 3600 ms limit. Solo repairs, smaller rooms, one-board corrections, passive joins and custom retry settings keep their old schedules. The technical details are in ADR-0014 and the audit.
+
+The first five replies in the original two-second burst consumed 138252 bytes. They now use 69126 bytes. Across the two 12-round series, all 192 results agreed, 22 rematches completed and all 16 actors released the tracked resources. V2 kept its 1792 ms maximum in that series. The worst V1 queue before checking the winner grew from 693 to 1070 ms, so this still merits testing near the end of a round.
+
+### Verification
+
+- Added 13 regression tests. All 355 tests across 16 related files passed, including 52 transfer tests. All 20 partition cases, 84 host migration cases per protocol and both refresh cases passed.
+- At 768 kbps, 24 eight-player games mixing old and new builds matched the host's own version in both directions. All 192 results agreed. Another 12 four-player games with eight rematches passed in mixed rooms. All 13 separate compatibility profiles matched exactly.
+- All 24 four-player profiles at 768 kbps, 24 profiles at 2 Mbps and both desktop packet-size simulations matched the archived controls exactly. That covers 150 new games. No deferred retries in these controls.
+- All 1765 test files passed in three groups with 34282 tests passing and three existing skips. One initial Rainbow Terraces clock failure reproduced on both revisions when layout was held. Its 75 tests passed three times alone. The theme and its tests are unchanged.
+- Type checks, lint ratchet, architecture, lifecycle, boundaries and release checks passed. No lint diagnostics on either changed JS file. Repository lint remains at 31 allowed errors and 2772 warnings. The performance budget self-test passed. No steady-state captures were available.
+- Production build passed in 97 s. Main JS 1256.88 kB, gzip 376.38 kB. Entry closure 12 KB, main closure 1250 KB. Eleven import advisories and two large chunks remain. Boot closure, IP strings and the Pages artifact passed.
+- Standard, Infinity and cascade replay digests matched. No live Steam, packaged game, physical input or GPU measurements. Release checks still warn about the missing production Steam AppID and privacy contact.
+
+### Gaming PC checks · 12 minutes with the clients ready
+
+1. **3 minutes.** Use a private eight-player online FFA, normal connection, timed two minutes, level 5. Rotate and move during garbage and cascades. Check that controls resume, opponent boards advance and all clients show the same winner.
+2. **5 minutes.** In a test network capped at 768 kbps on the host upload, repeat twice with a rematch. Have multiple guests play quickly together. Record any input pause over a second, especially near the timer. Check scores, winner, fresh round state and first input on every guest. Remove the cap.
+3. **4 minutes.** In a four-player room, disconnect the host during active play. Verify that one successor takes over, survivors agree on the result, and a rematch starts under the new host. If this change causes a regression, save the timing and host logs and use `git revert 50da448d` on a review branch.
+
+### Remaining work and recommendations
+
+1. Investigate V2 link 576490285, round one, P7 at 80584 ms. The first repair waited 798 ms in the sender queue and 584 ms behind a keyframe that needed two transport retries. Check for a rising backlog before testing earlier pacing in `src/core/multiplayer/ffa/snapshot-pressure.js` during measured upload overload. Three simultaneous repairs also appeared with only 25 ms queued. Track board age and spacing and preserve keyframes and ordering.
+2. Investigate the 1070 ms wait to check a winner in the long V1 series. Repeat the migration and partition checks after any scheduling change.
+3. Recheck V1 link 2037570476 and V2 link 23999399 with independent loss schedules. Separate additional waiting from changes to the loss sequence.
+4. Test true reply loss during simultaneous repairs on a real link. Compare input holds, ACK arrival and total duplicate bytes on both builds.
+5. Check native Steam packet behavior and high-refresh input feel on the gaming PC before a release. No committed reverts. Two experimental schedules were rejected before committing.
+
+Local branch `codex/serenity-smoothness-2026-12-30` from `87c5a8b3`. Use `Serenity-Blocks-Overlap-2026-12-31.zip` for the local Git bundle, replay commands and captured measurements. The audit contains the exact gates and the rejected trial results.
+
 ## 31 December 2026 · Shared host upload follow-up
 
 ### TL;DR

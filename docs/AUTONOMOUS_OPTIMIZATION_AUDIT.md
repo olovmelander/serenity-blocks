@@ -1,5 +1,140 @@
 # Autonomous optimization audit
 
+## 31 December 2026 · Simultaneous multiplayer repairs
+
+- Started 2026-12-31T17:09:42+01:00, Europe/Stockholm. No new overnight window. Clean local branch `codex/serenity-smoothness-2026-12-30` at `87c5a8b3beb42af8a24c1f784f50e737cfcd3a19`, previous verified code `e76914c1`.
+- Complete · 18:44 CET. Last verified code commit `50da448d`. N33 implemented and tested locally. N34 is the next multiplayer investigation. N35 records the unrelated test race and a reproducible check. No pending runtime edits or deadline.
+
+### N33 · P1 · Multiple large replies on a constrained host
+
+In `src/core/multiplayer/ffa/resync-coordinator.js`, `tickResyncTransfer` retried each unacknowledged live board independently. A reliable delivery can still be queued when the application sends another copy. With several guests correcting their boards, the repeats lengthened the same upload queue that held the first copies. No loss of a reliable message is required to reproduce this.
+
+- **17:10–17:12 CET.** Verified the previous archive's checksums and replayed the two 12-round profiles on the starting revision. All recorded metrics and the V1 transfer extract matched. On V1 link 7434684, round eight, P5's simulated input hold began at 948272 ms and lasted 2080 ms. Its first repair was sent at 948480 and arrived at 950352. Two more copies went out before that arrival, then another before the ACK at 950800.
+- **17:12–17:16.** Matched sends, first arrivals and ACKs by transfer and chunk. For the ten transfers beginning from 944000 through 950999 ms, every first retry went out before receipt. Each had two or more other unacknowledged repairs already at least 300 ms old. ACKs came 1216–2320 ms after first send. A trial delaying the first retry to 1200 ms only during overlap increased total V1 waiting from 69232 to 82464 ms and long holds from 22 to 27. Rejected it. Waiting 1500 ms instead covered the first four ACKs of that burst. The later loss draws and number of repairs can change after the first different send.
+- **17:14–17:19.** Two new tests failed on the original code. The host sent five copies for three deliveries and retried all three before the revised first deadline. Rechecked 49 transfer tests and 352 tests in 16 related files, all passing after the fix. The first batch of ten new cases covers exact deadlines, late receipt, total loss, loss of a first copy, staggered repairs, busy peers, non-participants and custom limits.
+- **17:23–17:25.** Static gates passed. The original 20 eight-seat results reproduced exactly on the starting revision. With the new schedule all 480 player results again agreed. Only V1 link 1029005187 changed its recorded metrics. Its maximum fell from 1472 to 1312 ms, long holds from 17 to four, stale commands from 205 to 185. V1 link 1665846024 retained its 656 ms maximum and 101 stale commands. That link had regressed during the previous session's broad timing experiment.
+- **17:26–17:40.** The broad trial still affected small rooms and one-board sends. At four seats, 23 of 24 profiles had identical metrics, but link 1680491227 rose from six to eight holds over 1000 ms, 25648 to 32768 ms summed waiting and two to three stale commands. On the separate desktop-size variant V1 went from five long holds to six. These were reasons to narrow the change even though the trial passed the suite.
+- **17:30–17:34.** The trial also moved V1 link 1426413281's peak from 1072 to 1520 ms. To identify why, I logged every host impairment draw in two separate replays of the original and trial. Both exactly reproduced their respective metrics. The first 7268 scheduled messages matched. At 81628 ms the trial omitted a 3284-byte P4 one-board repeat. All 99443 random values in the common prefix matched, but the same three losses starting after draw index 45663 fell on a P7 repair at 182336 ms instead of a P2 heartbeat at 179000 ms. This was an ordinary 900 ms retry in a later round. See the archived draw comparison. Packet scheduling can change simulated loss assignments without any change to the game's random generator.
+- **17:35–17:43.** An extra analysis script failed after all four-player games passed. It assumed the size of every wire envelope was constant for repeat sends. The initial observation was 7335 versus 7336 bytes on V1 link 1723758509. The updated observer compares the complete serialized chunk, the CRC and length, tracks sequence and timestamp widths, and totals each send using its measured envelope bytes.
+- **17:41–17:53.** Limited the longer wait to full-state transfers with all eight player seats filled. A smaller board-only repair can contribute to the evidence of upload pressure but keeps its original retry schedule. Three additional tests failed on the broad trial, covering four and seven seats and one-board repair. They passed on the narrower version. The 12-round profile on an isolated source copy produced the same measurements as the broad trial. The tested coordinator matched the checkout byte for byte. The first report command looked in the wrong results directory. Copied the measured JSON and lifecycle counters from the actual output directory, reran the comparison and fixed the output path.
+
+**Change and risk.** Tier B, medium risk. The new schedule is available only in an eight-player room at default retry settings. The repair must have a slow handshake and an active input barrier, and the compressed full state must fit in one chunk. Two other distinct peers must each have an unacknowledged repair with a slow handshake and one compressed chunk whose most recent send was at least one 300 ms timeout ago. An individual progress ACK removes the chunk from consideration even if final apply is pending. The existing per-peer admission rule prevents counting a player twice. The transfer retains the choice if other players finish first.
+
+The host chooses the retry schedule once when the first retry falls due. It changes the waits after each send from 900/600/600/600/900 to 1500/500/500/500/600 ms. Both schedules permit five sends and abort after 3600 ms on a punctual timer. Late timer callbacks can delay either schedule. If the original is genuinely lost while the host is under shared pressure, an application retry can now take 600 ms longer. Reliable transport loss recovery continues. No additional timer, change to input ordering, ACK authority, snapshot format, gameplay, visuals, settings, dependencies or version negotiation. Updated [ADR-0014](adr/0014-versioned-reliable-resync-sidecar.md) and `tests/unit/ffa-resync-transfer.test.js`.
+
+### Final evidence
+
+The simulations ran separate local instances of the game and transport for each player. Linux x64, Node 24.22.3, AMD EPYC 9V45 container, four CPU quota. Each run used 16 ms steps, two-minute games, seeded greedy inputs, seed increment 7919, four-player seed 517564 at level 1 or eight-player seed 11953 at level 5. Per-sender FIFO upload at 768000 bit/s unless noted. The Wi-Fi profile uses 80–240 ms delay, 8% loss, 5% chance of three-packet bursts, 2% duplication and 15% reordering. The simulator preserves reliable order and models retransmission. All durations in the comparison below are simulated time. These counts and outcomes are specific to the tested schedules. Live Steam performance is unmeasured.
+
+**Twelve consecutive rounds on each protocol, link 7434684.** Both versions completed 24 games and 22 rematches with 192 matching views. On the final source, all 16 actors shut down without active tracked timers, pieces, message handlers, seats, input queues or recovery work. The piece reuse and release counters balanced at 62228. This does not measure retained heap or GPU memory.
+
+| V1, repeated rounds | Starting version | Revised |
+|---|---:|---:|
+| Longest active input hold | 2080 ms | 1696 ms |
+| Holds over 1000 ms | 22 | 19 |
+| Sum across players | 69232 ms | 58144 ms |
+| Peak sender backlog | 2048.312 ms | 1522.646 ms |
+| Maximum queue ahead of a result check | 693.104 ms | 1069.604 ms |
+| Rejected stale commands | 603 | 509 |
+| Distinct chunks / application sends | 100 / 137 | 89 / 110 |
+| Repeats before first receipt | 24 | 10 |
+| Bytes in those early repeats | 227330 | 103263 |
+
+V1 peak hold fell 18.5% and summed waiting fell 16%. V2 matched every original measurement including a 1792 ms peak. Across both, the total difference of 9.9% is below the project's threshold for claiming a general speed improvement. Winner checks could still queue for over a second. No deadline or voting rule changed.
+
+In round eight, all eight deferrals happened while the first copy was still in transit. Seven ACKs arrived in the extra wait. One original ACK took 1540 ms. Between 944000 and 945999 ms the same first five transfers consumed 69126 bytes instead of 138252. Total submitted bytes went from 306848 to 237722, still above the 192000 bytes of capacity. Across ten repairs starting in the seven-second interval at 944000 ms, repeats before receipt fell from 15 to two (148698 to 20493 bytes). The P5 pause in this episode went from 2080 to 1424 ms. Its start time changed from 948272 to 947616 ms. P7 now has the 1696 ms peak, with 1241 ms of sender service including its own bytes. These later events are not identical packet replays.
+
+**Separate three-game series at eight seats.** Ten prior and ten fresh link seeds on both protocols. Each version had 120 games, 80 rematches and 960 matching player views. All results came from new runs. The 12-round series, mixed tests, diagnostic repeats, desktop and faster controls are excluded from this table.
+
+| Eight-player measurement | Original | Revised |
+|---|---:|---:|
+| Over 1000 ms, ten prior seeds on both protocols | 33 | 20 |
+| Over 1000 ms, ten fresh seeds on both protocols | 43 | 38 |
+| Over 1000 ms, V1 / V2 | 52 / 24 | 34 / 24 |
+| All holds / holds over 1000 ms | 780 / 76 | 768 / 58 |
+| Median / p95 / p99 / max in ms | 512 / 1120 / 1344 / 1952 | 512 / 1072 / 1248 / 1952 |
+| Summed waiting in ms / stale commands | 447632 / 4434 | 431424 / 4360 |
+| Application repeats / bytes | 132 / 900306 | 109 / 725546 |
+| Before first receipt / bytes | 50 / 351820 | 30 / 221378 |
+| All host bytes submitted | 1065031885 | 1065019676 |
+
+Long holds fell 23.7% in this set. Link 1029005187 alone contributed 13 of the net 18 fewer. Total wait fell 3.6% and overall upload volume barely changed. The gain was specific to duplicate traffic during bursts. All nine deferred transfers in these 120 games received ACKs in the extra wait, avoiding a second send. Total V2 waiting went from 199712 to 200880 ms, well inside the noise threshold. Two final-round repairs reached the guest without a recorded return ACK on each revision, the same players and times on 1680491227 and 1849124131. Their results agreed and no tracked transfer remained active after teardown.
+
+35 of 40 profiles matched exactly. No individual peak rose. On V1 link 2037570476 cumulative waiting increased from 16544 to 19552 ms with 13 more stale commands. On V2 link 23999399 it rose from 17648 to 19584 ms with one more long hold and nine fewer stale commands. On V1 of that seed, waiting fell from 19920 to 13072 ms and p95 spacing between accepted boards rose from 384 to 400 ms. The reduction in waiting on that link came with wider gaps between some board updates. The broad trial's slower V1 peak on 1426413281 disappeared when one-board repairs returned to their original retry schedule.
+
+**Controls.** At 2 Mbps all 24 four- and eight-player profiles matched the archived starting revision exactly, 72 games with 432 agreeing views, seven holds over one second and a 1200 ms maximum. The 24 four-player profiles at 768 kbps and both desktop packet-size profiles matched every measurement archived for the starting code. Those controls cover 72 four-player games and six desktop simulations with 288 and 48 agreeing views. The sequence number changed from 989 to 1005 in the one-byte envelope observation. Both sends contained the identical 7113-byte serialized chunk. The final version retained the same 1488 ms worst hold and 39 long holds at four seats. No retry was deferred in any of these 50 control profiles.
+
+**Mixed versions.** At 768 kbps with eight players, both directions of four representative profiles gave 24 games, 16 rematches and 192 of 192 matching views. Each matched the metrics of its host version running with guests of that same version. Only the updated host deferred retries. No change to the capability exchange was required. By 18:24 CET all 13 normal compatibility profiles matched on metrics, endpoints and trace summaries for 39 games and 156 views per version. A separate four-player mixed run passed on both protocols with either version as host, adding 12 games, eight rematches and 48 agreeing views. All 20 winner partitions, 84 succession cases per protocol and both refresh cases passed.
+
+### N34 · P1 · The first repair can still sit behind an older board
+
+Link 576490285, V2, eight players, round one, P7 at 80584 ms. The 1952 ms hold is unchanged. The reliable keyframe at 80923 ms was 1053 bytes and needed two transport retransmissions. The 9100-byte repair at 80984 ms had 797.833 ms of queued work before its own 94.792 ms of service. Link delay was 155 ms. Reliable order added a further 584 ms behind the keyframe. The repair itself needed no transport resend. It was never selected for the new delay.
+
+Between 80000 and 80984 ms inclusive, the host submitted 140553 bytes against capacity of 94560, including 75194 bytes of intermediate updates. The next experiment should test whether fresh upload evidence during simultaneous preparations can thin intermediate updates earlier, using the existing `snapshot-pressure.js` controller. Measure board age and spacing, stale commands and holds on both protocols. Keep all required keyframes, reliable order, input fences, rematch state and host authority. Tier C proposal only, medium risk of older opponent boards. Repeat the Focus panel on both builds, then the full Eight and Fresh panels and check the age and gap distributions. No additional change to cadence is included.
+
+**18:31–18:38 CET · Signal check.** The host started PREPARE for P6, P7 and P1 at 79672, 79928 and 79960 ms. At the third send, 414.094 ms was already queued. Five distinct guest pings in the last 1500 ms had reported boards sent 525, 573, 669, 669 and 685 ms before each ping reached the host. This includes the return path. These reports do not establish upload congestion on their own.
+
+I reconstructed the service times of all 56116 host submissions on this profile to within 0.5 microseconds. Holding every other send time and size fixed, omitting alternating intermediate broadcasts from 79960 to 80984 would leave 383–394 ms ahead of the P7 repair depending on which half was omitted. This is queue arithmetic only. It cannot predict how actual gameplay, the loss sequence or the input pause would change.
+
+I repeated six selected constrained profiles and two faster profiles with direct observation of the host's active preparations and received pings. All eight matched their earlier metrics, another 24 games and 192 agreeing views. Three near-simultaneous preparations with five board ages of at least 500 ms also occurred on V1 link 1571215516 with just 25.448 ms queued. Six such ages coincided with three preparations on a 2 Mbps link with 166.736 ms queued. Using this alone would risk unnecessary opponent update gaps. For the next experiment corroborate with the **trend** in board delay and bytes sent, and use both counterexamples as controls. See `data/backlog.txt`, `data/pulses.txt` and the read-only commands in the replay archive.
+
+### N35 · P2 · Independent Rainbow Terraces test race
+
+The first parallel run on the final multiplayer files had one failure at `tests/unit/rainbow-terraces-theme.test.js:1164`. All 75 tests in that file passed in three isolated runs. At 18:30 CET I used disposable copies of both the starting and revised sources to hold layout at the start of `resizeBreathing` until the test observed the new director. Both reproduced the exact empty seek list instead of the expected single clock value of 1.5000000000000027. Both passed without the hold. Both passed with the hold when a temporary extra wait for `theme.built` preceded the unchanged clock assertion.
+
+The scene creates its director before awaiting the layout at `src/themes/rainbow-terraces/rainbow-terraces-theme.js:353`. Only later does it seek at line 367 and set `built` at line 372. The test can observe that intermediate state. This is a Tier A test-only follow-up with low risk. Wait for the new quality as well as a completed build in the affected tests, preserving every assertion. I left the unrelated test and theme unchanged. The archive's `bash check-rebuild.sh "$BEFORE"` and `bash check-rebuild.sh "$AFTER"` exercise normal, held and completed layouts independently of the suite.
+
+### Verification and reproduction
+
+Use the extracted `Serenity-Blocks-Overlap-2026-12-31.zip` beside source trees at the starting revision and `50da448d` with the pinned dependencies available. The archive includes summaries, the replay fixture, the observer, a Git bundle, both rejected variants and their separate diagnostics. No wall-clock speed claim or real Steam test. In the extracted directory run
+
+```sh
+sha256sum --check --quiet SHA256SUMS
+python3 -B combined.py | diff -u data/summary.txt -
+export BEFORE=/path/to/87c5a8b3 AFTER=/path/to/revision JOBS=2
+for panel in Long Eight Fresh Four Desktop High; do
+    bash final-match.sh "$panel" before
+    bash final-match.sh "$panel" after
+done
+bash final-match.sh Focus
+bash final-match.sh PriorHost
+bash final-match.sh NewHost
+bash additional.sh "$BEFORE" "$AFTER" recovery
+bash additional.sh "$BEFORE" "$AFTER" mixed
+```
+
+Local checks ran with offline npm and the existing dependencies. Two memory-heavy files ran first on one worker. After a clock test failed in the first parallel run, I isolated its file and reran the other 1762. The three groups in the commands below are disjoint. The production build used an isolated copy with the same source, linked dependencies and assets. The tracked study was verified against its Git blob. Existing checkout output stayed untouched.
+
+```sh
+node_modules/.bin/vitest run --no-cache --maxWorkers=2 tests/unit/*resync*.test.js tests/unit/ffa-{download-join,join-syncpoint,garbage-recovery,snapshot-cadence}.test.js tests/unit/online-session-succession.test.js
+node_modules/.bin/eslint src/core/multiplayer/ffa/resync-coordinator.js tests/unit/ffa-resync-transfer.test.js
+npm run typecheck
+node scripts/ts-ratchet-check.mjs
+node --single-threaded scripts/bench-offline-simulation.mjs --verify-only
+node scripts/architecture-fitness-check.mjs
+npm run check:boundaries
+npm run audit:theme-lifecycle
+npm run check:release-gates
+npm run perf:budgets:gate
+npm run lint:ci
+npm test -- --no-cache --maxWorkers=1 --reporter=dot tests/unit/high-coast-prepared-session.test.js tests/unit/painted-ages-prepared-session.test.js
+npm test -- --no-cache --maxWorkers=1 --reporter=dot tests/unit/rainbow-terraces-theme.test.js
+npm test -- --no-cache --maxWorkers=3 --reporter=dot --exclude=tests/unit/rainbow-terraces-theme.test.js --exclude=tests/unit/high-coast-prepared-session.test.js --exclude=tests/unit/painted-ages-prepared-session.test.js
+NODE_OPTIONS=--max-old-space-size=4096 npm run build
+mkdir -p dist/playtests
+git show HEAD:reports/gravity-bot-rebuild/blind-review.html > dist/playtests/opponent-movement.html
+npm run check:boot-closure
+npm run check:ip-strings
+npm run check:pages-artifact
+```
+
+- Targeted tests passed, with 52 transfer tests including 13 additions and 355 passing across 16 related files. Both edited JS files had no lint diagnostics. The project lint gate stayed at 31 errors with 2772 warnings and no fatal errors. Type checking and the ratchet passed, 259 checked files, 258 pinned, with the same existing unpinned `input-arrival-window.js`.
+- Standard and Infinity at seed 8088 with 10800 ticks each and the cascade fixture matched all three previous replay records byte for byte. Architecture, lifecycle, boundaries (2689 modules and 10220 edges) and release gates passed. The performance budget self-test passed. Its steady-state comparison skipped because it has no committed captures. The offline checks do not cover a registry audit, physical input, GPU frame time or a packaged Steam game.
+- **18:17–18:19 CET.** Independently ran the packaged Focus command on the final source, another nine games. The metrics, decisions, transfer records and ordered timing matched the original run byte for byte. The three profiles also matched the corresponding main comparison.
+- **18:28–18:30 CET.** The clean production build completed in 97 s with 2491 transformed modules. Main JS 1256.88 kB, gzip 376.38 kB. Entry closure 3 chunks / 12 KB, main closure 4 chunks / 1250 KB. Eleven mixed-import advisories and a size warning for Shifting Sands at 1971.19 kB and Odyssey gameplay reveal at 2295.30 kB. Boot closure, IP strings and Pages validation all passed. Release checks warned of the missing production Steam AppID and privacy contact. No deployment.
+- **18:44 CET.** The final three test groups passed all 1765 files. The two large prepared-session files passed two tests in 109.69 s. Rainbow Terraces passed 75 tests in isolation in 3.38 s on its third run. The remaining 1762 files passed 34205 tests in 821.23 s with three existing skips. Total 34282 passed and zero failures in the final groups. The earlier parallel run's failure is retained in N35 and the archive. The wider pilot had 34279 passes and the same three skips before the three additional boundary tests.
+- **18:44:33 CET.** Committed and verified `50da448d` on the starting branch. The committed patch matched the reviewed three-file change byte for byte. The two report files were the only outstanding changes at that checkpoint. No push, merge or deployment. For rollback use `git revert 50da448d` on the branch under test.
+
 ## 31 December 2026 · Shared host upload follow-up
 
 - Started 2026-12-31T12:05:46+01:00, Europe/Stockholm. No new deadline. Clean branch `codex/serenity-smoothness-2026-12-30` at `32fbf439548b9b12c54ae366653b54d91d4b5569`. Last verified code before this work `039dd485`.
