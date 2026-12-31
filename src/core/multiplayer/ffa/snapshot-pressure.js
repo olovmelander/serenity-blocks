@@ -18,6 +18,9 @@ const REPAIR_WINDOW_MS = 1000; // One guest ping interval.
 // Cadence levels allow all, three, one or zero intermediate updates per
 // keyframe interval. A short full pause drains the queue before easing off.
 const HOLD_MS = [0, 5000, 10000, 1500];
+// On the last step back to full speed, allow the keyframe and five
+// intermediate updates. Anchor the slots to the actual keyframe.
+const RECOVERY_SLOTS = 6;
 
 /** @param {Record<string, any>} game */
 function enabled(game) {
@@ -43,6 +46,7 @@ function createWindow(game) {
         receipts: new WeakMap(),
         level: 0,
         repairUntil: 0,
+        recoveryUntil: 0,
         previousAge: 0,
         nextSample: 0,
         expire: 0,
@@ -123,6 +127,14 @@ function adjust(game, state, ages, now) {
     } else if (state.level && now > state.release && (age < 500 || (state.level === 3 && age < 750))) {
         state.level -= 1;
         state.release = now + HOLD_MS[state.level];
+        if (state.seats === MAX_LOBBY_PLAYERS) {
+            // With seven recipients, reopening too quickly can refill the
+            // queue before the next ping. After severe pressure allow a
+            // second settling period at one delta per keyframe. Ease out
+            // of moderate pressure for five seconds at the higher rate.
+            if (state.level === 2) state.release += HOLD_MS[2];
+            if (state.level === 0) state.recoveryUntil = now + HOLD_MS[1];
+        }
     }
 }
 
@@ -177,6 +189,7 @@ export function shouldHoldDelta(game) {
     const now = sessionTimeMs();
     if (now > state.expire) {
         state.level = 0;
+        state.recoveryUntil = 0;
         state.previousAge = 0;
     }
     const { lastFullSnapshotAt, fullSnapshotIntervalMs: interval, lastKeyframeSnapshot } = game.network;
@@ -184,9 +197,17 @@ export function shouldHoldDelta(game) {
     // Keep the keyframe and one intermediate board per interval during
     // a repair burst. A stronger response still takes precedence.
     const level = now < state.repairUntil ? Math.max(2, state.level) : state.level;
-    if (level && lastKeyframeSnapshot && age < interval) {
-        const gap = level === 1 ? interval / 4 : interval / 2;
-        if (level === 3 || Math.min(now - state.last, age) < gap) return true;
+    if (lastKeyframeSnapshot && age < interval) {
+        if (level) {
+            const gap = level === 1 ? interval / 4 : interval / 2;
+            if (level === 3 || Math.min(now - state.last, age) < gap) return true;
+        } else if (now < state.recoveryUntil) {
+            // At 30 Hz a fixed minimum gap would round up to two ticks,
+            // still allowing only three deltas. Send once per slot instead.
+            const slot = interval / RECOVERY_SLOTS;
+            const lastAge = Math.max(0, state.last - lastFullSnapshotAt);
+            if (Math.floor(age / slot) === Math.floor(lastAge / slot)) return true;
+        }
     }
     state.last = now;
     const slot = 2 * (game.snapshotSeq % HISTORY);
