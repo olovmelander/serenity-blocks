@@ -99,10 +99,16 @@ describe('a chapter built in slices is the chapter built in one go', () => {
         [7, 'black-hole-transcendence', 'createBlackHoleTranscendenceEnvironment',
             'buildBlackHoleTranscendenceEnvironmentSteps', 5],
         [8, 'urban-dreams', 'createUrbanDreamsEnvironment', 'buildUrbanDreamsEnvironmentSteps', 10],
-    ])('chapter %i (%s), paused between every step', async (_id, file, create, steps, minTurns) => {
+    ])('chapter %i (%s), paused between every step', async (chapter, file, create, steps, minTurns) => {
         const mod = await import(`../../src/rendering/odyssey/chapter-environments/${file}.js`);
         const { ChapterBuildLane } = await import('../../src/rendering/odyssey/chapter-build-lane.js');
-        mod[create](OPTS); // the first build of a session makes the shared textures; both below reuse them
+        const warm = mod[create](OPTS);
+        // Chapter 7 bakes its sky asynchronously. Allocating a new texture and
+        // its source consumes eight UUID draws. Start both seeded runs with
+        // the finished sky so cache timing cannot shift the particle scatter.
+        if (chapter === 7) {
+            expect(await warm.userData.voidDome.userData.bakeReady).toBeInstanceOf(THREE.DataTexture);
+        }
         const realRandom = Math.random;
         try {
             Math.random = mulberry32(0x57a21197);
