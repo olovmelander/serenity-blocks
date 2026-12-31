@@ -12,7 +12,7 @@
 
 **Verified in `564dc5bf`.** The hard-drop change matched 381 host locks. Combined simulated waiting fell by 15.1% since session start and holds over one second fell from 69 to 49. Stale inputs rose 148 → 175 with wide uncertainty. The audit records two rejections where the fastest packet arrived after the gravity lock. A shared-hole regression is under separate verification. A Rainbark timing test missed its limit by 4.18 ms under load. All 114 timing tests passed in isolation. A separate chapter 7 fingerprint mismatch did not recur in five isolated repeats. N6 totals including these reruns are 34128 passing and three existing skips. Both original failures remain in the audit.
 
-**02:39 CET.** Shared-hole fix in full regression. The candidate for multi-stage clears matched all 74 completed multi-stage replays. It removed the original 1360 ms hold, though counts over a second increased by one in 480 games. An input clock correction passed 56 focused tests and left 48 ordinary games unchanged. A longer 12-game control reproduced a 1968 ms pause in a later round. See the audit for the exact reproduction. All 48 views agreed and simulated timers cleared on disposal.
+**02:52 CET.** Shared-hole fix committed in `742efc2a`. 34169 tests passed with three existing skips and a successful build. The candidate for multi-stage clears matched all 74 completed multi-stage replays. It removed the original 1360 ms hold, though counts over a second increased by one in 480 games. An input clock correction passed 56 focused tests and left 48 ordinary games unchanged. A longer 12-game control reproduced a 1968 ms pause in a later round. See the audit for the exact reproduction. All 48 views agreed and simulated timers cleared on disposal.
 
 ---
 
