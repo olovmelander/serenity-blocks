@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 04:26 CET, 3 h 34 min remaining. Last verified code `39f92ec0`. N20 in the remaining suite. Verify N20-ci/resume.log, N20.sha, N20.patch, checksuite.py and staged diff. Then from clean checkout run `timeout 4930 bash "$N/apply-ch7" N12 ch7fix N20`. Check freshNow and fresh22. Begin final checks early enough for all paired sessions.
+- Phase 2, 04:44 CET, 3 h 16 min remaining. Last verified code `39f92ec0`. N20 still in full suite. Check N20-ci/resume.log, N20.sha, N20.patch, checksuite.py and staged diff before commit. Check fresh22, repeat bench24 without other workloads, then run `timeout 4930 bash "$N/apply-ch7" N12 ch7fix N20` on clean checkout. If confirmed, queue `timeout 4930 bash "$N/apply-blind" N24 blindExact N12` after N12.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -40,6 +40,7 @@
 | N21 | Delayed hard drop, ffa/late-garbage.js | On 136506698, another recovery after a single that already agreed on the next deal | A, high | Replay only the final unacknowledged hard drop, require independent equality of both turns | Rejected, no measured benefit |
 | N22 | Input sequence, ffa-input-batching.js | Duel 1754145962. Hint 61–66 arrived 11 ms before 60, all six stale on reliable arrival | A, high | Investigate preserving one eligible hint only while its predecessor remains in flight, with fresh validation | Pilot adverse, independent repeat running |
 | N23 | Ordered retry, resync-input-barrier.js | In duel 1981491992 PREPARE delayed the repair after three retries | C for policy changes | Measure under both protocols and isolate queue time. Preserve approved bounds and reliable delivery | 921 ms behind retry in both versions. Preserve timing |
+| N24 | Blind effect restoration, core/blind.js | 3455720 own-property lookups in 47060 ordinary opponent restorations | A, low | Fast absence check with exact own-marker cleanup, direct row traversal | 32000 generated restores, 47060 captured states and 48 games agree. Repeat timings |
 
 ### Session history
 
@@ -103,6 +104,8 @@
 - 03:53–04:11. Verified checkpoint `9ab72ad2`, N18 checksum and patch. `bash "$N/pairs20"` matched all 312 comparison files in 84 games, 336 views, 228355 inputs in validation20x and validation20. Verified N16 final comparison and kept it out of production. New 32-link higher speed panel. A profile analysis requested the more verbose diagnostic trace that was not in checked9. Used the saved first-difference and hold samples instead, then reproduced three selected links with the more detailed probe.
 
 - 04:11–04:26. Checked `71b2d1c0` and committed N18 in `39f92ec0` at 04:14. 1765 files, 34196 passed and three existing skips, 87.35 / 54.74 / 1289.52 s. N20 passed 736 focused checks, static checks and production build. The existing Odyssey race resurfaced. Saved the log as N20-ci/timing1-failed.log.gz. Repeated the static checks, build, and timing group intact. 129 timing and both asset tests passed. Remainder started 04:25. N20 files still match the saved patch and manifest.
+
+- 04:26–04:44. Verified `1d182ffe` and N20 saved hashes and patch, remaining tests still running. Ch7fix passed scoped ESLint. Independent high-speed control complete with 657238 commands and 960 views across 192 games. Candidate still running. N24 trials in isolated copies.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
@@ -222,6 +225,13 @@ The guest was dropping before the host received its commands. The host had alrea
 
 - N12. Same difference twice during unrelated suites, 1ccb7e07 instead of 70c260de. Traced calls with ch7probe. In 39 sliced turns the first step draws 24 before the sky is cached, then 16. 8004 → 7996 draws overall. The extra calls were Three.js UUID draws for the DataTexture and its Source in makeBackdropTexture. The first build starts an asynchronous bake. Awaiting its completion between comparisons twice reproduced the exact failure. Awaiting it **before** the first seed and requiring a DataTexture passed twice under that forced schedule and five times under the ordinary schedule. Repeated the whole 15-test file five more times successfully. No expected outputs, production files or visual parameters changed in this trial.
 - N17. `SERIES=12 LENGTH=2 taskset -c 0,1 timeout 2900 python3 "$N/bounded.py" bash "$N/run-life" endure0 "$N/control" "$N/longcases" 2` then `python3 "$N/life-summary.py" endure0`. Control ran 144 games, 132 rematches, 720/720 views agreed. 60 actors with 41 registered handlers each after each round. At cleanup after 20 simulated seconds, no actor handlers, seats, queued inputs, active pieces or timers. 228601 checkouts matched returns, all 40 pooled pieces per run accounted for. Up to 24 known boards and seven inputs still reachable when the probe retains the disposed actor. Does not prove browser memory reclamation. 378640 active ms and five over 1 s. On 5397347, round four P3 at 451232, READY took 1090 ms after three retries and the repair another 852 ms, including 692 ms queued.
+
+### N24 · Blind times on ordinary opponent boards
+
+- `bash "$N/measure24" cpu24before "$N/hydrate"`, then `python3 "$N/prof24.py" cpu24before`. Node inspector over four simulated links and 12 games, four and eight players in both protocols. 75334 samples with 27303 attributed to game source. Harness timer lookup alone accounts for 24897. restoreBlindSnapshot was one of the largest game functions (690 self samples). Packet byte counting included mock delivery and cannot be assumed to represent native Steam. Treat the profile as a lead.
+- `node --single-threaded "$N/blind24.mjs" receive4 "$N/hydrate" count blindExact`, also receive8. Measured 951892 + 775968 own-property checks on locked pieces and the same number on cells. No hidden cells in these two traces. The trial uses presence checks first, keeps own-property verification for possible stale markers and avoids allocating one callback per row. No own-property calls for these fields on either trace. Every row is still visited, including cells outside the current pieces.
+- `bash "$N/check24" blindExact`. All 13950 and 33110 restored states deeply identical. Seed 250129331, 16000 constructed boards up to 1000 rows with 32000 restores, including 8460 with nonempty cell lists, all identical. All 15 focused tests passed including sparse rows, a stale accessor, zero and undefined times, and another blind application. `python3 "$N/clock-check.py" freshNow pilot24` matched 112 comparison files across 48 high-gravity games on the first 16 fresh profiles. Includes 164338 inputs, all 240 views agreed.
+- `bash "$N/bench24" blindExact`, 4 passes per sample through decoded opponent records, 4 warm-up and 10 measured pairs in alternating order with explicit GC between samples. Shared CPU pilot showed lower CPU time on 10/10 pairs for each trace. Simple loops alone and sharing the callback alone were inconsistent or slower. Repeat this before quoting performance.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
