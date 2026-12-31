@@ -40,6 +40,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **06:56 CET.** In 210 matched games on other connections the peak stayed at 912 ms. Offline simulation hashes remained equal in eight paired runs and the timing differences were noise. History comparisons took 40.7% less time per trace and the host validation and marker checks used less CPU. These are Node measurements. No graphics setting changed.
 
+**07:22 CET.** After the interruption, recovered all in-flight results. Across both main V1 groups, simulated input waiting fell 15.9% and 161/208 links improved. Stale commands rose from 201 to 226. No conclusive change in affected player-rounds with mismatched grouped clears. V2 used 51.9% fewer upload bytes on the 48 held links and waiting was within noise of V1. Keep the protocol default pending Steam verification.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
