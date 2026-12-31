@@ -1,5 +1,30 @@
 # Autonomous optimization audit
 
+## 1 January 2027 · Three.js r188 across the game
+
+- Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
+- Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
+- Current phase  expanded renderer compatibility audit
+- Current item  verify narrower Three.js imports, including the live scene passed to Parhelion
+- Last verified code commit  `b873ea52`
+- Next action  complete the full regression and production entry runs, then expand coverage across the registered themes
+- Remaining at startup  7 h 01 min
+
+### Scope and recovery
+
+The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f35586e85da4a6c938457610614717220e`, overnight starting HEAD `b873ea5229e261c4a20898cee2145adaa961730f`. Ten staged files are the ongoing import optimization from this same task. No other changes. Retain the fixed deadline and the starting branch on recovery. Use the actual Git history. Do not push. See [the upgrade record](THREE_UPGRADE_R187_TO_R188.md) for reproduction and the hardware gate. The cloud has SwiftShader and no physical GPU or installed Electron binary.
+
+### Ranked work
+
+1. Verify correctness of live rendering, compute, timing, resource lifetime and recovery with r188. Resolve confirmed regressions before expanding performance work.
+2. Exercise the registry on software WebGPU and fallback in isolated browser processes, one surface at a time. Compare suspect results to r187 before attributing them to the upgrade. Preserve game rules and visual targets.
+3. Exercise alternate renderer owners, loading, switching, return visits, input under load and device loss. Check the versioned contracts against actual source and generated shaders.
+4. Keep startup and production checks, documentation and evidence current. The physical GPU matrix and high-refresh performance remain release gates.
+
+### Timeline
+
+- 00:58 CET · Prior verified commits `142e3a0a` (plan), `80c95946` (reflection warm-up), `82e32eed` (timestamp disposal) and `b873ea52` (switch). 34,334 tests passed, one existing skip at the switch. New import candidate built at 1,588,047 bytes against 1,758,370 immediately after the switch. Focused loading checks passed 746/746. Full suite and 11 production entries in progress.
+
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
 - Current phase 4, complete

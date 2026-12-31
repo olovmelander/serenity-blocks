@@ -1,5 +1,17 @@
 # Overnight handoff
 
+## 1 January 2027 · Three.js r188 across the game
+
+### TL;DR
+
+- Overnight continuation from `b873ea52` at 2027-01-01T00:58:31+01:00. Fixed finish 2027-01-01T08:00:00+01:00, Europe/Stockholm.
+- Three.js 0.188.0 is installed and committed on `codex/three-r188`. Software rendering checks are underway. No deployment.
+- Keep physical GPU, full Electron and high-refresh sign-off open. [Detailed migration evidence](THREE_UPGRADE_R187_TO_R188.md).
+
+### Progress
+
+- 00:58 CET · The renderer switch passed 34,334 tests with one existing skip. The smaller build is undergoing a second full run and fresh-profile gameplay checks.
+
 ## 30 December 2026 · Single-player and local modes
 
 ### TL;DR
