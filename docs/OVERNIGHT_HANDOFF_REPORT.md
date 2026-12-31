@@ -4,8 +4,8 @@
 
 ### TL;DR
 
-- On 624 matched four-player games per build, players lost **15.9% less time** to recovery. The saved 1376 ms interruption no longer occurs.
-- All published results agreed. A separate strict check caught one difference in how a guest counted singles and doubles. Keep that issue open.
+- Across 624 simulated four-player games per build, players lost **15.9% less time** to recovery. The original 1376 ms interruption disappeared in its replay.
+- All players agreed on the winner in the matched games. A separate strict check caught one difference in how a guest counted singles and doubles. Keep that issue open.
 - Rare stalls remain. New worst cases reached 1696 ms on a stressed link and 2112 ms at 768 kbps. Stale moves increased from 201 to 226.
 - 34199 tests passed, three existing skips. All 20 partitions, 168 migrations, two refresh cases and 12 mixed-version games passed. No committed changes reverted.
 - Keep V1 as default. Check input, rematches and the grouped-clear replay first. Real Steam, packaged Electron and high-refresh graphics still need hardware validation.
@@ -18,6 +18,8 @@ Start `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`, verified source `1db94b4ec8b7d
 |---|---:|---:|---|
 | 160 original links, 480 games | 2853.088 s waiting | 2395.344 s | −16.0% |
 | 48 reserved links, 144 games | 879.408 s | 742.624 s | −15.6%, independent confirmation |
+| Mean suspended input per player per game | 1495 ms | 1257 ms | 238 ms less on average, 2496 player results per build |
+| Connections with any pause over 1 s | 74 of 208 | 59 of 208 | Across all three games on each connection |
 | Combined V1 holds / over 1 s | 8563 / 98 | 7263 / 75 | 161 links improved, 47 worsened |
 | Combined p50 / p95 / p99 / maximum | 400 / 768 / 1024 / 1408 ms | 400 / 768 / 1008 / 1696 ms | Less total waiting, higher peak |
 | Combined stale / expired commands | 201 / 172 | 226 / 162 | Stale change uncertain, paired 95% interval −43 to +93 |
@@ -36,7 +38,7 @@ Node 24.22.3 on Linux, four CPU quota. The main comparison used three two-minute
 
 ### Completed improvements
 
-All are Tier A with automated verification. The six board corrections are in `src/core/multiplayer/ffa/late-garbage.js` and use the host as authority. Regression cases are in `tests/unit/online-session-crossed-garbage.test.js`. Intermediate comparisons isolate each change where possible.
+All are Tier A with automated verification. Players can keep moving when the client can prove that incoming rows and a concurrent drop or clear produce the same board. Uncertain cases still wait for a host correction. The six board corrections are in `src/core/multiplayer/ffa/late-garbage.js` and use the host as authority. Regression cases are in `tests/unit/online-session-crossed-garbage.test.js`. Intermediate comparisons isolate each change where possible.
 
 | Commit | Severity | Correction or measurement |
 |---|---|---|
@@ -59,7 +61,7 @@ All are Tier A with automated verification. The six board corrections are in `sr
 - Offline simulation retained the same hashes for 10800 ticks of Standard and 1000-row Infinity at 60/144/240 Hz and irregular intervals, and the cascade fixture. Median tick times changed within noise. No GPU or desktop FPS claim.
 - All 60 simulated actors in endurance runs released active pieces, timers, seats, owned handlers and queued recoveries. Ten-minute matches, spectators, Counter, Hot Potato and both Blind variants were exercised separately. Single-player, local modes, rendering, input, audio and UI received shared-suite coverage. Physical controls, sound, visuals and desktop mode transitions were not exercised here.
 - All 48 fresh V2 profiles and 207 of 208 V1 profiles passed the strict observer. On 1333584848, P1 counted two singles where the host counted one double, 22 placements before the observed correction. Score, board, next piece and winner agreed. Starting code followed a different path. Swapping in the original recovery functions for that five-second window reproduced all 7031 observations. Absolute group counts remain a release risk.
-- Offline verification used `npm test -- --no-cache --reporter=verbose` with disjoint file groups and checked the union against Git. A final run with all files together is in progress. The companion ZIP includes the exact seeds, before/after observations, a Git bundle, `reproduce.sh` and offline result checkers. Use `incident`, `trigger`, `strict-counts`, `matched-path`, `recovery` and `mixed` first. The strict reproduction intentionally exits nonzero. For the new 1696 ms trigger, use `bash reproduce.sh "$BEFORE" "$AFTER" trigger` from the extracted kit.
+- Offline verification used `npm test -- --no-cache --reporter=verbose` with disjoint file groups and checked the union against Git. One full run with all files together confirmed the same 34199 passes and three existing skips in 1031.28 seconds. Every original passing case remained. The 123 additions include 105 tests of incoming attacks during drops and clears. The companion ZIP includes the exact seeds, before/after observations, a Git bundle, `reproduce.sh` and offline result checkers. Use `incident`, `trigger`, `strict-counts`, `matched-path`, `recovery` and `mixed` first. The strict reproduction intentionally exits nonzero. For the new 1696 ms trigger, use `bash reproduce.sh "$BEFORE" "$AFTER" trigger` from the extracted kit.
 
 ### Morning verification · 15 minutes
 
@@ -74,11 +76,13 @@ Use disposable profiles, the same resolution, High, and the same refresh cap on 
 
 1. **P1** · Reproduce 1302596354 at 120840 ms. A rotation and move preceded a hard drop between two same-hole attacks. Verify the surviving green row using the complete input path before extending `observeSharedHole`. Keep the fallback for uncertain identities.
 2. **P1** · Compare grouped clears at each settled placement in `physics.js` and `ffa/resync-sidecar.js`. Test whether existing authoritative checkpoints can repair counters without changing scoring or the wire format. Do not display unverified counts.
-3. **P1** · Trace ordered repair delays and stale moves. Of 75 long holds, 72 included retransmission or earlier traffic. Test a bounded delivery strategy in the simulator, including disconnects, rematches and reordered duplicates. Preserve authority and sequence checks.
+3. **P1** · Trace ordered repair delays and stale moves. The 1696 ms interruption included 939 ms behind an attack notice that needed three retries. Of 75 long holds, 72 included retransmission or earlier traffic. Test a bounded delivery strategy in the simulator, including disconnects, rematches and reordered duplicates. Preserve authority and sequence checks.
 4. **Tier C** · Run the full [two-machine Steam procedure](TWO_MACHINE_STEAM_VALIDATION.md) before considering protocol changes. Repeat with the host opting into `?wireV2=1` in a fresh session, then return to V1. Compare upload and control recovery. V2 cut bytes by 51.9% on the new seeds, with no clear latency improvement at 2 Mbps.
 5. **Tier C** · Capture matched High Coast frame traces on the gaming PC in Standard and four-player play. Separate CPU, GPU and loading times before changing rendering. Electron packaging is blocked offline by the missing runtime. No visual or gameplay tuning was attempted.
 
-Rejected scratch trials included late attack prediction, partial collapse, delayed drops and reordered movement copies. They either lacked reliable proof or worsened the tail. No branch rollback, outstanding code WIP, push, merge or deployment.
+Counter mode also needs review. Guest P2 canceled three rows the host inserted on seed 1007042787. Use `bash reproduce.sh "$BEFORE" "$AFTER" cancellations` and compare the attack IDs in `ffa/garbage-insert.js` before changing prediction. Counter lost 357.872 s versus Standard’s 87.920 s across 24 matched games each on the final build. The cancellation alone does not explain this difference.
+
+Rejected scratch trials included late attack prediction, partial collapse, delayed drops and reordered movement copies. They either lacked reliable proof or worsened the tail. All work is committed locally. No branch rollback, push, merge or deployment.
 
 ---
 
