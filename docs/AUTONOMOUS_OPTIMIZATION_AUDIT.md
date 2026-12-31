@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 01:58 CET, 6 h 02 min remaining. Last verified code commit `993d96d5`. N7 in checkout. Check `N7-ci/validate.log`, `python3 "$N/checksuite.py" N7`, `N7.sha`, `N7.patch` and staged diff before commit. Next review N8 in `$N/splits-clean`, N9 in `$N/chain`, N10 in `$N/echo`. Use scripts `run8`, `stats.py`, `verify-flashes.py`, `verify-lifts.py`, `survivors.py` and `dropdelays.py` to audit the isolated trials.
+- Phase 2, 02:24 CET, 5 h 36 min remaining. Last verified code commit `564dc5bf`. N8 in checkout. Check `N8-ci/validate.log`, `python3 "$N/checksuite.py" N8`, `N8.sha`, `N8.patch` and staged changes. N9 isolated in `$N/chain`, N10 in `$N/echo`, input timing in `$N/clockfix`. Join N9 `pass9` and `pass9b` only after the terminal observer repeat is complete.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -23,10 +23,12 @@
 | N5 | Recovery, ffa/resync-input-barrier-adapter.js and transfer path | 63 of 69 long holds involved retries or earlier traffic | A, moderate | Test delivery and readiness separately under loss, never relax the fence | Inspect next |
 | N3 | Late input, ffa input batching | Previous 868 stale placements across configurations | A, high | Compare send and consumption on equivalent pieces, include duels and eight players | Pending |
 | N4 | CPU, ffa/peer-board-agreement.js | 12168 record writes for 13634 calls on a live trace | A, low | Reuse unchanged masks and skip redundant writes. Verify all cells, short grids, recency and round changes | Verified in 993d96d5 |
-| N7 | Ordinary hard drop, ffa/late-garbage.js | P1 on 449434957 at 46840 ms held for 1120 ms when a row crossed the previous lock | A, high | Require both event orders, known queue, full board, counters, preview and landing | Mixed games and primary panel complete, full suite running |
-| N8 | Split attack with one settle, ffa/late-garbage.js | P2 on 888754938 at 78920 ms held for 1312 ms. Only 36 spent locally, both 36 and 37 spent remotely | A, high | Check the surviving garbage colour and verify a single settle on both orders | Both cases matched, awaiting CI |
-| N9 | Multi-stage cascade, ffa/late-garbage.js | P3 at 62328 on 1794885. Same three clear waves, 1360 ms of waiting after three retries | A, high | Compare all waves, host echo, score, cells and next piece. Require every real credit | Isolated pilot only |
+| N7 | Ordinary hard drop, ffa/late-garbage.js | P1 on 449434957 at 46840 ms held for 1120 ms when a row crossed the previous lock | A, high | Require both event orders, known queue, full board, counters, preview and landing | Verified in 564dc5bf |
+| N8 | Split attack with one settle, ffa/late-garbage.js | P2 on 888754938 at 78920 ms held for 1312 ms. Only 36 spent locally, both 36 and 37 spent remotely | A, high | Check the surviving garbage colour and verify a single settle on both orders | Two matched, CI running |
+| N9 | Multi-stage cascade, ffa/late-garbage.js | P3 at 62328 on 1794885. Same three clear waves, 1360 ms of waiting after three retries | A, high | Compare all waves, host echo, score, cells and next piece. Require every real credit | 160-link trial in progress |
 | N10 | Self echo during a hard drop, ffa/late-garbage.js | Follow-up 656 ms wait when attack 30 was followed by the guest’s attack 31 | A, high | Require the echoed action, exact previous drop and the real pending row. No inference from sequence alone | Trial showed a trade-off |
+| N11 | Input age, ffa/drop-hint.js | Two cases of eliminating or requesting a redundant copy under a clock change and a lost deadline in the session harness | A, low | Use elapsed time at input creation, retain all wire fields | Three failing cases reproduced |
+| N12 | Chapter 7 build parity, odyssey-chapter-build-slicing.test.js | One mismatch under concurrent load, all five repeats passed | C for chapter changes | Preserve the failure and repeat in isolation. Never update an expected fingerprint to fit | Intermittent, monitor |
 
 ### Session history
 
@@ -65,6 +67,10 @@
 
 - 01:47–01:54. Verified checkpoint `ed55f3a9`. N4 completed all 1765 files on first pass, 34132 passed and three existing skips, groups 92.16, 63.66 and 1224.22 s. Re-ran `node "$N/history-fuzz.mjs" "$N/lift" "$PWD"` with 200000 matched decisions. Verified staged patch and committed `993d96d5`, checked clean status. N8 results below.
 - 01:54–01:58. N7 now in checkout, 452 focused checks passed and static gates through CI lint passed. Fixed an observer install-order conflict outside the game. For N9 install the traffic observer before the board witness, then assert both outputs. Link 1794885 matched the N9 diagnostic metrics and all five completed flashes matched the host. N10 remains isolated. The two added positive cases reproduced a resync without the patch. Fixed isolated line wrapping and optional test argument ordering. Two positive cases and 12 new negative cases passed.
+
+- 01:58–02:20. Verified checkpoint `3c4bd98b`. N7 full suite completed first pass with 34152 passing and three existing skips across 1765 files (92.10, 58.23 and 1186.24 s). Vite 50.28 s. Verified staged diff and hashes, committed `564dc5bf` and confirmed clean status. N4 and N7 therefore complete. N8 next, limited to the two affected files and actual earlier queue proof.
+- 02:12–02:14. In the N9 panel 4652596 P1 round 2 ended during a three-wave flash. The observer covered only single unfinished waves. Preserved its failure and added an independent multi-stage resolution from the host first-wave lock. Repeated from that profile in the second directory, checking the same three observations, end state and ACKs. The host had earned 275 points. Resolution of the next two waves added 495 and 1155. All fields matched. Exclude unfinished turns from completed host samples. No game changes.
+- 02:20–02:24. Isolated disposable earlier trial copies and counters moved under /dev/shm and verified before linking back. Board and chapter inputs untouched. N8 static gates, production build and artifact checks passed. N11 confirmed in actual delayed peer sessions. Reserved extra stress profiles for both protocols, level-5 eight-player and level-9 duels, Python Random seed 202612310223, 32 configurations, SHA-256 53343aedbcb2bf33975e386f452941c0a39c4c903ee73c31c75f8b87a3cf34b2. Additional 16 from seed 202612310224, SHA-256 b9cbe21b0ea6f93bdcc292cf01dcc8cecd58fa217c90ddcdd51b1f1470b476a0.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
@@ -118,6 +124,10 @@ The guest was dropping before the host received its commands. The host had alrea
 
 - On 1794885, in the N9 trial a different incoming row (30) crossed placement 69 while the next host message acknowledged attack 31 from the guest. Test whether the reliable notice, current queue, drop, self echo, host identity and replay all agree. A trial on top of N9 kept the first 69 samples unchanged up to snapshot 1631. All 33 lines, score 14895, preview, pose, cell grouping and RNG matched the host at input 283. No inferred ACK.
 - This removed the 656 ms hold. Longest wait 1040 → 768 ms across the three games, total 14176 → 17216 ms. Evaluate the competing effects before committing. No widening of move or lock timing.
+
+### N11 · Local drop eligibility
+
+- `onReliableInputBatch` subtracted two wire timestamps from Date.now(). During a backward clock correction a 96 ms old move missed its hard-drop copy. With 160 ms simulated latency plus 370 ms reliable delay the host had processed zero instead of both commands after another 176 ms. Moving the clock forward by one minute caused an extra hint at 79 ms. A backward step suppressed it at 80 ms. Both ordinary boundary cases passed on the original. Keep the wire data unchanged and measure input age at issue, regardless of network flushing.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
