@@ -10,6 +10,8 @@
 
 CPU trial, still outside the checkout. The same 13634 board comparisons reduced row encodings from 571992 to 42803. All verdicts matched, including after 200000 randomized checks. Eight longer matched runs measured median CPU time per three-game trace of 26.71 → 14.88 ms. Desktop FPS remains unmeasured. The audit lists the pending recovery and history work.
 
+**01:19 CET trials.** The hard-drop prototype matched 381 host locks. Combined simulated waiting fell by 15.1% since session start and holds over one second fell from 69 to 49. Stale inputs rose 148 → 175 with wide uncertainty. The audit records two rejections where the fastest packet arrived after the gravity lock. A shared-hole regression is under separate verification. A Rainbark timing test missed its limit by 4.18 ms under load. The repeat is queued after the remainder of the suite.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
