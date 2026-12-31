@@ -110,8 +110,10 @@ function collectPendingTimestampResolves(renderer) {
     }
     const pools = backend.timestampQueryPool;
     if (!pools || typeof pools !== 'object') return [];
-    return Object.values(pools)
-        .map((pool) => pool?.pendingResolve)
+    // r188 shares one query pool between render and compute. Its own fields include the
+    // device and query buffers, so only enumerate the old per-kind dictionary.
+    const active = 'pendingResolve' in pools ? [pools] : Object.values(pools);
+    return active.map((pool) => pool?.pendingResolve)
         .filter((pending) => pending && typeof pending.then === 'function');
 }
 
