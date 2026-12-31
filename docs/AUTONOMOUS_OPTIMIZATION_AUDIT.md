@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 04:57 CET, 3 h 03 min remaining. Last verified code `8511b856`. N12 test-only fix in full suite. Verify N12-ci/validate.log, N12.sha, N12.patch, checksuite.py and staged diff. Then from clean checkout run `timeout 4930 bash "$N/apply-blind" N24 blindExact N12`. Review ten0 and ten24 endurance comparison. Start final checks about 05:50.
+- Phase 2, 05:14 CET, 2 h 46 min remaining. Last verified code `8511b856`. N12 in the remaining suite. Check N12-ci/validate.log, N12.sha, N12.patch, checksuite.py and staged diff, then commit only that test. From clean checkout run `timeout 4930 bash "$N/apply-blind" N24 blindExact N12`. Check portable-mixed.log. Analyze N25 with rate-cut.py thin0 thin24. Then run `bash "$N/reasons"` to classify envelope rejections. Final verification about 05:50.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -33,7 +33,7 @@
 | N14 | Late attack notice, ffa/late-garbage.js | P1 at 101352 on 136553939 held 1232 ms. Notice arrived 352 ms after the first difference | A, high | Only use a new, complete and independently verified notice | Rejected, two failed observations |
 | N15 | Partial line collapse, ffa/late-garbage.js | P1 at 194528 on 5937219 held 1232 ms. The line was already removed | A, high | Remember shapes for one pending hard drop, verify the cut or completed fall exactly | Rejected after comparison |
 | N16 | Garbage settling below a flash, ffa/late-garbage.js | P1 at 194944 on 2605611 held 1248 ms. A cell fell without disturbing the old stack | A, moderate | Prove both event orders and preserve shifted groups | Rejected, no measured benefit |
-| N17 | Longer rematches, session harness | Control P3 at 451232 on 5397347 held 1968 ms | A, moderate | Check rematches, timers, new rounds and message delays | 144 games each way, cleanup verified. Ten-minute matches next |
+| N17 | Longer rematches, session harness | Control P3 at 451232 on 5397347 held 1968 ms | A, moderate | Check rematches, timers, new rounds and message delays | 144 games each way plus 24 ten-minute games. Cleanup verified |
 | N18 | Host admission, validation/input-validator.js | Three failing cases on host clock changes and stale counts. 4096 same-time arrivals led to 8386560 array visits | A, moderate | Use elapsed time and bound storage by time buckets. Match all usual decisions against original | Verified in 39f92ec0 |
 | N19 | Peer clear statistics, ffa/late-garbage.js, resync-sidecar.js, respawn.js | Already present on 0e960b9c. Two singles on guest and one double on host at equal score and lines | C, high | Compare at verified life boundaries, use host counts on full sync. No reliable grouping in ordinary snapshots | Reproduced, defer wire changes |
 | N20 | Snapshot receiver, network/snapshot-contract.js | Fresh decoded deltas copied 3428 second boards, 1213 queues and 7896 preview arrays | A, moderate | Only transfer ownership of fields decoded in full. Keep retained keyframes and rotation tables independent | Verified in 8511b856 |
@@ -41,6 +41,8 @@
 | N22 | Input sequence, ffa-input-batching.js | Duel 1754145962. Hint 61–66 arrived 11 ms before 60, all six stale on reliable arrival | A, high | Investigate preserving one eligible hint only while its predecessor remains in flight, with fresh validation | Rejected on 96 + 192 games |
 | N23 | Ordered retry, resync-input-barrier.js | In duel 1981491992 PREPARE delayed the repair after three retries | C for policy changes | Measure under both protocols and isolate queue time. Preserve approved bounds and reliable delivery | 921 ms behind retry in both versions. Preserve timing |
 | N24 | Blind effect restoration, core/blind.js | 3455720 own-property lookups in 47060 ordinary opponent restorations | A, low | Fast absence check with exact own-marker cleanup, direct row traversal | Independent timings confirmed. Queue after N12 |
+| N25 | Host upload, steam-networking.js framing | V1 768 kbps trial reached 2080 ms, up from 1904. Transfer service time dominated | C for changing protocol default | Repeat with 32 more paired seeds per protocol and compare sender backlog | Independent repeat running |
+| N26 | Input and snapshot telemetry, SteamNetworking._validateEnvelope | 7405 validation failures logged on 21943597 V1 | A for instrumentation in test fixture only | Compare incoming and accepted sequences. Preserve every validation rule | Investigate |
 
 ### Session history
 
@@ -108,6 +110,8 @@
 - 04:26–04:44. Verified `1d182ffe` and N20 saved hashes and patch, remaining tests still running. Ch7fix passed scoped ESLint. Independent high-speed control complete with 657238 commands and 960 views across 192 games. Candidate still running. N24 trials in isolated copies.
 
 - 04:44–04:57. Verified `777347ad`. N20 committed in `8511b856` at 04:47, 1765 files, 34198 passed, three skipped, 90.72 / 57.67 / 1320.93 s for the successful groups. Reproduced the N12 test issue in a separate harness and verified its correction without chapter edits. N12 targeted, build, static and first two suite groups passed. Saved patch N12.patch matches the sole changed test file. The portable incident runner reproduced peaks 1376 → 800 ms, but total waiting on that exact three-game link rose 15792 → 16288 ms. Keep both measures.
+
+- 04:57–05:14. Checked `8b11888f` and saved N12 patch. Two longer match variants, marker visibility tests and portable harness checks. Portable correctness matched 200000 history decisions, 32000 generated marker restores, all recorded markers and delta hydration. Portable recovery passed all 20 partition cases, 84 host changes per protocol and one refresh each. Mixed-version trial running. Adjusted only the output folder name for full_blind after the scratch label check rejected its underscore.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
@@ -238,6 +242,16 @@ The guest was dropping before the host received its commands. The host had alrea
 - N24 repeat `timeout 1120 bash "$N/quiet24"`. Two independent trials, CPU 2 isolated from other active jobs, fixed inputs and version zero before each sample, checksum verified. Median CPU ms per four passes, four players 221.52 → 164.93 and 217.87 → 171.03. Eight players 326.37 → 257.06 and 317.62 → 250.90. Candidate faster in 39 of 40 pairs. First four-player trial had one slow 282.50 ms sample. Median savings in this helper about 21–26%. No frame-rate or whole-game speed claim.
 - N22 decision. All 960 views agreed across 192 games each way on the 64 reserved high-speed profiles. Waiting 459408 → 460016 ms (interval −22688 to +23760), stale 6852 → 6952, maximum 1312 → 1360 and six → seven above a second. Exclude the early-copy queue. No changes to gameplay, retry cadence or input order for this trial.
 - N17 repeat `python3 "$N/life-summary.py" endure0 endure24` then `python3 "$N/stats-custom.py" pilot endure0 endure24`. All 720 views agreed per version. Trial N20 plus N24 measured 228684 checkouts matching returns. Same cleanup counts as control. Active waiting 378640 → 340000 ms (paired interval −102688 to 0), over 1 s 5 → 2, maximum 1968 → 1104 ms, stale 3679 → 3675. Only the two 5397347 profiles changed. On that link both protocols stayed at or below 992 ms in the trial. Do not extrapolate across networks. Follow with `timeout 4520 bash "$N/ten"`, two ten-minute games per profile.
+
+### N17 and N24 · Visibility effects and longer games
+
+- `bash "$N/trialstyle2" blind full_blind` on fresh names. Compared N20 against N24 on the same game builds, 24 games and 84 views per effect per build. Sampled every eighth step, including times, players, incoming markers, versions and cell coordinates and durations. Opponent hidden-cell observations 498115 and 1485834. All 120 recorded files including visibility digests matched across 119630 inputs. These are state observations. Pixel rendering requires a real display.
+- `python3 "$N/pairspans.py" ten0 ten24`. Two ten-minute rounds per profile across 12 profiles, 104/104 views agreed in each build. 497696 → 463040 active ms, 12 → 11 over 1 s, p99 992 → 976, maximum unchanged at 1376. Aggregate change below the 10% threshold. Some tails worsened, including 1007042787 V2 from 1040 to 1376 ms despite lower total time. No lingering timers, seats or owned handlers.
+
+### N25 and N26 · Simulated sender saturation
+
+- `bash "$N/low"`, 768000 bits/s FIFO per sender, 80–240 ms, identical drop and jitter profiles. Four prior seeds and four from `random.Random(311220260503).sample(range(11000000,90000000),4)` each way on both protocols. All 192 views agreed per version. Total wait 403536 → 394784 ms. Over 1 s 42 → 52 and stale 20 → 43. Paired intervals all span zero. Worst case P2 on 21943597 V1 at 220624, 2080 ms. First reply sent 224 ms later, service including backlog 1612 ms plus 229 ms propagation, zero retries, zero ordered blocking. The retry at +1124 was already queued before it arrived.
+- `python3 "$N/rate-cut.py" low0 low24`. Candidate V1 208013443 host upload bytes and 47 waits over 1 s. V2 100178793 and five waits over 1 s. Independent 32-seed comparison under way. Default V1 and opt-in V2 remain as prescribed. No real network throughput or desktop claim.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 

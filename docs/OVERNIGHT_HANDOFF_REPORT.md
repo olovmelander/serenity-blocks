@@ -28,6 +28,8 @@ A later-collapse experiment is excluded after 61 long pauses against 50. Three n
 
 **04:57 CET.** The receiver change landed in `8511b856`. 34198 passed with three existing skips after the unchanged Odyssey group rerun. Excluded the reordered-copy experiment after 288 games per version. Two quiet reruns saw a 21–26% reduction in the time to restore visibility markers in isolation. Rematch trials agreed across all 720 views. The overall peak fell from 1968 to 1104 ms, driven by one seed. Testing longer matches.
 
+**05:14 CET.** Blind and Full Blind matched in all 48 games per version, including sampled cell durations. Ten-minute games still peaked at 1376 ms. A 768 kbps trial produced more long holds and a peak of 2080 ms. Repeating on fresh seeds before drawing conclusions. The 20 partitions and 168 host changes passed.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop
