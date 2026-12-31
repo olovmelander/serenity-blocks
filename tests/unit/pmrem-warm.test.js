@@ -3,30 +3,43 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { warmPmremPipelines } from '../../src/themes/shared/pmrem-warm.js';
 
+const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const extras = 'node_modules/three/src/renderers/common/extras';
+
 /**
  * shared/pmrem-warm.js compiles three's reflection-map pipelines ahead of a theme's first frame by
- * driving PMREMGenerator's internals (three r187: the cube-target PMREM of #34585). If an upgrade
+ * recording the real PMREMGenerator conversion on a private instance. If an upgrade
  * renames them the warm quietly does nothing (it never throws), so this test is what notices.
  */
 describe('the PMREM warm', () => {
     it('finds the PMREMGenerator internals it drives', () => {
-        const proto = THREE.PMREMGenerator.prototype;
-        for (const name of ['_setSize', '_allocateTarget', '_textureToCubemap', '_applyPMREM', '_renderCube', 'dispose']) {
-            expect(typeof proto[name], name).toBe('function');
-        }
         const generator = new THREE.PMREMGenerator({});
-        expect(generator._boxMesh?.isMesh).toBe(true); // eslint-disable-line no-underscore-dangle
-        expect(generator._cubeCamera?.children?.[0]?.isPerspectiveCamera).toBe(true); // eslint-disable-line no-underscore-dangle
-        // Every pass of a conversion goes through _renderCube, and an equirect texture is sized as
-        // the warm sizes it (three's own source, so a rename or a new draw path shows here).
-        const src = readFileSync(new URL('../../node_modules/three/src/renderers/common/extras/PMREMGenerator.js', import.meta.url), 'utf8')
-            .replace(/\r\n/g, '\n');
+        const cube = generator._cubeMapGenerator ?? generator;
+        const draw = cube === generator ? '_renderCube' : 'render';
+        expect(typeof cube[draw]).toBe('function');
+        expect(Object.hasOwn(cube, draw)).toBe(false);
+        expect(cube._boxMesh?.isMesh).toBe(true);
+        expect(cube._cubeCamera?.children?.[0]?.isPerspectiveCamera).toBe(true);
+        const src = source(`${extras}/PMREMGenerator.js`);
         expect(src).toContain('this._setSize( texture.image.width / 4 );');
-        expect(src).toContain("this._renderCube( this._getSourceTarget(), 0, material );");
-        expect(src).toContain('this._renderCube( pmremTarget, lod, this._integrationMaterial );');
-        expect(src).toContain('this._renderCube( pmremTarget, lod, this._ggxMaterial );');
-        expect(src.match(/cubeCamera\.update\(/g)).toHaveLength(2); // _renderCube's and fromScene's
-        const node = readFileSync(new URL('../../node_modules/three/src/nodes/pmrem/PMREMNode.js', import.meta.url), 'utf8');
+        expect(src).toContain('this._applyPMREM( pmremTarget );');
+        expect(src).toContain('if ( this._sourceTarget !== null ) this._sourceTarget.dispose();');
+        const owner = cube === generator ? 'this' : 'this._cubeMapGenerator';
+        if (cube === generator) {
+            expect(src).toContain('this._renderCube( this._getSourceTarget(), 0, material );');
+            expect(src.match(/cubeCamera\.update\(/g)).toHaveLength(2);
+        } else {
+            const common = source(`${extras}/CubeMapGenerator.js`);
+            expect(src).toContain('this._cubeMapGenerator.fromTexture( texture, this._getSourceTarget() );');
+            expect(common).toContain('this.render( renderTarget, 0, material );');
+            expect(common.match(/cubeCamera\.update\(/g)).toHaveLength(1);
+            expect(src.match(/cubeCamera\.update\(/g)).toHaveLength(1);
+        }
+        for (const material of ['_ggxMaterial', '_integrationMaterial']) {
+            expect(src).toContain(`${owner}.${draw}( pmremTarget, lod, this.${material} );`);
+        }
+        generator.dispose();
+        const node = source('node_modules/three/src/nodes/pmrem/PMREMNode.js');
         expect(node).toContain('renderTarget = generator.fromEquirectangular( texture, renderTarget );');
     });
 
@@ -46,13 +59,17 @@ describe('the PMREM warm', () => {
             getActiveCubeFace: () => bound.face,
             getActiveMipmapLevel: () => bound.level,
             setRenderTarget(target, face = 0, level = 0) { bound = { target, face, level }; },
-            compileAsync: async (mesh) => { compiled.push({ target: bound.target, level: bound.level, material: mesh.material.name }); },
+            async compileAsync(mesh) {
+                compiled.push({ target: bound.target, level: bound.level, material: mesh.material.name });
+            },
             render: () => { throw new Error('the warm must not draw'); },
         };
         const release = await warmPmremPipelines(renderer, { image: { width: 2048, height: 1024 } });
         expect(typeof release).toBe('function');
         // The equirect pass into the source cube; GGX and integration into the PMREM (3 rough levels).
-        expect(compiled.map((c) => c.material)).toEqual(['PMREM_equirect', 'PMREM_ggx', 'PMREM_integration']);
+        expect(compiled.map((c) => c.material)).toEqual(THREE.REVISION === '187'
+            ? ['PMREM_equirect', 'PMREM_ggx', 'PMREM_integration']
+            : ['PMREM / Equirect', 'PMREM / GGX', 'PMREM / Integration']);
         expect(compiled[0].target.isCubeRenderTarget).toBe(true);
         expect(compiled[1].target).toBe(compiled[2].target);
         expect(compiled[1].target.texture.isPMREMTexture).toBe(true);
@@ -62,9 +79,34 @@ describe('the PMREM warm', () => {
         release();
     });
 
+    it('always restores the caller and frees both temporary targets if compilation fails', async () => {
+        const original = { name: 'live' };
+        let bound = [original, 3, 2];
+        const disposed = [];
+        const renderer = {
+            backend: { isWebGPUBackend: true },
+            hasInitialized: () => true,
+            getRenderTarget: () => bound[0],
+            getActiveCubeFace: () => bound[1],
+            getActiveMipmapLevel: () => bound[2],
+            setRenderTarget(...next) { bound = next; },
+            async compileAsync() {
+                const [target] = bound;
+                target.addEventListener('dispose', () => disposed.push(target));
+                if (target.texture.isPMREMTexture) throw new Error('compile rejected');
+            },
+        };
+        expect(await warmPmremPipelines(renderer, { image: { width: 2048 } })).toBeNull();
+        expect(bound).toEqual([original, 3, 2]);
+        expect(disposed).toHaveLength(2);
+        expect(new Set(disposed).size).toBe(2);
+    });
+
     it('is released with Chiral Gold\'s runtime', () => {
-        const theme = readFileSync(new URL('../../src/themes/chiral-gold/chiral-gold-theme.js', import.meta.url), 'utf8');
-        expect(theme).toContain('this.releasePmremWarm = await warmPmremPipelines(renderer, this.world.textures.studio);');
+        const theme = source('src/themes/chiral-gold/chiral-gold-theme.js');
+        expect(theme).toContain(
+            'this.releasePmremWarm = await warmPmremPipelines(renderer, this.world.textures.studio);',
+        );
         expect(theme).toContain('this.releasePmremWarm?.();');
     });
 });
