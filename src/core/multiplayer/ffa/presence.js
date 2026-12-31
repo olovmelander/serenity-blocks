@@ -10,6 +10,7 @@ import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
 import { cancelFfaRoundRestart } from '../ffa-round-policy.js';
 import { checkRoundReceipt, retrySessionWelcomes, roundReceipt } from './round-delivery.js';
 import { retryResultCheck } from './result-confirmation.js';
+import { recordSnapshotReceipt, snapshotReceipt } from './snapshot-pressure.js';
 import { routeFfaResync } from './resync-request-handler.js';
 
 /**
@@ -134,7 +135,7 @@ export function pulseFfaSession(game, timestamp, graceSince = null) {
         const host = network.hostSteamId;
         const pending = pendingPings.get(game);
         const now = pingTimestampMs();
-        const ping = { sentAt: now, ...roundReceipt(game) };
+        const ping = { sentAt: now, ...roundReceipt(game), ...snapshotReceipt(game) };
         if (!pending || pending.host !== host || now < pending.since) {
             pendingPings.set(game, { host, since: now });
         } else if (now - pending.since >= 2 * SESSION_PULSE_MS && network.sendP2PMessage) {
@@ -156,6 +157,7 @@ export function answerPing(game, msg) {
     const sentAt = msg?.data?.sentAt;
     if (!game.isHost || game._disposed || !msg.from || !Number.isFinite(sentAt)) return;
     if (msg.data?.presenceOnly !== true) game.network.sendUnreliable?.(msg.from, MessageTypes.NET_PONG, { sentAt });
+    recordSnapshotReceipt(game, msg.from, msg.data);
     checkRoundReceipt(game, msg.from, msg.data);
 }
 

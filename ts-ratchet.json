@@ -65,6 +65,7 @@
     "src/core/multiplayer/ffa/round-delivery.js",
     "src/core/multiplayer/ffa/session-teardown.js",
     "src/core/multiplayer/ffa/snapshot-codec.js",
+    "src/core/multiplayer/ffa/snapshot-pressure.js",
     "src/core/multiplayer/hot-potato.js",
     "src/core/multiplayer/lobby-entry.js",
     "src/core/multiplayer/lobby-type.js",

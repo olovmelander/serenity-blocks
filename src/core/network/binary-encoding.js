@@ -25,6 +25,20 @@ const DEFAULT_GARBAGE_COLOR = COLORS.GARBAGE || '#808080';
 const snapshotCapacity = (playerCount) => 64 + playerCount * 8192;
 
 /**
+ * Deltas address seats by index. Any change of membership or order needs
+ * a reliable full snapshot, even when the sender is pacing updates.
+ * @param {BinaryStateSnapshotV7} current
+ * @param {BinaryStateSnapshotV7} baseline
+ */
+export function canEncodeDeltaSnapshot(current, baseline) {
+    if (!baseline || !current || current.players.length !== baseline.players.length) return false;
+    for (let i = 0; i < current.players.length; i++) {
+        if (current.players[i].steamId !== baseline.players[i].steamId) return false;
+    }
+    return true;
+}
+
+/**
  * Binary Encoder for game state snapshots
  */
 export class BinaryEncoder {
@@ -109,19 +123,7 @@ export class BinaryEncoder {
      * @returns {ArrayBuffer|null}
      */
     encodeDeltaSnapshot(current, baseline) {
-        if (!baseline || !current) return null;
-
-        // 1. Validation: Player list must be identical for index-based delta
-        if (current.players.length !== baseline.players.length) return null;
-
-        // Sort both to ensure order matches (deterministic)
-        // Note: Assuming input arrays are already sorted or consistently ordered by steamId
-        // We do a quick check of SteamIDs to verify match
-        for (let i = 0; i < current.players.length; i++) {
-            if (current.players[i].steamId !== baseline.players[i].steamId) {
-                return null; // Player mismatch, force full snapshot
-            }
-        }
+        if (!canEncodeDeltaSnapshot(current, baseline)) return null;
 
         const playerCount = current.players.length;
         const view = this._takeWriter(playerCount);

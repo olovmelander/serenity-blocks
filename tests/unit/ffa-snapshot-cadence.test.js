@@ -5,6 +5,7 @@ import { PROTOCOL_V1, PROTOCOL_V2 } from '../../src/core/network/protocol-versio
 import { BinaryEncoder } from '../../src/core/network/binary-encoding.js';
 import { SteamNetworking } from '../../src/core/steam/steam-networking.js';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
+import { answerPing, pulseFfaSession } from '../../src/core/multiplayer/ffa/presence.js';
 
 function hostWithStationaryBoard() {
     const player = {
@@ -213,5 +214,168 @@ describe('host broadcast representations', () => {
         } finally {
             warn.mockRestore();
         }
+    });
+});
+
+describe('shared snapshot pressure', () => {
+    afterEach(() => vi.useRealTimers());
+
+    function session(count = 4) {
+        vi.useFakeTimers();
+        const { game, player } = hostWithStationaryBoard();
+        Object.assign(game, {
+            players: new Map(Array.from({ length: count }, (_, i) => [`P${i}`, { ...player }])),
+            localPlayerId: 'P0',
+            roundGeneration: 3,
+            migrationEpoch: 1,
+            _peerLocalSimEnabled: true,
+        });
+        Object.assign(game.network, {
+            sendUnreliable: vi.fn(),
+            lastKeyframeSnapshot: {},
+            fullSnapshotIntervalMs: 250,
+            lastFullSnapshotAt: 0,
+        });
+        game.broadcastGameState();
+        const initial = game.snapshotSeq;
+        const report = (from, data = {}) => answerPing(game, {
+            from,
+            data: {
+                sentAt: 1, roundGeneration: 3, resultStage: 0, viewEpoch: 1, seenSnapshot: initial, ...data,
+            },
+        });
+        const held = (age = 35) => {
+            game.network.lastFullSnapshotAt = performance.now() - age;
+            game.broadcastGameState();
+            return game.network.broadcastSnapshot.mock.lastCall[2].holdDelta === true;
+        };
+        return { game, report, held };
+    }
+
+    function advanceBoards(game, ms) {
+        const seen = game.snapshotSeq;
+        for (let n = 0; n < 2; n++) {
+            vi.advanceTimersByTime(35);
+            game.broadcastGameState();
+        }
+        vi.advanceTimersByTime(ms - 70);
+        return seen;
+    }
+
+    it.each([0, 1])('keeps the first attack after a quiet second with %i newer boards', (count) => {
+        const { game, report, held } = session();
+        vi.advanceTimersByTime(1000);
+        if (count) game.broadcastGameState();
+        for (const id of ['P1', 'P2', 'P3']) report(id);
+        expect(held()).toBe(false);
+    });
+
+    it('uses the existing guest ping and omits feedback outside active peer simulation', () => {
+        const { game } = session();
+        game.isHost = false;
+        Object.assign(game.network, { hostSteamId: 'H', sessionProtocolVersion: PROTOCOL_V1 });
+        const pulse = (sessionGame = game) => {
+            pulseFfaSession(sessionGame, 0);
+            return game.network.sendUnreliable.mock.lastCall[2];
+        };
+        expect(pulse()).toMatchObject({ seenSnapshot: game.snapshotSeq, viewEpoch: 1, roundGeneration: 3 });
+        expect(game.network.sendUnreliable).toHaveBeenCalledTimes(1);
+        for (const patch of [
+            { isSpectator: true }, { _fixedTickEnabled: true }, { _peerLocalSimEnabled: false },
+            { gamePhase: 'finished' }, { snapshotSeq: 0 }, { players: new Map() },
+        ]) {
+            expect(pulse({ ...game, ...patch })).not.toHaveProperty('seenSnapshot');
+        }
+    });
+
+    it('requires a current majority of distinct guests and expires without fresh progress', () => {
+        const { game, report, held } = session(8);
+        advanceBoards(game, 1100);
+        report('P1');
+        report('P1');
+        report('P0');
+        report('watch');
+        report('P2', { viewEpoch: 0 });
+        report('P3', { roundGeneration: 4 });
+        report('P4', { seenSnapshot: game.snapshotSeq + 1 });
+        report('P5', { seenSnapshot: 1 });
+        game.players.get('P6').isDisconnected = true;
+        report('P6');
+        report('P7', { seenSnapshot: undefined });
+        report('P2');
+        report('P3');
+        expect(held()).toBe(false);
+        report('P4');
+        expect(held()).toBe(true);
+        vi.advanceTimersByTime(2000);
+        for (const id of ['P1', 'P2', 'P3', 'P4']) report(id);
+        vi.advanceTimersByTime(1200);
+        expect(held()).toBe(false);
+    });
+
+    it('does not turn moderate round-trip jitter into shared upload pressure', () => {
+        const { game, report, held } = session();
+        const previous = game.snapshotSeq;
+        advanceBoards(game, 810);
+        report('P2', { seenSnapshot: previous });
+        report('P3', { seenSnapshot: previous });
+        vi.advanceTimersByTime(270);
+        expect(held(250)).toBe(false);
+        report('P1', { seenSnapshot: advanceBoards(game, 540) });
+        vi.advanceTimersByTime(35);
+        expect(held()).toBe(false);
+    });
+
+    it('can react to a late majority in the same pulse after the first guests looked current', () => {
+        const { game, report, held } = session(8);
+        advanceBoards(game, 1100);
+        expect(held(250)).toBe(false);
+        for (const id of ['P1', 'P2', 'P3']) report(id, { seenSnapshot: game.snapshotSeq });
+        for (const id of ['P4', 'P5', 'P6']) report(id);
+        expect(held()).toBe(false);
+        report('P7');
+        expect(held()).toBe(true);
+    });
+
+    it('does not count staggered replies from one moderate pulse as sustained delay', () => {
+        const { game, report, held } = session(8);
+        advanceBoards(game, 550);
+        for (const id of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']) {
+            report(id);
+            vi.advanceTimersByTime(15);
+        }
+        expect(held()).toBe(false);
+    });
+
+    it.each(['roundGeneration', 'migrationEpoch'])('forgets pressure on a new %s', (key) => {
+        const { game, report, held } = session();
+        advanceBoards(game, 1200);
+        report('P1');
+        report('P2');
+        expect(held()).toBe(true);
+        game[key] += 1;
+        expect(held()).toBe(false);
+    });
+
+    it('requires sustained moderate delay, keeps intermediate updates and restores full cadence', () => {
+        const { game, report, held } = session();
+        const all = (seenSnapshot) => {
+            for (const id of ['P1', 'P2', 'P3']) report(id, { seenSnapshot });
+        };
+        all(advanceBoards(game, 600));
+        expect(held()).toBe(false);
+        vi.advanceTimersByTime(200);
+        expect(held()).toBe(false);
+        all(advanceBoards(game, 600));
+        expect(held()).toBe(true);
+        vi.advanceTimersByTime(40);
+        expect(held(75)).toBe(false);
+        for (let i = 0; i < 6; i++) {
+            vi.advanceTimersByTime(1000);
+            expect(held(250)).toBe(false);
+            all(game.snapshotSeq);
+        }
+        vi.advanceTimersByTime(35);
+        expect(held()).toBe(false);
     });
 });
