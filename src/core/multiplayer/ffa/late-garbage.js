@@ -36,6 +36,8 @@ const partialSettles = new WeakMap();
 // A single at lock can be followed by a second single when the queue settles.
 // Remember counts before insertion for this combo only, never on a pooled piece.
 const splitSingles = new WeakMap();
+// All rows spent on a predicted counter, before the next deal.
+const counteredRows = new WeakMap();
 // A one-cell fall through two aligned holes can clear the newer row.
 const sharedHoles = new WeakMap();
 // A counter from our previous lock can arrive during the next flash.
@@ -121,7 +123,66 @@ export function rememberSpawnRow(game, player, rows) {
 export function clearLateComparison(player) {
     unconfirmed.delete(player);
     consumedAhead.delete(player);
+    counteredRows.delete(player);
     if (announcements.get(player)?.grid) announcements.delete(player);
+}
+
+/**
+ * A local report can reach the host after it has already inserted the queue.
+ * Record only a whole, known cancellation with excess lines. A self notice
+ * and two authoritative boards must independently confirm the opposite order.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} player
+ * @param {any[]} rows
+ * @param {Record<string, any>} attack
+ */
+export function rememberCounteredRows(game, player, rows, attack) {
+    const board = player.gameState;
+    counteredRows.delete(player);
+    if (game.isHost || !board.isProcessingPhysics || !game._garbageIdempotentEnabled || !game._garbageDrainAll
+        || game.matchConfig?.attackStyle !== 'standard' || game._desyncCount || game.resyncInputFrozen
+        || player.crowdStamps || attack.cleanMasks?.length || !Array.isArray(attack.holeMasks)
+        || attack.holeMasks.length <= rows.length || board.piecesPlaced < 1
+        || rows.length !== game._peerConsumedBursts?.size || !completeQueue(game, rows)) return;
+    counteredRows.set(player, {
+        host: game.network.hostSteamId,
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch,
+        life: player._respawnSeq,
+        placement: board.piecesPlaced,
+        attack: game._attackSeq,
+        input: game.inputSequence,
+        masks: attack.holeMasks.slice(),
+        rows: rows.map((row) => ({ ...row })),
+        prior: copyPieces(board),
+    });
+}
+
+/**
+ * Both sides of the intervening drop must report the original clear and
+ * the same uncancelled reply, with no newer input, attack or life.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ * @param {Record<string, any>} view
+ * @param {Record<string, any>} counter
+ */
+function sameCounterTurn(game, state, player, view, counter) {
+    const board = player.gameState;
+    return !game.isHost && game.gamePhase === 'playing' && state.gamePhase === 'playing'
+        && !game.resyncInputFrozen && !game._fixedTickEnabled && !game._pendingRoundStart && !game._desyncCount
+        && game.joinState === JOIN_LIFECYCLE_STATES.LIVE && !predatesRespawn(player, state)
+        && game.matchConfig?.garbageCancellation === 'full' && game.matchConfig.attackStyle === 'standard'
+        && game._garbageIdempotentEnabled && game._garbageDrainAll
+        && counter.host === game.network.hostSteamId && counter.round === game.roundGeneration
+        && counter.epoch === game.migrationEpoch && counter.life === player._respawnSeq
+        && counter.reply === game.inputSequence && counter.attack + 1 === state.attackSeq
+        && view.seat?.reported === counter.placement && board.piecesPlaced === counter.placement + 2
+        && player.isAlive && !player.awaitingSpawn && view.isAlive && !view.awaitingSpawn
+        && view.currentPiece && !view.interruptedClear && !view.blind?.cells?.length
+        && !view.blind?.pieceTicks && board.currentPiece && !board.isGameOver
+        && !board.isProcessingPhysics && !board.isGrounded && !board.blind?.pieceTicks && !hasBlindCells(board)
+        && view.garbagePending === 0 && view.garbageEntries?.length === 0 && player.garbageQueue?.entries?.length === 0;
 }
 
 /** @param {Record<string, any>} game @param {Record<string, any>} msg */
@@ -144,6 +205,17 @@ export function rememberLateAttack(game, msg) {
         // Keep the mask for comparison only. Never enqueue a self attack.
         if (!data.targets.length || data.targetCount !== data.targets.length
             || !data.targets.every((id) => id !== game.localPlayerId && game.players.has(id))) return;
+        const counter = counteredRows.get(player);
+        if (counter) {
+            if (data.attackSeq !== counter.attack + 1 || data.rawLines !== masks.length
+                || data.cancelledLines !== 0 || counter.masks.length !== masks.length
+                || !masks.every((mask, i) => mask === counter.masks[i]) || counter.reply !== undefined
+                || board.piecesPlaced !== counter.placement + 2 || !board.currentPiece) {
+                counteredRows.delete(player);
+            } else {
+                counter.reply = game.inputSequence;
+            }
+        }
         if (!board.currentPiece) {
             const rows = player.garbageQueue?.entries;
             if (board.isProcessingPhysics && board.comboState?.depth === 0 && data.attackSeq === game._attackSeq + 1
@@ -288,6 +360,22 @@ export function observeConsumedBurst(game, state, player, view) {
         return;
     }
     if (!queued.length) {
+        const counter = counteredRows.get(player);
+        if (counter && player.gameState.piecesPlaced >= counter.placement + 2) {
+            counteredRows.delete(player);
+            // Do not commit the first replay. The next frame must also
+            // acknowledge the drop and reproduce the complete lifted well.
+            if (counter.prior && sameCounterTurn(game, state, player, view, counter)
+                && view.piecesPlaced === counter.placement + 1 && view.lastInputSeq >= counter.input
+                && counter.attack === game._attackSeq && game._peerConsumedBursts?.size === counter.rows.length
+                && counter.rows.every((row) => game._peerConsumedBursts.has(garbageBurstKey(row)))
+                && replayLiftBeforeDrop(game, state, player, view, counter)) {
+                counter.prior = null;
+                counter.snapshot = state.snapshotSeq;
+                counter.combo = player.gameState.comboState;
+                counteredRows.set(player, counter);
+            }
+        }
         observeSkippedQueue(game, state, player, view);
         return;
     }
@@ -836,16 +924,18 @@ function matchesNextSpawn(game, board, view, trial, ack) {
  * @param {Record<string, any>} state
  * @param {Record<string, any>} player
  * @param {Record<string, any>} view
+ * @param {Record<string, any>|null} [counter]
  */
-function replayLiftBeforeDrop(game, state, player, view) {
+function replayLiftBeforeDrop(game, state, player, view, counter = null) {
     const board = player.gameState;
     const combo = board.comboState;
     const saved = partialSettles.get(combo);
-    const rows = player.garbageQueue?.entries;
+    const rows = counter?.rows ?? player.garbageQueue?.entries;
     const pose = view.currentPiece;
     if (!combo || !rows?.length || !game._garbageDrainAll || !game._garbageIdempotentEnabled || game._desyncCount
         || view.garbagePending !== 0 || view.garbageEntries?.length !== 0
-        || game.matchConfig?.garbageCancellation !== 'disabled' || game.matchConfig?.attackStyle !== 'standard'
+        || (counter ? Boolean(saved) : game.matchConfig?.garbageCancellation !== 'disabled')
+        || game.matchConfig?.attackStyle !== 'standard'
         || game.matchConfig.minAttackLines !== MIN_ATTACK_LINES_DEFAULT || game.matchConfig.attackRules
         || player.crowdStamps || !board.disableLevelProgression || board.lockBonusPolicy !== 'legacy-max'
         || board.lines !== view.lines || board.score !== view.score + 50
@@ -875,7 +965,7 @@ function replayLiftBeforeDrop(game, state, player, view) {
             || saved.placement !== view.piecesPlaced || state.attackSeq !== game._attackSeq + 1
             || board.lines !== saved.lines + 2 || game._peerConsumedBursts?.size !== saved.rows.length
             || !saved.rows.every((row) => game._peerConsumedBursts.has(garbageBurstKey(row)))) return false;
-    } else if (game._peerConsumedBursts?.size !== 0 || state.attackSeq !== game._attackSeq) return false;
+    } else if (!counter && (game._peerConsumedBursts?.size !== 0 || state.attackSeq !== game._attackSeq)) return false;
     const pending = saved ? [...saved.rows, rows[0]] : rows;
     if (!completeQueue(game, pending)) return false;
 
@@ -896,7 +986,11 @@ function replayLiftBeforeDrop(game, state, player, view) {
     const prior = {
         ...view, grid, score: before.score, lines: before.lines,
     };
-    if (game._peerBoardHistory?.compare(prior) !== 'agree') return false;
+    const verdict = game._peerBoardHistory?.compare(prior);
+    if (counter) {
+        // The entire lock may have taken place between two snapshots.
+        if (verdict === 'differ' || !sameWell(grid, rebuildBoardGridFromPieces(counter.prior))) return false;
+    } else if (verdict !== 'agree') return false;
     const host = saved
         ? replayGarbage(before, pending, { clears: 2, response: saved.response })
         : replayGarbage(before, pending, { liftOnly: true });
@@ -924,6 +1018,12 @@ function replayLiftBeforeDrop(game, state, player, view) {
     if (!lifted || result.some((row) => row.every(Boolean)) || !sameWell(result, lifted.boardGrid)
         || !matchesNextSpawn(game, board, view, lifted, drop.seq)) return false;
 
+    if (counter) {
+        // Preserve the host order too. On its board, the incoming rows
+        // were inserted before the lock, not after it.
+        counter.after = { grid: result, lockedPieces: final };
+        return true;
+    }
     // Keep the host's original body identities, including the offset of
     // the second burst. The real drop remains outstanding until its ACK.
     partialSettles.delete(combo);
@@ -1203,13 +1303,23 @@ export function tryPeerBoardRepair(game, state, view) {
     // With cancellation the notice alone cannot prove which rows survived.
     // Require the host to have consumed our known queue on a non-clearing
     // lock, then verify every cell and the falling piece on a later frame.
-    if (!confirmed && game.matchConfig?.garbageCancellation === 'full') return false;
+    let counter = null;
+    if (!confirmed && game.matchConfig?.garbageCancellation === 'full') {
+        counter = counteredRows.get(player);
+        counteredRows.delete(player);
+        if (!counter?.after || !sameCounterTurn(game, state, player, view, counter)
+            || counter.snapshot !== game.snapshotSeq || counter.combo !== board.comboState
+            || counter.reply !== view.lastInputSeq || state.attackSeq !== game._attackSeq
+            || game._peerConsumedBursts?.size !== 0 || view.lines !== board.lines
+            || view.piecesPlaced !== board.piecesPlaced
+            || !completeQueue(game, counter.rows, counter.attack)) return false;
+    }
     // With a newer queue, the latest notice may describe rows still pending.
     // Replay only the prior queue, even when both attacks look identical.
     const pending = view.garbageEntries;
     if (!Array.isArray(pending) || (pending.length && !replacedQueue(game, state, queued, pending))) return false;
     let extra = null;
-    if (!pending.length) extra = confirmed ? ahead.rows : announcedRows(game, state, player, view);
+    if (!pending.length) extra = confirmed ? ahead.rows : counter?.rows ?? announcedRows(game, state, player, view);
     // A snapshot can have shown only the first of several consumed bursts.
     let rows = queued?.length === 0 ? extra : queued;
     if (queued?.length && extra && game._garbageDrainAll && queued.at(-1)?.isLastInBurst
@@ -1269,6 +1379,10 @@ export function tryPeerBoardRepair(game, state, view) {
         if (settle || pending.length || rows !== queued || rows?.length !== 1) return false;
         trial = survivingRow(game, state, player, view, rows);
         if (!trial || !sameWell(trial.boardGrid, view.grid)) return false;
+    }
+    if (counter) {
+        if (!sameWell(trial.boardGrid, counter.after.grid)) return false;
+        restoreBoardState(trial, counter.after, { adoptBoard: true });
     }
     if (!matchesPredictedPose(view, piece, trial, game.inputHistory, gap)) return false;
 

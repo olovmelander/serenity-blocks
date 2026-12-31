@@ -10,7 +10,7 @@ import { isHotPotatoConfig, potatoRoute } from '../hot-potato.js';
 import { clearBlind, takeSpawnBlinds } from '../../blind.js';
 import { emitMultiplayerEvent, MULTIPLAYER_EVENTS } from '../../../events/multiplayer-events.js';
 import { VERSUS_GARBAGE_OPTIONS } from '../versus-rules.js';
-import { finishCrossedClear, rememberSpawnRow } from './late-garbage.js';
+import { finishCrossedClear, rememberCounteredRows, rememberSpawnRow } from './late-garbage.js';
 import { cancelIncomingLines, drainAllLineBursts, garbageBurstKey } from './garbage-helpers.js';
 
 /**
@@ -48,7 +48,8 @@ export function insertPendingGarbage(game, steamId) {
 
     // Log all entries in burst to debug attackerId
     burst.forEach((entry, idx) => {
-        game._logGarbage(`  Entry ${idx}: type=${entry.type}, attackerId=${entry.attackerId || 'MISSING'}, color=${entry.color}`);
+        const id = entry.attackerId || 'MISSING';
+        game._logGarbage(`  Entry ${idx}: type=${entry.type}, attackerId=${id}, color=${entry.color}`);
     });
 
     // Whose rows these are (logs only). The frag goes to the holder of the player's frag
@@ -167,7 +168,13 @@ export function predictLocalCounter(game, steamId, summary) {
         // Only the host advances the potato or awards a new target.
         if (route !== 'holder') return;
     }
-    if (cancel) cancelIncomingLines(garbageQueue, lines, remember);
+    if (cancel) {
+        const queued = garbageQueue.entries;
+        const removed = cancelIncomingLines(garbageQueue, lines, remember);
+        if (!potato && removed && removed === queued.length && removed < lines) {
+            rememberCounteredRows(game, player, queued, attack);
+        }
+    }
 }
 
 /**

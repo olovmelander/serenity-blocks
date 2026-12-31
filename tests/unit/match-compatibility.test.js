@@ -110,9 +110,10 @@ const PINNED = {
     protocols: ['1.0.0', '2.0.0'],
     sidecarVersion: 1,
     sidecarFields: '74f258d1d2b88e25',
-    // Version 19 still shares host rules and messages. Faster removal of stale
-    // blind markers preserves the restored cells, piece times and clock.
-    versusRules: '0cb630de4c67aa0c',
+    // Version 19 still shares host rules and messages. predictLocalCounter
+    // records rows on guests only, after the same cancellation. Older guests
+    // recover via the existing snapshot when the host inserted them first.
+    versusRules: 'e493c3ad63f03c43',
     ruleFixtures: '9b08f8be44d04a50',
 };
 

@@ -1,8 +1,11 @@
 import {
     afterEach, beforeEach, expect, it, vi,
 } from 'vitest';
+import { replaceActivePiece } from '../../src/core/active-piece.js';
 import { rebuildBoardGridFromPieces } from '../../src/core/board.js';
-import { applyGarbage, restoreBoardState } from '../../src/core/game.js';
+import { applyGarbage, restoreBoardState, spawnPiece } from '../../src/core/game.js';
+import { bitsToColumns, columnsToMask } from '../../src/core/garbage.js';
+import { predictLocalCounter } from '../../src/core/multiplayer/ffa/garbage-insert.js';
 import { VERSUS_GARBAGE_OPTIONS } from '../../src/core/multiplayer/versus-rules.js';
 import { rememberLateAttack } from '../../src/core/multiplayer/ffa/late-garbage.js';
 import { checkPeerBoardAgreement } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
@@ -1200,4 +1203,106 @@ it.each([
     peer.syncFromHost(frame());
     expect(recover).toHaveBeenCalledTimes(1);
     expect(local.boardGrid).toEqual(before);
+});
+
+async function predictedCounter(change) {
+    // At the end of the first clear the peer spends three rows and
+    // reports four. The host inserted all three before the next deal.
+    session.wire.dropOutgoing = host.localPlayerId;
+    host.matchConfig.garbageCancellation = 'full';
+    peer.matchConfig.garbageCancellation = 'full';
+    const masks = [896, 4, 256, 1];
+    const incoming = [...rows('P2', 1, [1, 1]), ...rows('P3', 2, [1])];
+    peer._attackSeq = 2;
+    peer.getLocalPlayer().garbageQueue.enqueue(incoming);
+    for (const board of [local, remote]) replaceActivePiece(board);
+    local.isProcessingPhysics = true;
+    predictLocalCounter(peer, 'P1', {
+        depth: 5, complexity: 3, holeMask: masks.map((bits) => columnsToMask(bitsToColumns(bits))),
+    });
+    local.isProcessingPhysics = false;
+    expect(peer._peerConsumedBursts.size).toBe(3);
+    expect(peer.getLocalPlayer().garbageQueue.entries).toHaveLength(0);
+    applyGarbage(remote, incoming, VERSUS_GARBAGE_OPTIONS);
+    for (const board of [local, remote]) spawnPiece(board);
+    seat._lastReportedClear = { round: 1, placement: 1 };
+    host._attackSeq = 3;
+    peer.sendInput('move', { direction: -1 });
+    peer.sendInput('drop', { type: 'hard' });
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local.piecesPlaced).toBe(3);
+    const before = frame();
+    expect(view(before).piecesPlaced).toBe(2);
+    expect(view(before).seat.reported).toBe(1);
+    const echo = notice('P1', ['P2', 'P3'], 3, 1);
+    Object.assign(echo.data, {
+        rawLines: 4, cancelledLines: 0, totalLines: 4, lineMasks: masks,
+    });
+    change?.(echo, view(before));
+    if (echo.data) rememberLateAttack(peer, echo);
+    peer.syncFromHost(before);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(remote.piecesPlaced).toBe(3);
+    expect(remote.score).toBe(local.score);
+    expect(remote.boardGrid).not.toEqual(local.boardGrid);
+    return frame();
+}
+
+it('restores a predicted cancellation after the host proves both sides of the intervening drop', async () => {
+    const state = await predictedCounter();
+    const recover = vi.spyOn(peer, '_requestResync');
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const { currentPiece, score, dropCounter } = local;
+    const cursor = local.randomGenerator.getState();
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(recover).not.toHaveBeenCalled();
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.score).toBe(score);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(local.randomGenerator.getState()).toBe(cursor);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    const order = (board) => board.lockedPieces.map((piece) => piece.pieceId);
+    expect(order(local)).toEqual(order(remote));
+    expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    dropAtColumn(peer, 5);
+    await advanceFrames(vi, session.wire, 160);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.score).toBe(remote.score);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['no host notice', (echo) => { delete echo.data; }],
+    ['a partial cancellation', (echo) => { echo.data.cancelledLines = 1; }],
+    ['a different response', (echo) => { echo.data.lineMasks[2] = 4; }],
+    ['a different attack', (echo) => { echo.data.attackSeq++; }],
+    ['a different host', (echo) => { echo.from = 'P2'; }],
+    ['a different clear', (_, v) => { v.seat.reported++; }],
+    ['an incomplete first well', (_, v) => { v.grid.at(-1)[0] = null; }],
+    ['a changed tap', () => { peer.inputHistory.at(-2).data.direction = 1; }],
+    ['a forgotten row', () => { peer._peerConsumedBursts.clear(); }],
+    ['a duplicate notice', (echo) => { rememberLateAttack(peer, echo); }],
+    ['a different deal', (_, v) => { v.pieceCursor++; }],
+    ['a stale migration', (echo) => { echo.data.migrationEpoch--; }],
+    ['a pending drop', null, (v) => { v.lastInputSeq--; }],
+    ['a changed color', null, (v) => { v.grid.at(-1)[0].color = '#aabbcc'; }],
+    ['a new attack', null, (_, state) => { state.attackSeq++; }],
+    ['a new life', null, () => { peer.getLocalPlayer()._respawnSeq++; }],
+])('leaves a predicted cancellation to exact recovery with %s', async (_, prior, change) => {
+    const state = await predictedCounter(prior);
+    change?.(view(state), state);
+    const before = structuredClone(local.boardGrid);
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    peer.syncFromHost(frame());
+    peer.syncFromHost(frame());
+    expect(record.mock.calls.some(([name]) => name === 'late_garbage_applied')).toBe(false);
+    expect(local.boardGrid).toEqual(before);
+    expect(recover).toHaveBeenCalledTimes(1);
 });
