@@ -12,6 +12,8 @@ CPU optimization under verification. The same 13634 board comparisons reduced ro
 
 **01:19 CET trials.** The hard-drop prototype matched 381 host locks. Combined simulated waiting fell by 15.1% since session start and holds over one second fell from 69 to 49. Stale inputs rose 148 → 175 with wide uncertainty. The audit records two rejections where the fastest packet arrived after the gravity lock. A shared-hole regression is under separate verification. A Rainbark timing test missed its limit by 4.18 ms under load. All 114 timing tests passed in isolation. A separate chapter 7 fingerprint mismatch did not recur in five isolated repeats. N6 totals including these reruns are 34128 passing and three existing skips. Both original failures remain in the audit.
 
+**01:47 CET.** Production build and post-build checks passed for the CPU work. The full suite is running. The next prototype matches all three stages of a cascade and removed a 1360 ms pause on its original connection. A later attack still caused a 656 ms pause. Wider evidence is pending.
+
 ---
 
 ## 30 December 2026 · Incoming rows during a hard drop

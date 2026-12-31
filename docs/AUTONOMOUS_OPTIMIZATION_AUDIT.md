@@ -3,7 +3,7 @@
 ## 30–31 December 2026 · Overnight multiplayer responsiveness
 
 - Start 2026-12-30T23:21:39+01:00, Europe/Stockholm. Fixed deadline **2026-12-31T08:00:00+01:00**, 07:00 UTC. Final verification by 06:30 CET.
-- Phase 2, 01:29 CET, 6 h 31 min remaining. Last verified code commit `9b896f5b`. N4 in checkout. Check `N4-ci/validate.log`, `python3 "$N/checksuite.py" N4`, `N4.sha`, `N4.patch` and staged changes before commit. N7 in `$N/ordinary-clean`, N8 in `$N/splits-clean`. Test cumulative changes and keep separate commits.
+- Phase 2, 01:47 CET, 6 h 13 min remaining. Last verified code commit `9b896f5b`. N4 in checkout. Full suite running. Check `N4-ci/validate.log`, `python3 "$N/checksuite.py" N4`, `N4.sha`, `N4.patch` and staged diff before commit. N7 in `$N/ordinary-clean`, N8 in `$N/splits-clean`, N9 in `$N/chain`. Review the 160-link N8 comparison in `$N/pass8` when complete. Keep separate commits.
 - Clean start on `codex/serenity-smoothness-2026-12-30` at `0e960b9c4844ebebc71c47fcb5db4026014fcfb1`. No staged, unstaged or untracked work. Last verified code before this session `51c86215`. Keep commits local.
 - Recovery instructions. Check the latest commits, status and staged diff. Use `/workspace/night-1231` for the working measurements. The original kit is `/workspace/Serenity-Blocks-Crossed-Clear-2026-12-30.zip`. Retain the deadline after resuming.
 
@@ -25,6 +25,8 @@
 | N4 | CPU, ffa/peer-board-agreement.js | 12168 record writes for 13634 calls on a live trace | A, low | Reuse unchanged masks and skip redundant writes. Verify all cells, short grids, recency and round changes | Full regression in progress |
 | N7 | Ordinary hard drop, ffa/late-garbage.js | P1 on 449434957 at 46840 ms held for 1120 ms when a row crossed the previous lock | A, high | Require both event orders, known queue, full board, counters, preview and landing | 381 primary, 14 cross and 12 mixed games verified |
 | N8 | Split attack with one settle, ffa/late-garbage.js | P2 on 888754938 at 78920 ms held for 1312 ms. Only 36 spent locally, both 36 and 37 spent remotely | A, high | Check the surviving garbage colour and verify a single settle on both orders | Reproduced, isolated proof and test only |
+| N9 | Multi-stage cascade, ffa/late-garbage.js | P3 at 62328 on 1794885. Same three clear waves, 1360 ms of waiting after three retries | A, high | Compare all waves, host echo, score, cells and next piece. Require every real credit | Isolated pilot only |
+| N10 | Self echo during a hard drop, ffa/late-garbage.js | Follow-up 656 ms wait when attack 30 was followed by the guest’s attack 31 | A, high | Require the echoed action, exact previous drop and the real pending row. No inference from sequence alone | Investigate |
 
 ### Session history
 
@@ -57,6 +59,9 @@
 
 - 01:19–01:27. Verified `470c2750`. The N6 remainder (1759 files) had one failure in the unmodified `odyssey-chapter-build-slicing.test.js:118`, chapter 7 hash 1ccb7e07 versus 70c260de. Kept the full output and all assertions. All 114 timing tests then passed without other workloads. Five independent runs of the complete chapter slicing file passed all 15 tests, 10.97/11.12/10.75/10.17/9.94 s. Cause unknown. See `n6confirm.py`, which checks file coverage, the original two failures and the isolated passes. Overall 34126 first-pass successes plus both recovered cases = 34128 passing, three existing skips, all 1765 files. No theme code, timing limits or expected hashes changed. Committed `9b896f5b` after rechecking hashes and staged diff. Confirmed clean status.
 - 01:27–01:29. Applied N4 after the saved comparison. Clean scoped lint, 432 focused tests, type check, identical offline replay and static gates. Run timing-sensitive tests and chapter slicing in the single-worker group ahead of other work from now on. Fixed line wrapping in the N7 and N8 scratch copies, added N4 and verified isolated lint. 36 cross-configuration games against N7 agreed on all 144 published views. 14 more hard-drop proofs and 15 more complete flashes matched, active time 155760 → 146160 ms (within 10%), stale 720 → 725. Both directions of both protocols matched guest behaviour in the 12 mixed games, including eight rematches.
+
+- 01:29–01:47. Verified checkpoint `92e0adce`. N4 passed type and lint ratchets, deterministic replays, static gates, build (Vite 51.26 s), boot (12 / 1249 KB), IP and Pages checks. Timing group with Odyssey and both heavy assets passed, rest in progress. Verified the N4 source hashes and patch. N8 comparison against N7 is running with 115 links completed at 01:47. Both changed links so far had a verified shared-hole correction. The extra observer reads back the guest and actual host piece identities, shapes, colours and positions, scores, previews, placement and ACK.
+- 01:33–01:40. Reproduced the N9 tail and the separate N10 follow-up. Single new test requested recovery before N9, then passed on the trial. Corrected scratch lint issues. 168 tests in the crossed-garbage file passed including 16 new ones. No change to the checkout. Hardware, Steam and real input timing remain unverified.
 
 ### N1 · The guest already dropped when the host inserted two bursts
 
@@ -98,6 +103,11 @@ The guest was dropping before the host received its commands. The host had alrea
 
 - P2 on 888754938. At snapshot 2103 both sides had 46 lines, 21435 points, the same piece and the same 380 commands. The guest had spent 36 only. The host had also spent 37. A loose cell fell through the same hole and removed the lower row of the two. The previous approach tried to insert the yellow row from 37. The host actually kept the red row from 36. Found 31 earlier N1 disagreements with equal scores and a pair of consecutive attacks visible in the preceding samples. Eleven had the same hole, nine of those had no outstanding inputs.
 - Isolated experiment. Require the known pair on the prior matching placement, acknowledgment of that same hard drop, exactly one spent and one queued row, complete matching score, level, pose, preview, RNG, grouped cells and colour after a lift with no extra credit. Try the existing replay first. Normal play performs no extra board copy. Original unit case requested recovery. Trial restored the correct row with all 26 piece shapes, identities, positions and colours identical to the host, differing only in metadata on the survivor. The first 46 samples were unchanged. Pilot wait 19536 → 11424 ms, maximum 1312 → 656 ms. Rechecked the final guards with the original control and with N7, same first 46 samples. On top of N7 wait 16544 → 10368 ms and maximum 1312 → 592 ms. The shared-hole observer compares the actual host after insertion, including the raw piece IDs and colours.
+
+### N9 · Several clear waves from a single lock
+
+- `QA_CPU=2 bash "$N/probe9-save" "$N/splits-clean" 1794885 62328 P3 base9`, then same arguments with `"$N/chain"` and `trial9`. At snapshot 1598 the host had already spent attack 28. The guest received its own attack 29 during the following flash. The host began sending after 144 ms. The returning packet took 1215 ms after three retries. The earlier proof accepted a single wave only and required the incoming queue to end at the latest global sequence.
+- `node "$N/chain-inspect.mjs" base9 1598` replayed both orders at 1925 points each, including 275, 495 and 1155 points per wave, identical outgoing hole masks and final grids. The isolated proof waits for all three credits. First 52 observations identical before the correction, no change to animation or input. Original 1360 ms pause disappeared. Total on this link 18256 → 14176 ms and maximum 1360 → 1040 ms, zero stale commands both versions. A later incoming row still caused a separate 656 ms stall at 63112. Do not conflate this one connection with broader results.
 
 ## 30 December 2026 · Incoming rows during a hard-drop clear
 
