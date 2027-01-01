@@ -42,17 +42,19 @@ Linux, four cores of CPU quota, Node 24.22.3, npm 11.19.1, Chromium 156.0.8078.7
 | `b1e282c1`, `900f8e91` · A | Desktop checks now wait for the crossfade and can require a real draw on the exact revision and backend on both visits. Shader fixtures now use the correct coordinates, texture types and backend caches. Negative controls failed as expected. |
 | `9fb6efcd` · B | Replaced Wolfhour’s detached compilation with owned warm-up. Five matched High switches through Forest per build. Median pipeline requests 322 → 255, invalid requests 85 → 0. Both builds recorded a draw in 8/10 short observations. Two screenshots matched exactly. |
 
-The final game build also passed 10/10 independent mode entries on Chiral Gold. Both backends handled a Stillfall miss and retry through the next puzzle, two and four local seats, Serenity through Heart Glow and back, and Infinity movement and drop. No missing assets or application errors. All six recovery images matched again. The later lifetime probes released all tracked canvases and backends in twelve cancelled icon starts and collected all twelve retired Infinity skies and Breathwork stages per backend.
+The final game build also passed 10/10 independent mode entries with the [theme with twin gold towers](../src/themes/theme-registry.js#L318). Both backends handled a Stillfall miss and retry through the next puzzle, two and four local seats, Serenity through Heart Glow and back, and Infinity movement and drop. No missing assets or application errors. All six recovery images matched again. The later lifetime probes released all tracked canvases and backends in twelve cancelled icon starts and collected all twelve retired Infinity skies and Breathwork stages per backend.
 
 ### Morning verification checklist
 
+For [PR #583](https://github.com/olovmelander/serenity-blocks/pull/583), use the release commit IDs below. The earlier measurements and timeline refer to the original local checkout.
+
 Allow 15 minutes after installing dependencies. Use a disposable profile, High, native display scale and normal hardware acceleration. Run `npm run dev` and open the printed URL. Use a second tab with `?forceWebGL=1` for fallback checks.
 
-1. **0–3 min · Wolfhour.** Start Single Player with `?wolfhourBaseline=1&wolfhourSeed=11953`. Use the hub to switch Wolfhour → Forest → Wolfhour twice. Try once with immediate departure during loading. Move, rotate and drop. Check for an animated background on return and no requests on a destroyed device. For a new regression, revert `9fb6efcd` alone.
-2. **3–7 min · Recovery.** Visit Nimbus Veil, Neon Dusk and Synthwave Sunset. Resize and return from another app. In the forced WebGL tab, with a disposable round, run the snippet below once per theme if the extension is available. Expect one loss notice, a restored animated scene, the same round and working movement and drop. For a new regression, revert `7b202c80` alone.
+1. **0–3 min · Wolfhour.** Start Single Player with `?wolfhourBaseline=1&wolfhourSeed=11953`. Use the hub to switch Wolfhour → Forest → Wolfhour twice. Try once with immediate departure during loading. Move, rotate and drop. Check for an animated background on return and no requests on a destroyed device. For a new regression, revert `9f4ff1e1` alone.
+2. **3–7 min · Recovery.** Visit Nimbus Veil, Neon Dusk and Synthwave Sunset. Resize and return from another app. In the forced WebGL tab, with a disposable round, run the snippet below once per theme if the extension is available. Expect one loss notice, a restored animated scene, the same round and working movement and drop. For a new regression, revert `4c01a588` alone.
 3. **7–10 min · Sunbraid.** Start a fresh High game on ordinary WebGPU. Verify the backend with `window.serenityBlocks.themeManager.activeTheme.renderer.backend.isWebGPUBackend`. Expect the road, towers and sky, and a working drop. Repeat on WebGL2. Stop on any device reset. Save console text, resolution, driver and time to first playable frame.
 4. **10–13 min · Shared renderers.** Start Infinity and drop a piece, then visit Serenity → Breathwork → Heart Glow → Serenity twice. Check the intro, sky and bloom after going back. In Odyssey try a single map reveal and charm panel, then return. Avoid a full-journey GPU capture.
-5. **13–15 min · Controls.** Compare Chiral Gold, Blood Moon and Parhelion on both paths. Check reflections, post effects and moving pieces. Start Black Hole, leave while loading, return and check for errors. Record any stalled background separately from stalled input.
+5. **13–15 min · Controls.** Compare the twin gold towers, Blood Moon and Parhelion on both paths. Check reflections, post effects and moving pieces. Start Black Hole, leave while loading, return and check for errors. Record any stalled background separately from stalled input.
 
 ```js
 const r = window.serenityBlocks.themeManager.activeTheme.renderer;
@@ -71,7 +73,7 @@ if (ext) {
 4. **Long-session ownership.** Trace native memory while alternating the intro, Odyssey icons and Breathwork. JavaScript weak references show emptied renderer shells can live until shared device loss. Verify GPU resources with platform tools before proposing a change. Shared devices must survive the exit of a borrower.
 5. **Build hygiene.** The production dependency audit was clean. Both lockfiles produced one high development advisory in `js-yaml@4.3.2`, GHSA-2xrw-5p2q-h55j. Handle separately. Keep the 11 mixed import warnings, oversized chunks and absent Odyssey steady-state baseline visible.
 
-No code reverted. Both independent Tier B reverse patches apply cleanly. For a full r187 comparison use a separate checkout at `7662f6f3` with its corresponding lockfile. Do not mix the old package with r188 callers. No artwork, quality or gameplay changes are proposed without evidence.
+No code reverted. Both independent Tier B reverse patches apply cleanly. For a full r187 comparison use a separate checkout at `a99af958` with its corresponding lockfile. Do not mix the old package with r188 callers. No artwork, quality or gameplay changes are proposed without evidence.
 
 See [the upgrade record](THREE_UPGRADE_R187_TO_R188.md) for exact commands, build inputs, tests and rollback. See [the audit](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for per-case evidence, controls, failed attempts, browser restart and remaining limits. Evidence includes a local Git bundle and optional external scripts. The cloud restart removed many early temporary images. The counts, logs and rerun comparisons are retained.
 
