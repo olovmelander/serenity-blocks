@@ -33,6 +33,33 @@ import { eventBus, EVENTS } from '../../../events/event-bus.js';
 const INIT_TIMEOUT_MS = 6000;
 const SETTLE_MS = 8000;
 
+// The session device can outlive every sky built on it. A promise reaction
+// cannot be removed, so attach one per device and keep only live stages in
+// its set. Create the reaction here, outside the scope of any one stage.
+const skyLossHandlers = new WeakMap();
+
+function handlersForDevice(device) {
+    if (!device?.lost) return null;
+    let handlers = skyLossHandlers.get(device);
+    if (!handlers) {
+        handlers = new Set();
+        skyLossHandlers.set(device, handlers);
+        device.lost.then(() => {
+            // A late init on this device must observe the already-settled promise.
+            skyLossHandlers.delete(device);
+            for (const handle of handlers) {
+                try {
+                    handle();
+                } catch (error) {
+                    console.warn('[AscentSky] renderer loss handling failed:', error);
+                }
+            }
+            handlers.clear();
+        });
+    }
+    return handlers;
+}
+
 function wantsWebGL() {
     const params = new URLSearchParams(globalThis.location?.search || '');
     const forced = params.has('forceWebGL')
@@ -124,6 +151,7 @@ export class AscentSkyStage {
         this.initPromise = null;
         this.size = { width: 0, height: 0 };
         this._unsubscribeResize = null;
+        this._unsubscribeLoss = null;
     }
 
     /** Build once. Resolves when the sky can be drawn (WebGPU, WebGL2 or the CSS veil). */
@@ -181,13 +209,7 @@ export class AscentSkyStage {
         this.world = new AscentSkyWorld({ quality: this.tierName }).build(this.scene);
         if (this.tints) this.world.setTints(this.tints);
         this.resize();
-        renderer.backend?.device?.lost?.then(() => {
-            if (this.renderer === renderer) this._handleLost();
-        });
-        canvas.addEventListener('webglcontextlost', (event) => {
-            event.preventDefault();
-            this._handleLost();
-        });
+        this._watchRenderer(renderer);
         // One hidden frame compiles the pipeline off the compositor thread.
         if (this.backend === 'webgpu') await preloadAsyncRenderPipelines().catch(() => {});
         const session = this.backend === 'webgpu'
@@ -273,9 +295,27 @@ export class AscentSkyStage {
         this.renderer.setSize(width, height, false);
     }
 
-    /** A lost device: keep the CSS veil from now on. */
-    _handleLost() {
-        if (this.disposed || this.css) return;
+    _watchRenderer(renderer) {
+        const canvas = renderer.domElement;
+        const handlers = handlersForDevice(renderer.backend?.device);
+        const lost = () => {
+            if (this.renderer === renderer) this._handleLost();
+        };
+        const contextLost = (event) => {
+            event.preventDefault();
+            lost();
+        };
+        handlers?.add(lost);
+        canvas.addEventListener('webglcontextlost', contextLost);
+        this._unsubscribeLoss = () => {
+            handlers?.delete(lost);
+            canvas.removeEventListener('webglcontextlost', contextLost);
+        };
+    }
+
+    _releaseWorld() {
+        this._unsubscribeLoss?.();
+        this._unsubscribeLoss = null;
         const { renderer } = this;
         this.renderer = null;
         this.world?.dispose();
@@ -284,6 +324,12 @@ export class AscentSkyStage {
             renderer.domElement.remove();
             releaseAscentSkyRenderer(renderer);
         }
+    }
+
+    /** A lost device: keep the CSS veil from now on. */
+    _handleLost() {
+        if (this.disposed || this.css) return;
+        this._releaseWorld();
         this._useCss();
     }
 
@@ -298,14 +344,7 @@ export class AscentSkyStage {
         this.disposed = true;
         this._unsubscribeResize?.();
         this._unsubscribeResize = null;
-        this.world?.dispose();
-        this.world = null;
-        const { renderer } = this;
-        this.renderer = null;
-        if (renderer) {
-            renderer.domElement.remove();
-            releaseAscentSkyRenderer(renderer);
-        }
+        this._releaseWorld();
         this.container?.remove();
         this.container = null;
         this.css = null;
