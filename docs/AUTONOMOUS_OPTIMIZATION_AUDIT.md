@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  renderer lifetime and fallback checks
-- Current item  release the final renderer retained by the shared bloom material
-- Last verified code commit  `50333e48`
-- Next action  exercise the real BloomNode contract, confirm collection on both backends and keep testing the remaining WebGL2 themes
-- Remaining at 02:48 CET  5 h 11 min
+- Current phase  renderer lifecycle and forced loss
+- Current item  retire the Odyssey icon renderer when the surface closes before startup finishes
+- Last verified code commit  `8f16aac0`
+- Next action  verify the late path with a pending dispose, an exception and repeated real visits, then expand the High and loss coverage
+- Remaining at 03:06 CET  4 h 53 min
 
 ### Scope and recovery
 
@@ -38,6 +38,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - 02:48 CET · R188-06 | Infinity | `50333e48` | `src/ui/infinity/ascent/ascent-sky-stage.js` now uses one detachable group per device. Under Chromium and SwiftShader, 12 disposed sky controllers retained after three collections fell to zero. Both backends released all 12 stages, worlds and canvases. Active device loss still switched to the CSS veil and the WebGPU first frames were byte-identical. Tests cover two live owners, 50 retirements, an already lost device and an old canvas. 103 targeted passes and 34,349 full passes, one existing skip. Type, lint, playback, architecture, lifecycle and artifact checks passed, build 73 s.
 - R188-04 follow-up | Sunbraid High started, drew and took movement and hard-drop input on real WebGL2 via Mesa llvmpipe for r187 and r188. Inspected both screenshots. Keep WebGPU hardware validation open.
 - R188-07 | post-processing cleanup | `src/themes/shared/bloom-dispose.js#disposeBloomNodeDeep` | All 12 Breathwork worlds plus a return visit drew on both backends including portrait, stop and restart. Zero application errors, two WebGL performance notices. Eight separate visits retained the last disposed stage, renderer, canvas and scene on each backend. A Chromium heap snapshot points to the shared bloom quad → material.contextNode → renderPipeline → renderer. An isolated r188 setup confirmed all seven disposed materials still held that pipeline. Tier A, low risk. Clear only the retired material’s context along with its other nodes. Verify real disposal events, weak references, live rendering and switches.
+- 03:06 CET · R188-07 | shared bloom | `8f16aac0` | `src/themes/shared/bloom-dispose.js` clears the last material reference to its pipeline after upstream disposal. All 70 source files importing the addon already use the helper. The new real BloomNode check first failed on the retained context. All seven materials now release their context and each emits exactly one dispose event. Three forced collections after eight visits on each backend left zero stages, renderers, canvases, scenes, backends and devices reachable from the test's weak references. A second full run of the 12 worlds and the return on each backend also dropped all four tracked objects, with no application errors and two GL driver notices. Inspected sample images from four worlds on each run. They are animated and randomized. 300 targeted passes and 34,350 full passes, one existing skip, build 68 s, validation gates passed. No change to a live pass.
+- R188-08 | Odyssey charm icons | `src/ui/odyssey/odyssey-charm-icon-stage.js#_init` | Normal shutdown releases the renderer's device references. An exit during startup skipped that step. Twelve exits while initializing on the same real WebGPU device retained 12/12 canvases and backends until device destruction. A first diagnostic wrapped dispose and also held the stages. Repeated without the wrapper, 12 canvases and backends remained, zero stages. WebGL2 control retained zero in eight visits. The normal animated and reduced-motion paths drew all four icons at 1× and 2× and released all canvases on both backends. Tier A, low risk. Reuse the normal release routine on late arrival and make it safe on synchronous retirement errors.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 

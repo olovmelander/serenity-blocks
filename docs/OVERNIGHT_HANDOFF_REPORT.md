@@ -16,6 +16,7 @@
 - 01:50 CET · `a25924f6` prevents cold or failed renderer shutdown from starting a backend or emitting an extra error. Four browser errors became zero. 34,341 tests passed, one skipped. Verdant Hills passed in isolation. Sunbraid encountered memory pressure in software rendering. A matched r187 check is next.
 - 02:31 CET · `085619c0` lets Odyssey and Infinity recover from an unavailable adapter and keeps a lost device out of both caches. Browser feature requests matched r188. 34,346 tests passed, one skip. High passed for 62/63 software WebGPU entries and the first 14 WebGL2 entries. Both releases hit the container limit on Sunbraid. The next fix targets 12 retained Infinity sky controllers after 12 visits.
 - 02:48 CET · `50333e48` freed all 12 retired Infinity sky controllers and kept the active fallback and first WebGPU image intact. Sunbraid High passed on Mesa WebGL2 on both releases. All 12 Breathwork worlds drew on both paths. A heap snapshot identified a retained renderer in the shared bloom cleanup.
+- 03:06 CET · `8f16aac0` clears the last bloom reference to a retired renderer. Both software backends collected every tracked stage, renderer and canvas after eight visits and a full Breathwork tour. All seven materials were disposed once. 34,350 tests passed with one skip. Next is the Odyssey icon startup race.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
