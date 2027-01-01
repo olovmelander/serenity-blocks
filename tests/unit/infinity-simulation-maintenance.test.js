@@ -1,7 +1,9 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
-import { GameState } from '../../src/core/game.js';
+import { markBoardDirty } from '../../src/core/board.js';
+import { bindLegacySessionRng } from '../../src/core/session-rng.js';
+import { GameState, fillBag, spawnPiece } from '../../src/core/game.js';
 import { maintainInfinitySimulation } from '../../src/core/infinity-simulation-maintenance.js';
 
 function createInfinityState({ maxRows = 64, rows = 44 } = {}) {
@@ -32,6 +34,36 @@ describe('Infinity simulation maintenance', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    it('reuses the settled summit only for the same clean collision grid', () => {
+        const state = createInfinityState({ rows: 1000, maxRows: 1000 });
+        const cell = vi.fn(() => null);
+        Object.defineProperty(state.boardGrid[512], 0, { get: cell });
+        bindLegacySessionRng(state, 8088);
+        fillBag(state.nextPieces, state.randomGenerator);
+        spawnPiece(state);
+        expect(state.boardCacheDirty).toBe(false);
+        cell.mockClear();
+        for (let tick = 0; tick < 240; tick++) {
+            expect(maintainInfinitySimulation(state).currentTopRow).toBe(999);
+        }
+        expect(cell).toHaveBeenCalledOnce();
+
+        // A restore can supply a replacement grid with the same version.
+        state.boardGrid = state.boardGrid.slice();
+        state.board = state.boardGrid;
+        occupy(state, 980);
+        expect(maintainInfinitySimulation(state).currentTopRow).toBe(980);
+        // A rebuild can replace just the occupancy masks.
+        state.boardCache = state.boardCache.slice();
+        occupy(state, 974);
+        expect(maintainInfinitySimulation(state).currentTopRow).toBe(974);
+        markBoardDirty(state);
+        occupy(state, 900);
+        expect(maintainInfinitySimulation(state).currentTopRow).toBe(900);
+        occupy(state, 800);
+        expect(maintainInfinitySimulation(state).currentTopRow).toBe(800);
     });
 
     it('expands headlessly and returns camera-offset presentation metadata', () => {
