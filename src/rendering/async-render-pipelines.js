@@ -90,7 +90,7 @@ let inWrapper = false;
  * @param {() => Promise<any>} [loader]
  * @returns {Promise<any>}
  */
-export function preloadAsyncRenderPipelines(loader = () => import('three/webgpu')) {
+export function preloadAsyncRenderPipelines(loader = () => import('./three-renderer-classes.js')) {
     if (!protoPromise) {
         const generation = preloadGeneration;
         protoPromise = Promise.resolve()

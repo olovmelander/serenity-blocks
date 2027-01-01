@@ -274,8 +274,9 @@ export default class ParhelionTheme extends BaseTheme {
         const runtimeParams = new URLSearchParams(params);
         PLAYGROUND_ONLY_PARAMS.forEach((key) => runtimeParams.delete(key));
         runtimeParams.set('quality', this.quality);
+        // The effect imports its own Three.js symbols. Keeping the namespace out
+        // of this object lets Rollup remove unused TSL functions from the game.
         const context = {
-            THREE,
             scene: this.scene,
             camera: this.camera,
             renderer: this.renderer,

@@ -189,7 +189,7 @@ export class AscentSkyStage {
             this._handleLost();
         });
         // One hidden frame compiles the pipeline off the compositor thread.
-        if (this.backend === 'webgpu') await preloadAsyncRenderPipelines(() => Promise.resolve(THREE)).catch(() => {});
+        if (this.backend === 'webgpu') await preloadAsyncRenderPipelines().catch(() => {});
         const session = this.backend === 'webgpu'
             ? beginAsyncRenderPipelines(this, { label: 'infinity-ascent' }) : null;
         try {
