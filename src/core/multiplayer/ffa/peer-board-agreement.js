@@ -167,12 +167,36 @@ export class PeerBoardHistory {
     }
 
     /**
+     * A reliable attack can arrive during an entire turn missed by the
+     * snapshot stream. Keep this sample outside the divergence counter.
+     * @param {Record<string, any>} board
+     * @returns {(PieceRecord & {placement: number})|null}
+     */
+    sampleMissingPlacement(board) {
+        const preview = pieceSequenceKey(board);
+        if (!preview || board.isProcessingPhysics || this.byPiece.has(historyKey(preview, board.piecesPlaced))) {
+            return null;
+        }
+        const rows = occupiedRows(board.boardGrid);
+        if (rows === null) return null;
+        return {
+            preview,
+            rows,
+            placement: board.piecesPlaced,
+            score: board.score,
+            lines: board.lines,
+            pieceTicks: board.blind?.pieceTicks,
+        };
+    }
+
+    /**
      * The host's copy of this player against our record of the same piece.
      * @param {Record<string, any>|null|undefined} hostView
      * @param {Record<string, any>} [own]
+     * @param {PieceRecord & {placement: number}} [sample] Used only to verify a detached pre-drop reconstruction.
      * @returns {'agree'|'differ'|null} null when we have no record of that piece
      */
-    compare(hostView, own) {
+    compare(hostView, own, sample) {
         const preview = pieceSequenceKey(hostView);
         if (!preview || !hostView) return null;
         let mine;
@@ -187,6 +211,7 @@ export class PeerBoardHistory {
                 }
             }
         }
+        if (!mine && sample?.preview === preview && sample.placement === hostView.piecesPlaced) mine = sample;
         if (!mine) return null;
         if (mine.score !== hostView.score || mine.lines !== hostView.lines) return 'differ';
         // The blind assigned at spawn stays constant for this piece. Cell
@@ -215,7 +240,7 @@ export class PeerBoardHistory {
  * and after PEER_DIVERGENCE_RUN differing comparisons in a row (no agreeing one between)
  * ask the host for one clean exact resync, at most once per PEER_RESYNC_COOLDOWN_MS.
  * @param {Record<string, any>} game the peer's game state
- * @param {{players?: Array<Record<string, any>>, roundGeneration?: number}} state the host's snapshot
+ * @param {{players?: Array<Record<string, any>>, roundGeneration?: number, attackSeq?: number}} state
  * @param {number} now
  * @returns {'agree'|'differ'|null}
  */
@@ -253,7 +278,13 @@ export function checkPeerBoardAgreement(game, state, now) {
     let verdict = falseTopOut ? 'differ' : history.compare(hostView, own);
     const missedSpawn = hostView?.interruptedClear && !hostView.currentPiece
         && hostView.piecesPlaced + 1 === own?.piecesPlaced && hostView.garbageEntries?.length;
-    if ((verdict === 'differ' || missedSpawn) && tryPeerBoardRepair(game, state, hostView)) {
+    // The entire previous piece may have passed between snapshots. A
+    // notice can prove a queued lift in replay, never a divergence.
+    const queued = player?.garbageQueue?.entries;
+    const missedLift = verdict === null && hostView && hostView.piecesPlaced + 1 === own?.piecesPlaced
+        && queued?.length === 1 && queued[0] && queued[0].attackSeq + 1 === state.attackSeq
+        && hostView.garbageEntries?.length === 0;
+    if ((verdict === 'differ' || missedSpawn || missedLift) && tryPeerBoardRepair(game, state, hostView)) {
         history.record(own, generation);
         verdict = history.compare(hostView);
     }

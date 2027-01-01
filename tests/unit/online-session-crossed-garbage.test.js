@@ -1306,3 +1306,75 @@ it.each([
     expect(local.boardGrid).toEqual(before);
     expect(recover).toHaveBeenCalledTimes(1);
 });
+
+async function queuedBeforeEcho(change) {
+    // No snapshot sampled the first piece. A reliable attack beats the
+    // taps and drop, then our own attack echo overtakes the lifted board.
+    session.wire.dropOutgoing = host.localPlayerId;
+    peer._peerBoardHistory.clear();
+    rememberLateAttack(peer, notice('P2', ['P1'], 1, 16));
+    expect(peer._peerBoardHistory.compare(view(frame()))).toBeNull();
+    dropAtColumn(peer, 0);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(local.piecesPlaced).toBe(2);
+    const echo = notice('P1', ['P2', 'P3'], 2, 512);
+    Object.assign(echo.data, { rawLines: 1, cancelledLines: 0 });
+    seat.garbageQueue.enqueue(rows('P2', 1, [16]));
+    host._attackSeq = 2;
+    change?.(echo);
+    rememberLateAttack(peer, echo);
+    peer.syncFromHost(frame());
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(1);
+    host.insertPendingGarbage('P1');
+    return frame();
+}
+
+it('replays a queued lift across a missing placement and our own attack echo once', async () => {
+    const lifted = await queuedBeforeEcho();
+    const { currentPiece, dropCounter } = local;
+    const history = structuredClone(peer.inputHistory);
+    const record = vi.spyOn(peer, '_recordNetEvent');
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(lifted);
+    expect(local.boardGrid.at(-1)[0].type).toBe('GARBAGE');
+    expect(peer.inputHistory).toEqual(history);
+    expect(local.currentPiece).toBe(currentPiece);
+    expect(local.dropCounter).toBe(dropCounter);
+    expect(peer.getLocalPlayer().garbageQueue.getTotalLines()).toBe(0);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    for (let i = 0; i < 4; i++) peer.syncFromHost(frame());
+    expect(seat.lastInputSeq).toBe(peer.inputSequence);
+    expect(local.boardGrid).toEqual(remote.boardGrid);
+    expect(local.score).toBe(remote.score);
+    expect(local.nextPieces).toEqual(remote.nextPieces);
+    expect(local.randomGenerator.getState()).toBe(remote.randomGenerator.getState());
+    expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+    expect(recover).not.toHaveBeenCalled();
+});
+
+it.each([
+    ['no echo', (echo) => { delete echo.data; }],
+    ['the wrong epoch', (echo) => { echo.data.migrationEpoch++; }],
+    ['a self-targeted echo', (echo) => { echo.data.targets[0] = 'P1'; }],
+    ['a cancelled line', (echo) => { echo.data.cancelledLines++; }],
+    ['an unrelated attack', (echo) => { echo.data.from = 'P3'; }],
+    ['a different attacker', null, (row) => { row.attackerId = 'P3'; }],
+    ['a changed hole', null, (row) => { row.holeMask = 32; }],
+    ['a missing tap', null, () => { peer.inputHistory.splice(-2, 1); }],
+    ['a conflicting body', null, (_, v) => { v.grid.at(-1)[1].id = 'split'; }],
+    ['a changed preview', null, (_, v) => { v.nextPieces[2] = 'unknown'; }],
+    ['another attack in flight', null, (_, v, frameData) => { frameData.attackSeq++; }],
+])('keeps exact recovery for a queued lift across a missing placement with %s', async (_, editEcho, change) => {
+    const state = await queuedBeforeEcho(editEcho);
+    change?.(peer.getLocalPlayer().garbageQueue.entries[0], view(state), state);
+    const before = structuredClone(local.boardGrid);
+    const recover = vi.spyOn(peer, '_requestResync');
+    peer.syncFromHost(state);
+    expect(local.boardGrid).toEqual(before);
+    session.wire.drain();
+    await vi.advanceTimersByTimeAsync(80);
+    for (let i = 0; i < 3; i++) peer.syncFromHost(frame());
+    expect(recover).toHaveBeenCalled();
+    expect(local.boardGrid).toEqual(before);
+});

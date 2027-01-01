@@ -243,9 +243,15 @@ export function rememberLateAttack(game, msg) {
         const prior = announcements.get(player);
         if (prior && prior.first === prior.sequence && prior.sequence + 1 === data.attackSeq
             && prior.host === msg.from && prior.round === game.roundGeneration && prior.epoch === game.migrationEpoch
-            && prior.life === player._respawnSeq && prior.placement === board.piecesPlaced
-            && prior.piece === board.currentPiece && prior.input === game.inputSequence) {
-            prior.followedBySelf = data.attackSeq;
+            && prior.life === player._respawnSeq) {
+            if (prior.placement === board.piecesPlaced && prior.piece === board.currentPiece
+                && prior.input === game.inputSequence) {
+                prior.followedBySelf = data.attackSeq;
+            } else if (prior.placement + 1 === board.piecesPlaced && prior.preview === board.currentPiece.type
+                && prior.lines === board.lines && prior.input < game.inputSequence
+                && data.rawLines === masks.length && data.cancelledLines === 0) {
+                prior.dropReply = game.inputSequence;
+            }
         }
         return;
     }
@@ -278,8 +284,18 @@ export function rememberLateAttack(game, msg) {
         prior.sequence = data.attackSeq;
         return;
     }
+    // A whole placement can pass between snapshots. Remember our actual
+    // well before the taps, never the contents of the incoming packet.
+    let sample;
+    if (rows.length === 1 && game._garbageDrainAll && game._garbageIdempotentEnabled
+        && game.matchConfig?.garbageCancellation === 'disabled' && game.gamePhase === 'playing'
+        && !game._fixedTickEnabled && !game.resyncInputFrozen && !game._pendingRoundStart) {
+        sample = game._peerBoardHistory?.sampleMissingPlacement(board);
+    }
     announcements.set(player, {
         host: msg.from,
+        attacker: data.from,
+        sample,
         piece: board.currentPiece,
         round: game.roundGeneration,
         epoch: game.migrationEpoch,
@@ -967,7 +983,23 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
             || !saved.rows.every((row) => game._peerConsumedBursts.has(garbageBurstKey(row)))) return false;
     } else if (!counter && (game._peerConsumedBursts?.size !== 0 || state.attackSeq !== game._attackSeq)) return false;
     const pending = saved ? [...saved.rows, rows[0]] : rows;
-    if (!completeQueue(game, pending)) return false;
+    const sequence = pending.at(-1)?.attackSeq;
+    if (!completeQueue(game, pending, sequence)) return false;
+    const echoed = sequence !== game._attackSeq;
+    const notice = echoed ? announcements.get(player) : null;
+    if (echoed) {
+        // Our own reply advances the global attack number without putting
+        // another line in our queue. Match the earlier row to both the
+        // reliable notice and the lifted board before accepting the drop.
+        if (saved || counter || pending.length !== 1 || sequence + 1 !== game._attackSeq
+            || !notice || notice.first !== sequence || notice.sequence !== sequence
+            || notice.dropReply !== drop.seq || notice.placement !== view.piecesPlaced
+            || notice.host !== game.network.hostSteamId || notice.round !== game.roundGeneration
+            || notice.epoch !== game.migrationEpoch || notice.life !== player._respawnSeq
+            || notice.rows.length !== 1 || notice.attacker !== pending[0].attackerId
+            || notice.rows[0].color !== pending[0].color
+            || notice.rows[0].holeMask !== pending[0].holeMask) return false;
+    }
 
     // Remove the already credited lock bonus and the piece. Replay both
     // settlements from their own pre-insertion positions on detached wells.
@@ -986,7 +1018,7 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
     const prior = {
         ...view, grid, score: before.score, lines: before.lines,
     };
-    const verdict = game._peerBoardHistory?.compare(prior);
+    const verdict = game._peerBoardHistory?.compare(prior, undefined, notice?.sample);
     if (counter) {
         // The entire lock may have taken place between two snapshots.
         if (verdict === 'differ' || !sameWell(grid, rebuildBoardGridFromPieces(counter.prior))) return false;
@@ -1027,6 +1059,7 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
     // Keep the host's original body identities, including the offset of
     // the second burst. The real drop remains outstanding until its ACK.
     partialSettles.delete(combo);
+    if (echoed) announcements.delete(player);
     game._peerBoardHistory.record({ ...view, boardGrid: host.boardGrid }, game.roundGeneration);
     restoreBoardState(host, { grid: result, lockedPieces: final }, { adoptBoard: true });
     applyRepair(game, player, host, { rows, attack: state.attackSeq });
