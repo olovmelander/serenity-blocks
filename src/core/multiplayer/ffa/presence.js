@@ -12,6 +12,7 @@ import { checkRoundReceipt, retrySessionWelcomes, roundReceipt } from './round-d
 import { retryResultCheck } from './result-confirmation.js';
 import { recordSnapshotReceipt, snapshotReceipt } from './snapshot-pressure.js';
 import { routeFfaResync } from './resync-request-handler.js';
+import { RESYNC_INPUT_BARRIER_RETRY_MS } from './resync-input-barrier.js';
 
 /**
  * Who is still in the match, and what becomes of those who are not.
@@ -107,6 +108,30 @@ export function lobbyStatus(game) {
 }
 
 /**
+ * When repairs compete for host upload, keep an ordered heartbeat out of
+ * the way of the guest already waiting for a clear. Leave isolated repairs
+ * alone. READY proves this guest heard a reliable PREPARE this pulse.
+ * Only one beat can qualify before the request is a full pulse old.
+ * @param {Record<string, any>} game
+ * @param {number} now
+ */
+function clearingPeer(game, now) {
+    if (game.gamePhase !== 'playing' || !game.pendingResyncs?.length
+        || (game.hostResyncInputBarriers?.size ?? 0) < 2 || game._hostPartition) return null;
+    for (const [id, barrier] of game.hostResyncInputBarriers) {
+        if (barrier.status !== 'requirement' || !barrier.acceptsBoard || barrier.reason !== 'desync_detected'
+            || barrier.roundGeneration !== game.roundGeneration || !Number.isFinite(barrier.readyAt)
+            || !Number.isFinite(barrier.preparedAt) || barrier.readyAt > now
+            || barrier.readyAt - barrier.preparedAt < RESYNC_INPUT_BARRIER_RETRY_MS
+            || now - barrier.preparedAt >= SESSION_PULSE_MS) continue;
+        const seat = game.players.get(id);
+        if (seat?.isAlive && !seat.isDisconnected && !seat.awaitingSpawn && seat.lastInputSeq === barrier.inputFence
+            && seat.gameState?.isProcessingPhysics && game.pendingResyncs.includes(id)) return id;
+    }
+    return null;
+}
+
+/**
  * The session pulse, on every side and in every phase: the host beats to everyone and
  * looks for departures; a peer pings the host (which answers, for the round trip).
  * @param {Record<string, any>} game
@@ -117,8 +142,9 @@ export function pulseFfaSession(game, timestamp, graceSince = null) {
     const { network } = game;
     if (game._disposed || !network) return;
     if (game.isHost) {
-        network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp });
         const elapsed = sessionTimeMs();
+        const guest = clearingPeer(game, elapsed);
+        network.broadcastToAll(MessageTypes.NET_HEARTBEAT, { timestamp }, guest ? { fastHeartbeat: guest } : undefined);
         retrySessionWelcomes(game, elapsed);
         game.hostMigration?.repeatContactReply?.(elapsed);
         // Avoid inferring a partition while the first playable frame is

@@ -9,11 +9,14 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    buildSession, disposeSession, installSessionDom, joinSession, startSessionMatch, step,
+    buildSession, disposeSession, driveSessionRecovery, installSessionDom, joinSession, startSessionMatch, step,
 } from './helpers/session-wire.js';
+import { routeFfaResync } from '../../src/core/multiplayer/ffa/resync-request-handler.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
+import { sessionTimeMs } from '../../src/core/network/session-time.js';
 import {
     DEPARTED_AFTER_MS, DEPARTED_IDLE_AFTER_MS, DEPARTED_SEAT_HOLD_MS, adoptHostRoster, presentPlayers,
+    pulseFfaSession,
 } from '../../src/core/multiplayer/ffa/presence.js';
 import { MULTIPLAYER_EVENTS, onMultiplayerEvent } from '../../src/events/multiplayer-events.js';
 
@@ -764,5 +767,113 @@ describe('the host\'s roster is the roster', () => {
         const game = peerState('P1');
         adoptHostRoster(game, [entry('H0'), entry('P1', { isDisconnected: true })]);
         expect(game.players.get('P1').isDisconnected).toBe(false);
+    });
+});
+
+describe('host pulse while a correction waits for a clear', () => {
+    async function prepare(delay = 608, overlap = true) {
+        session = await buildSession(vi);
+        const { host, peers: [peer], wire } = session;
+        Object.assign(host.matchConfig, { gameType: 'ffa', endCondition: 'never', startLevel: 1 });
+        await startSessionMatch(vi, session);
+        expect([host.gamePhase, peer.gamePhase, host.players.get('P1').isAlive]).toEqual(['playing', 'playing', true]);
+        expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+        // Drain just PREPARE. The immediate READY stays queued on this link.
+        const preparePacket = JSON.parse(wire.pending.shift().serialized);
+        expect(preparePacket.msgType).toBe(MessageTypes.GAME_STATE_RESYNC_PREPARE);
+        peer.network.handleMockP2PMessage(preparePacket);
+        expect(peer.resyncInputFrozen).toBe(true);
+        await vi.advanceTimersByTimeAsync(delay);
+        const seat = host.players.get('P1');
+        seat.gameState.isProcessingPhysics = true;
+        wire.drain();
+        const barrier = host.hostResyncInputBarriers.get('P1');
+        expect(barrier).toMatchObject({ status: 'requirement', acceptsBoard: true, inputFence: seat.lastInputSeq });
+        expect(host.pendingResyncs).toContain('P1');
+        expect(host.resyncTransfers.size).toBe(0);
+        if (overlap) expect(routeFfaResync(host, 'P2', 'desync_detected')).toBe(true);
+        const pulse = () => {
+            const start = wire.pending.length;
+            pulseFfaSession(host, Date.now());
+            return wire.pending.splice(start).map((packet) => JSON.parse(packet.serialized))
+                .filter((msg) => msg.msgType === MessageTypes.NET_HEARTBEAT)
+                .map((msg) => [msg.to, msg.channel]);
+        };
+        return {
+            host, peer, wire, seat, barrier, pulse,
+        };
+    }
+
+    it('accepts a host keepalive through the packet decoder without unfreezing the waiting input', async () => {
+        const { host, peer, wire } = await prepare();
+        const { network } = peer;
+        await vi.advanceTimersByTimeAsync(16);
+        const { received } = network.packetStats;
+        const start = wire.pending.length;
+        pulseFfaSession(host, Date.now());
+        const msg = wire.pending.slice(start).map((packet) => JSON.parse(packet.serialized))
+            .find((note) => note.to === 'P1' && note.msgType === MessageTypes.NET_HEARTBEAT);
+        expect(msg.channel).toBe(2);
+        expect(network.peerSilenceMs('H0', sessionTimeMs())).toBeGreaterThan(0);
+        network.handleP2PPacket({ steamId: 'H0', data: JSON.stringify(msg) }, msg.channel);
+        expect(network.packetStats.received).toBe(received + 1);
+        expect(network.peerSilenceMs('H0', sessionTimeMs())).toBe(0);
+        expect(peer.resyncInputFrozen).toBe(true);
+    });
+
+    it('can lose one fast heartbeat and still recover on the ordered lane without electing a host', async () => {
+        const {
+            host, peer, wire, seat, pulse,
+        } = await prepare();
+        expect(pulse()).toEqual([['P1', 2], ['P2', 0]]);
+        seat.gameState.isProcessingPhysics = false;
+        await driveSessionRecovery(vi, wire, host, peer);
+        const other = session.peers[1];
+        await driveSessionRecovery(vi, wire, host, other);
+        expect(other.resyncInputFrozen).toBe(false);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(host.resyncTransfers.size).toBe(0);
+        expect(host.hostResyncInputBarriers.size).toBe(0);
+        expect(peer.network.hostSteamId).toBe('H0');
+        expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(seat.gameState.boardGrid);
+        expect(pulse()).toEqual([['P1', 0], ['P2', 0]]);
+    });
+
+    it('can elect the waiting player after the host disappears during the clear', async () => {
+        const {
+            host, peer, wire, pulse,
+        } = await prepare();
+        const other = session.peers[1];
+        expect(pulse()).toEqual([['P1', 2], ['P2', 0]]);
+        wire.cut('H0');
+        host.cleanup();
+        await step(vi, wire, 3500);
+        expect(peer.isHost).toBe(false);
+        expect(other.network.hostSteamId).toBe('H0');
+        await step(vi, wire, 3000);
+        expect(peer.isHost).toBe(true);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(peer.peerResyncInputBarrier).toBeNull();
+        expect(other.network.hostSteamId).toBe('P1');
+        expect(other.hostMigration.isElectionInProgress).toBe(false);
+    });
+
+    it.each([
+        'prompt reply', 'old request', 'unconfirmed', 'old round', 'unsettled input', 'cleared',
+        'gone', 'partition', 'no queued correction', 'isolated request', 'failed send',
+    ])('keeps the normal reliable heartbeat on %s', async (reason) => {
+        const {
+            host, seat, barrier, pulse,
+        } = await prepare(reason === 'prompt reply' ? 448 : 608, reason !== 'isolated request');
+        if (reason === 'old request') await vi.advanceTimersByTimeAsync(392);
+        if (reason === 'unconfirmed') barrier.status = 'prepare';
+        if (reason === 'old round') barrier.roundGeneration--;
+        if (reason === 'unsettled input') barrier.inputFence++;
+        if (reason === 'cleared') seat.gameState.isProcessingPhysics = false;
+        if (reason === 'gone') seat.isDisconnected = true;
+        if (reason === 'partition') host._hostPartition = { round: host.roundGeneration - 1 };
+        if (reason === 'no queued correction') host.pendingResyncs.length = 0;
+        if (reason === 'failed send') vi.spyOn(host.network, 'sendUnreliable').mockReturnValueOnce(false);
+        expect(pulse()).toEqual([['P1', 0], ['P2', 0]]);
     });
 });

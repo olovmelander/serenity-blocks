@@ -866,6 +866,10 @@ export class SteamNetworking {
         this.connectedPeers.forEach((peerInfo, steamId) => {
             if (steamId === options.excludePeer) return;
             if (this.isHost && !this.acceptedProtocolPeers.has(steamId)) return;
+            // Keep the usual fan-out order and sender checks. Only the keepalive
+            // for a guest that has already proved contact can use the ping lane.
+            if (messageType === MessageTypes.NET_HEARTBEAT && steamId === options.fastHeartbeat
+                && this.sendUnreliable(steamId, MessageTypes.NET_HEARTBEAT, data)) return;
             this._sendMessage(steamId, messageType, data, {
                 channel: 0,
                 delivery: 'reliable',
