@@ -15,6 +15,7 @@
 - 01:29 CET · `4456e480` makes GPU spare retirement safe on failure or repeat shutdown. All 24 outgoing renderers detached in eight browser runs. 12 WebGPU devices released, including seven spares. 34,338 tests passed, one existing skip. The active renderer import check found no missing names. Next up is handling the loop setter on a failed or unused renderer.
 - 01:50 CET · `a25924f6` prevents cold or failed renderer shutdown from starting a backend or emitting an extra error. Four browser errors became zero. 34,341 tests passed, one skipped. Verdant Hills passed in isolation. Sunbraid encountered memory pressure in software rendering. A matched r187 check is next.
 - 02:31 CET · `085619c0` lets Odyssey and Infinity recover from an unavailable adapter and keeps a lost device out of both caches. Browser feature requests matched r188. 34,346 tests passed, one skip. High passed for 62/63 software WebGPU entries and the first 14 WebGL2 entries. Both releases hit the container limit on Sunbraid. The next fix targets 12 retained Infinity sky controllers after 12 visits.
+- 02:48 CET · `50333e48` freed all 12 retired Infinity sky controllers and kept the active fallback and first WebGPU image intact. Sunbraid High passed on Mesa WebGL2 on both releases. All 12 Breathwork worlds drew on both paths. A heap snapshot identified a retained renderer in the shared bloom cleanup.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 

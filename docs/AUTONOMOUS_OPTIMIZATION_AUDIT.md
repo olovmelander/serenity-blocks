@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  first 90-minute checkpoint, shared renderer lifetimes and fallback coverage
-- Current item  release Infinity sky stages on a borrowed Odyssey device
-- Last verified code commit  `085619c0`
-- Next action  test device-loss subscriptions through 12 visits and compare the on-screen sky, continue all WebGL2 entries and Breathwork
-- Remaining at 02:31 CET  5 h 28 min
+- Current phase  renderer lifetime and fallback checks
+- Current item  release the final renderer retained by the shared bloom material
+- Last verified code commit  `50333e48`
+- Next action  exercise the real BloomNode contract, confirm collection on both backends and keep testing the remaining WebGL2 themes
+- Remaining at 02:48 CET  5 h 11 min
 
 ### Scope and recovery
 
@@ -35,6 +35,9 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - 02:31 CET · R188-05 | device warm-up | `085619c0` | `webgpu-device-warm.js`, `theme-device-spare.js` and `webgpu-device-features.js`. An unavailable adapter was cached indefinitely. An immediately lost device was stored on either warm path. The shared warm-up asked for every advertised feature instead of the r188 selection. Tier A, low risk. In four failing tests and a separate Node probe, missing or already lost devices now return null, the next caller retries, a healthy device is still shared, and both paths use the same list. 194 targeted tests and all 34,346 suite tests passed with one existing skip, build 75 s, three post-build gates passed. Static checks green at 31 baseline lint errors and 2,771 warnings, with the new shared module under type checking. The browser test induced one unavailable adapter, checked concurrent callers, release and replacement on deliberate device destruction, then observed identical feature lists for all four successful requests including a native r188 control.
 - R188-04 checkpoint | Isolated High WebGPU entries on `a25924f6` passed for 62 of 63 including the Verdant Hills repeat. 14 fallback entries passed with zero application errors. Eight produced graphics driver performance notices. The build remains in the temporary `active` snapshot. For the r187 control the shallow checkout could not archive all trees, so 3,441 files in the selected build inputs were checked individually against the Git tree. Both releases reached the same 14,750 MiB container guard with Sunbraid High in SwiftShader, on WebGPU and WebGL2. An initial guard missed a separate Chromium process group, so three immediate follow-ups had no usable sample. After isolating browser teardown all four bounded comparisons completed without more host kills. The budget covers the whole container, including the shared filesystem, and is not game memory.
 - R188-06 | Infinity | `AscentSkyStage._init` | Each sky registers a permanent closure on the shared device's loss promise. A Chromium run with a real r188 renderer on SwiftShader still retained 12/12 disposed stage objects after three forced collections. Destroying the device released all 12. Worlds and canvas elements already reached zero. Tier A, low risk. Share a reaction per device, detach retired stages, retain active CSS fallback and verify the rendering and weak references on both backends. Hardware memory remains unmeasured.
+- 02:48 CET · R188-06 | Infinity | `50333e48` | `src/ui/infinity/ascent/ascent-sky-stage.js` now uses one detachable group per device. Under Chromium and SwiftShader, 12 disposed sky controllers retained after three collections fell to zero. Both backends released all 12 stages, worlds and canvases. Active device loss still switched to the CSS veil and the WebGPU first frames were byte-identical. Tests cover two live owners, 50 retirements, an already lost device and an old canvas. 103 targeted passes and 34,349 full passes, one existing skip. Type, lint, playback, architecture, lifecycle and artifact checks passed, build 73 s.
+- R188-04 follow-up | Sunbraid High started, drew and took movement and hard-drop input on real WebGL2 via Mesa llvmpipe for r187 and r188. Inspected both screenshots. Keep WebGPU hardware validation open.
+- R188-07 | post-processing cleanup | `src/themes/shared/bloom-dispose.js#disposeBloomNodeDeep` | All 12 Breathwork worlds plus a return visit drew on both backends including portrait, stop and restart. Zero application errors, two WebGL performance notices. Eight separate visits retained the last disposed stage, renderer, canvas and scene on each backend. A Chromium heap snapshot points to the shared bloom quad → material.contextNode → renderPipeline → renderer. An isolated r188 setup confirmed all seven disposed materials still held that pipeline. Tier A, low risk. Clear only the retired material’s context along with its other nodes. Verify real disposal events, weak references, live rendering and switches.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
