@@ -19,6 +19,7 @@
 - 03:06 CET · `8f16aac0` clears the last bloom reference to a retired renderer. Both software backends collected every tracked stage, renderer and canvas after eight visits and a full Breathwork tour. All seven materials were disposed once. 34,350 tests passed with one skip. Next is the Odyssey icon startup race.
 - 03:24 CET · `e16e39c2` releases 12/12 late Odyssey icon canvases and backends while retaining the borrowed device. Four screenshots unchanged, 34,352 tests passed with one skip. Six interruptions during play found missing context recovery for Nimbus Veil, Neon Dusk and Synthwave Sunset.
 - 03:44 CET · Tier B `7b202c80` restores Nimbus Veil, Neon Dusk and Synthwave Sunset after device or context loss. All six failed cases now recover and accept controls. All six fixed-time images matched byte for byte. Verify on a real device and revert this commit alone for a recovery regression.
+- 04:00 CET · Second checkpoint. The startup cleanup has passed 340 focused tests and a live shared-device check. Remaining checks are running. The last verified code commit is `7b202c80`.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
