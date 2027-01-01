@@ -838,7 +838,7 @@ it.each([[79, 96, 0], [80, 0, 1]])(
 
 // Hold reliable traffic and lose the first fast READY. Leave the host and
 // guest on real input, snapshot, gravity and recovery paths.
-async function stalledReady({ drop = false, moves = drop ? 5 : 4 } = {}) {
+async function stalledReady({ drop = false, moves = drop ? 5 : 4, holdDrop = false } = {}) {
     const { wire } = session;
     const take = () => wire.pending.splice(0).map(({ serialized }) => JSON.parse(serialized));
     if (!drop) await vi.advanceTimersByTimeAsync(384);
@@ -855,7 +855,8 @@ async function stalledReady({ drop = false, moves = drop ? 5 : 4 } = {}) {
     expect(original).toHaveLength(moves + Number(drop));
     expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
     const prepare = take().find((msg) => msg.msgType === MessageTypes.GAME_STATE_RESYNC_PREPARE);
-    if (drop) {
+    if (holdDrop) await vi.advanceTimersByTimeAsync(48);
+    if (drop && !holdDrop) {
         for (const msg of original) host.network.handleMockP2PMessage(msg);
         await vi.advanceTimersByTimeAsync(96);
         expect(seat.lastInputSeq).toBe(original.length);
@@ -874,6 +875,87 @@ async function stalledReady({ drop = false, moves = drop ? 5 : 4 } = {}) {
         original, held, ready, copies, snapshot, take,
     };
 }
+
+it('repeats a pending hard drop once after spaced snapshots still report no progress', async () => {
+    const {
+        original, held, ready, copies, snapshot,
+    } = await stalledReady({ drop: true, moves: 3, holdDrop: true });
+    const apply = vi.spyOn(peer, '_applyResyncState');
+    expect(ready.payload.dropHint).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(80);
+    snapshot();
+    await vi.advanceTimersByTimeAsync(176);
+    snapshot();
+    snapshot();
+    await vi.advanceTimersByTimeAsync(73);
+    snapshot();
+    expect(copies()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    snapshot();
+    const [retry, ...more] = copies();
+    expect(retry?.payload).toEqual(ready.payload);
+    expect(more).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(64);
+    snapshot();
+    expect(copies()).toHaveLength(0);
+    host.network.handleMockP2PMessage(retry);
+    expect(seat.lastInputSeq).toBe(4);
+    await advance(96);
+    expect(peer.resyncInputFrozen).toBe(false);
+    for (const msg of [retry, ...original, ready, ...held]) host.network.handleMockP2PMessage(msg);
+    await advance(96);
+    expect(apply).toHaveBeenCalledOnce();
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(seat.gameState.piecesPlaced).toBe(2);
+    expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(seat.gameState.boardGrid);
+});
+
+it.each([
+    'one snapshot', 'burst', 'short run', 'partial ACK', 'expired', 'incoming',
+    'epoch', 'host', 'nonce', 'round', 'life', 'fixed tick', 'already receiving', 'advanced fence',
+])('suppresses a pending hard drop retry on %s', async (fault) => {
+    const { original, snapshot, copies } = await stalledReady({
+        drop: true, moves: fault === 'short run' ? 2 : 3, holdDrop: true,
+    });
+    await vi.advanceTimersByTimeAsync(48);
+    if (fault !== 'one snapshot') snapshot();
+    if (fault === 'partial ACK') host.network.handleMockP2PMessage(original[0]);
+    if (fault === 'incoming') peer.resyncBuffers.set('receiving', {});
+    if (fault === 'epoch') peer.migrationEpoch++;
+    if (fault === 'host') peer.network.hostSteamId = 'new-host';
+    if (fault === 'nonce') peer._joinHandshakeNonce = 'retired';
+    if (fault === 'round') peer.roundGeneration++;
+    if (fault === 'life') peer.getLocalPlayer()._respawnSeq++;
+    if (fault === 'fixed tick') peer._fixedTickEnabled = true;
+    if (fault === 'advanced fence') peer.inputSequence++;
+    await vi.advanceTimersByTimeAsync(fault === 'burst' ? 272 : 208);
+    if (fault !== 'one snapshot') snapshot();
+    const wait = fault === 'burst' ? 48 : 80;
+    await vi.advanceTimersByTimeAsync(fault === 'expired' ? 256 : wait);
+    if (fault === 'already receiving') peer.pendingInboundResyncApply = {};
+    snapshot();
+    expect(copies()).toHaveLength(0);
+});
+
+it('preserves ordered commands if the pending hard drop retry fails', async () => {
+    const { original, held, snapshot } = await stalledReady({ drop: true, moves: 3, holdDrop: true });
+    snapshot();
+    await vi.advanceTimersByTimeAsync(256);
+    snapshot();
+    await vi.advanceTimersByTimeAsync(64);
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay').mockImplementationOnce(() => {
+        throw new Error('unavailable');
+    });
+    snapshot();
+    snapshot();
+    expect(send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_STATE_RESYNC_READY)).toHaveLength(1);
+    expect(peer.resyncInputFrozen).toBe(true);
+    for (const msg of [...original, ...held]) host.network.handleMockP2PMessage(msg);
+    await advance(128);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.lastInputSeq).toBe(4);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+});
 
 it('confirms a full replay twice and repeats only the fence before the next request', async () => {
     const {

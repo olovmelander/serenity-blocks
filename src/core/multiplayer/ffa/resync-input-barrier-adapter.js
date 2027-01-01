@@ -67,6 +67,7 @@ export function classifyFfaResyncAck(data) {
 // copies can race it, even if the host asks again.
 const repeatedReplies = new WeakMap();
 const quietReplies = new WeakMap();
+const stalledDrops = new WeakMap();
 const REPLY_SPACING_MS = 50;
 
 /** @param {Record<string, any>} game @param {{register: Function}} registry */
@@ -158,11 +159,39 @@ function noteRepeatedReady(game, barrier, host, payload, sent) {
     });
 }
 
+/**
+ * A short burst of old snapshots can arrive together on a busy link. Require
+ * an unchanged ACK for half a retry interval and two spaced confirmations
+ * in the second half. Any progress or a PREPARE retry cancels this one copy.
+ * @param {Record<string, any>} game
+ * @param {import('./resync-input-barrier.js').PeerResyncInputBarrier} barrier
+ * @param {number} sequence
+ */
+function observeStalledDrop(game, barrier, sequence) {
+    const pending = stalledDrops.get(barrier);
+    if (!pending) return;
+    const now = Math.floor(sessionTimeMs());
+    if (barrier.readySentAt === null || barrier.readyRetryPending
+        || sequence + 1 !== pending.payload.dropHint[0][0]
+        || now - barrier.readySentAt >= RESYNC_INPUT_BARRIER_RETRY_MS) {
+        stalledDrops.delete(barrier);
+        return;
+    }
+    const halfway = RESYNC_INPUT_BARRIER_RETRY_MS / 2;
+    pending.first ??= now;
+    if (now - barrier.readySentAt < halfway) return;
+    pending.late ??= now;
+    if (now - pending.first < halfway || now - pending.late < REPLY_SPACING_MS) return;
+    stalledDrops.delete(barrier);
+    retryPendingHint(game, barrier, pending);
+}
+
 /** @param {Record<string, any>} game @param {number} sequence */
 export function confirmFfaResyncInputs(game, sequence) {
     const barrier = game.peerResyncInputBarrier;
     if (!barrier) return;
     quietReplies.delete(barrier);
+    observeStalledDrop(game, barrier, sequence);
     const split = splitReplies.get(barrier);
     if (sequence !== (split?.previousDrop ?? barrier.inputFence)) return;
     const pending = split ?? repeatedReplies.get(barrier);
@@ -223,12 +252,18 @@ function sendReadyCopy(game, barrier, pending) {
 function rememberFirstReady(game, barrier, host, payload) {
     const { dropHint } = payload;
     if (dropHint) {
-        // Only a complete run of steering on one piece can race an unresponsive
-        // stream. Any subsequent snapshot cancels this copy, even a partial ACK.
-        if (dropHint.length >= MOVEMENT_RUN && dropHint[0][0] === game.getLocalPlayer().lastInputSeq + 1
-            && dropHint.every(([, type]) => type === 'move' || type === 'rotate')) {
-            quietReplies.set(barrier, { host, payload });
+        // Save only a complete run of steering, optionally ending in a
+        // hard drop. Steering alone still requires total snapshot silence.
+        if (dropHint.length < MOVEMENT_RUN || dropHint[0][0] !== game.getLocalPlayer().lastInputSeq + 1) return;
+        const last = dropHint[dropHint.length - 1];
+        const drop = last[1] === 'drop' && last[2] === 'hard';
+        const moves = drop ? dropHint.length - 1 : dropHint.length;
+        if (moves < MOVEMENT_RUN) return;
+        for (let i = 0; i < moves; i++) {
+            if (dropHint[i][1] !== 'move' && dropHint[i][1] !== 'rotate') return;
         }
+        if (drop) stalledDrops.set(barrier, { host, payload });
+        else quietReplies.set(barrier, { host, payload });
         return;
     }
     const pending = repeatedReplies.get(barrier);
@@ -260,14 +295,22 @@ function retryQuietSteering(game, barrier) {
     const age = Math.floor(sessionTimeMs()) - barrier.readySentAt;
     if (age < RESYNC_INPUT_BARRIER_RETRY_MS / 2) return;
     quietReplies.delete(barrier);
-    const { payload } = quiet;
-    if (age >= RESYNC_INPUT_BARRIER_RETRY_MS || barrier.readyRetryPending
-        || !supportsBoardRepair(game, game.localPlayerId)
+    if (age < RESYNC_INPUT_BARRIER_RETRY_MS) retryPendingHint(game, barrier, quiet);
+}
+
+/**
+ * @param {Record<string, any>} game
+ * @param {import('./resync-input-barrier.js').PeerResyncInputBarrier} barrier
+ * @param {{host: string, payload: {migrationEpoch: number, handshakeNonce: string, life: number, dropHint: unknown[][]}}} pending
+ */
+function retryPendingHint(game, barrier, pending) {
+    const { payload } = pending;
+    if (barrier.readyRetryPending || !supportsBoardRepair(game, game.localPlayerId)
         || game.migrationEpoch !== payload.migrationEpoch || game._joinHandshakeNonce !== payload.handshakeNonce
         || game.inputSequence !== barrier.inputFence) return;
     const player = game.getLocalPlayer();
     if ((player._respawnSeq ?? 0) !== payload.life || player.lastInputSeq + 1 !== payload.dropHint[0][0]) return;
-    sendReadyCopy(game, barrier, quiet);
+    sendReadyCopy(game, barrier, pending);
 }
 
 /** @param {Record<string, any>} game */
@@ -290,6 +333,7 @@ export function drainFfaPeerResyncInputBarrier(game) {
             if (barrier) {
                 splitReplies.delete(barrier);
                 quietReplies.delete(barrier);
+                stalledDrops.delete(barrier);
             }
             noteRepeatedReady(game, barrier, host, payload, sent);
             if (sent !== false) {
