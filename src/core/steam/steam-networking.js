@@ -2397,19 +2397,13 @@ export class SteamNetworking {
 
     _recordSnapshotWireBytes(direction, byteLength, kind = null) {
         if (!Number.isFinite(byteLength) || byteLength <= 0) return;
-        const key = direction === 'sent' ? 'snapshotWireBytesSent' : 'snapshotWireBytesReceived';
-        const keys = [key];
+        const sent = direction === 'sent';
+        this._recordByteSample(sent ? 'snapshotWireBytesSent' : 'snapshotWireBytesReceived', byteLength);
         if (kind === 'delta') {
-            keys.push(direction === 'sent'
-                ? 'snapshotDeltaWireBytesSent'
-                : 'snapshotDeltaWireBytesReceived');
+            this._recordByteSample(sent ? 'snapshotDeltaWireBytesSent' : 'snapshotDeltaWireBytesReceived', byteLength);
         } else if (kind === 'keyframe') {
-            keys.push(direction === 'sent'
-                ? 'snapshotKeyframeWireBytesSent'
-                : 'snapshotKeyframeWireBytesReceived');
-        }
-        for (const sampleKey of keys) {
-            this._recordByteSample(sampleKey, byteLength);
+            const key = sent ? 'snapshotKeyframeWireBytesSent' : 'snapshotKeyframeWireBytesReceived';
+            this._recordByteSample(key, byteLength);
         }
     }
 
@@ -2421,10 +2415,9 @@ export class SteamNetworking {
     _recordByteSample(key, byteLength) {
         if (!Number.isFinite(byteLength) || byteLength <= 0) return;
         const samples = this.packetStats[key] || [];
+        // Evict the oldest number without allocating splice's return array.
+        if (samples.length === 120) samples.shift();
         samples.push(byteLength);
-        if (samples.length > 120) {
-            samples.splice(0, samples.length - 120);
-        }
         this.packetStats[key] = samples;
     }
 
@@ -2477,14 +2470,16 @@ export class SteamNetworking {
             snapshotPayloadBytesReceived,
             ...counters
         } = this.packetStats;
+        const sent = this._snapshotByteSummary(snapshotWireBytesSent);
+        const received = this._snapshotByteSummary(snapshotWireBytesReceived);
         return {
             ...counters,
             // Backward-compatible names now report actual application-wire bytes,
             // not the inner binary payload size.
-            snapshotBytesSent: this._snapshotByteSummary(snapshotWireBytesSent),
-            snapshotBytesReceived: this._snapshotByteSummary(snapshotWireBytesReceived),
-            snapshotWireBytesSent: this._snapshotByteSummary(snapshotWireBytesSent),
-            snapshotWireBytesReceived: this._snapshotByteSummary(snapshotWireBytesReceived),
+            snapshotBytesSent: { ...sent },
+            snapshotBytesReceived: { ...received },
+            snapshotWireBytesSent: sent,
+            snapshotWireBytesReceived: received,
             snapshotDeltaWireBytesSent: this._snapshotByteSummary(snapshotDeltaWireBytesSent),
             snapshotDeltaWireBytesReceived: this._snapshotByteSummary(snapshotDeltaWireBytesReceived),
             snapshotKeyframeWireBytesSent: this._snapshotByteSummary(snapshotKeyframeWireBytesSent),
