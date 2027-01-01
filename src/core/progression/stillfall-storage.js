@@ -1,8 +1,13 @@
+// @ts-check
+
 const SOLVED_KEY = 'serenity.stillfall.solved';
 // Solves saved before the mode changed its name in October 2026.
 const LEGACY_KEY = 'serenity.faultLines.solved';
 
-/** null means unreadable. Only a genuinely empty slot can start a new list. */
+/**
+ * Null means unreadable. Only a genuinely empty slot can start a new list.
+ * @returns {string[] | null}
+ */
 export function readStillfallSolves() {
     try {
         const current = localStorage.getItem(SOLVED_KEY);
@@ -22,7 +27,11 @@ export function readStillfallSolves() {
     }
 }
 
-/** Re-read at save time. Another tab or a cloud download may have added solves. */
+/**
+ * Re-read at save time. Another tab or a cloud download may have added solves.
+ * @param {Iterable<string>} ids
+ * @returns {{ ids: string[], changed: boolean } | null}
+ */
 export function mergeStillfallSolves(ids) {
     const saved = readStillfallSolves();
     if (saved === null) return null;
