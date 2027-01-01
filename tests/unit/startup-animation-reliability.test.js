@@ -449,6 +449,57 @@ describe('intro startup reliability', () => {
         expect(intro.titleRevealed).toBe(true);
     });
 
+    it.each(['renderer', 'prompt', 'neither', 'timeout'])(
+        'keeps the boot watchdog until input is possible (waiting for %s)',
+        async (pending) => {
+            vi.useFakeTimers();
+            installDom();
+            vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { search: '' } }));
+            const { IntroAnimation } = await import('../../src/ui/intro-animation.js');
+            const { createStartupPipelineStateMachine } = await import('../../src/ui/startup-pipeline-state-machine.js');
+            const pipeline = createStartupPipelineStateMachine({ watchdogMs: 100 });
+            pipeline.start();
+            pipeline.markAppReady();
+            pipeline.markIntroRunning();
+            pipeline.markMenuReady();
+
+            const intro = new IntroAnimation();
+            const renderer = deferred();
+            intro.initRenderer = () => renderer.promise;
+            intro.startRenderLoop = vi.fn();
+            intro.startAnimations = vi.fn();
+            intro.show(null, { deferTitle: true });
+            if (pending === 'prompt' || pending === 'neither') {
+                renderer.resolve();
+                await vi.advanceTimersByTimeAsync(0);
+            }
+            if (pending === 'prompt') intro.interactionLockedUntil = performance.now() + 50;
+            intro.revealTitle('post-transition');
+            const markReady = vi.fn(() => {
+                expect(intro.boundHandlers.keydown).toBeTypeOf('function');
+                expect(intro.interactionEnabled).toBe(true);
+                pipeline.markIntroInteractive();
+            });
+            intro.whenInteractive(markReady);
+            expect(pipeline.snapshot().introInteractive).toBe(pending === 'neither');
+            if (pending === 'timeout') {
+                await vi.advanceTimersByTimeAsync(101);
+                expect(pipeline.snapshot()).toMatchObject({ watchdogFired: true, menuVisible: true });
+                intro.skip();
+                renderer.resolve();
+                await vi.advanceTimersByTimeAsync(0);
+                expect(markReady).not.toHaveBeenCalled();
+            } else {
+                renderer.resolve();
+                await vi.advanceTimersByTimeAsync(150);
+                expect(pipeline.snapshot()).toMatchObject({ watchdogFired: false, introInteractive: true });
+                expect(markReady).toHaveBeenCalledTimes(1);
+                intro.skip();
+            }
+            pipeline.dispose();
+        },
+    );
+
     it('replaces the timed-out WebGPU canvas before WebGL fallback uses it', async () => {
         vi.useFakeTimers();
         installDom();

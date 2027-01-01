@@ -170,6 +170,8 @@ export class IntroAnimation {
         // only once the background is ready and rendering reliably.
         this.titleDeferred = options.deferTitle === true;
         this.onInteractionBegin = options.onInteractionBegin || null;
+        this.inputListenersReady = false;
+        this.onInteractive = null;
         this.titleRevealed = !this.titleDeferred;
         // "Press any key / click / tap to begin" is LOCKED until the title reveals, so the
         // boot transition can't be skipped before "SERENITY BLOCKS" appears; the prompt +
@@ -219,6 +221,8 @@ export class IntroAnimation {
         this.startRenderLoop();
 
         this.startAnimations();
+        this.inputListenersReady = true;
+        this.notifyInteractive();
 
         // Return a promise that resolves when the intro is dismissed
         return new Promise((resolve) => {
@@ -323,6 +327,21 @@ export class IntroAnimation {
         this._rendererReadyResolve = null;
     }
 
+    // The title may reveal before a cold renderer has created the DOM. Conversely, listeners
+    // can be installed while the wordmark is still in flight. Guard startup until both settle.
+    whenInteractive(callback) {
+        if (!this.isActive) return;
+        this.onInteractive = callback;
+        this.notifyInteractive();
+    }
+
+    notifyInteractive() {
+        if (!this.isActive || !this.inputListenersReady || !this.interactionEnabled) return;
+        const notify = this.onInteractive;
+        this.onInteractive = null;
+        notify?.();
+    }
+
     /**
      * Unlock begin-interaction and reveal the "PRESS ANY KEY" prompt in sync with the
      * title. Idempotent.
@@ -351,6 +370,7 @@ export class IntroAnimation {
             this._promptReflow = prompt.offsetWidth;
             prompt.classList.add('intro-prompt-shown');
         }
+        this.notifyInteractive();
     }
 
     /**
@@ -1576,6 +1596,7 @@ export class IntroAnimation {
         this.menuWordmarkFlight?.cancel();
         this.clearPhaseTimers();
         this.clearTitleRevealSafety();
+        this.onInteractive = null;
         this.removeWorldPointerListener();
         this.isActive = false;
         if (this.container) {
@@ -1619,6 +1640,7 @@ export class IntroAnimation {
         this.releaseMenuArrivalGuard = null;
         this.clearPhaseTimers();
         this.clearTitleRevealSafety();
+        this.onInteractive = null;
         this.removeWorldPointerListener();
         this.hasCompleted = false;
         this.isActive = false;

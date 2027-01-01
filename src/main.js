@@ -4872,7 +4872,7 @@ async function bootstrap() {
             if (startupPipeline.snapshot().introStatus === 'running') {
                 markStartup('intro:title-reveal-request', { source: 'post-transition' });
                 introAnimation.revealTitle?.('post-transition');
-                if (introAnimation.isActive) startupPipeline.markIntroInteractive();
+                introAnimation.whenInteractive(() => startupPipeline.markIntroInteractive());
                 Promise.resolve(bootWarpResult.surfaceReadyPromise)
                     .then(() => app?.allowCustomCursorMount?.())
                     .catch((error) => {
