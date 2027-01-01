@@ -27,6 +27,7 @@ import { fallbackLayout } from '../../src/themes/sunset/sunset-composition.js';
 import { CHOP_ROWS } from '../../src/themes/sunset/sunset-core.js';
 import { QUALITY } from '../../src/themes/sunset/sunset-quality.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -92,7 +93,7 @@ const fakeRenderer = () => ({
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, renderer = stubRenderer(), scene = new THREE.Scene(), camera = null) {
-    const builder = new Builder(object, renderer);
+    const builder = createTestBuilder(Builder, object, renderer);
     builder.scene = scene;
     builder.camera = camera || new THREE.PerspectiveCamera();
     builder.context.material = material;

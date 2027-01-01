@@ -9,7 +9,7 @@ import { isFinalComposite, isOneShotRenderTarget } from '../../src/rendering/asy
 //
 // The session wrapper turns an OWNED renderer's live `backend.createRenderPipeline(renderObject,
 // null)` into the compileAsync branch (a promises array) so the compile runs through
-// createRenderPipelineAsync, relying on the r187 internals pinned here:
+// createRenderPipelineAsync, relying on the r188 internals pinned here:
 //   - the live path hands the backend promises = null, compileAsync hands it an array;
 //   - Pipelines caches the pipeline and sets renderObject.pipeline BEFORE the backend create
 //     (its sole caller), so the wrapper can read backend.get(renderObject.pipeline);
@@ -19,8 +19,8 @@ import { isFinalComposite, isOneShotRenderTarget } from '../../src/rendering/asy
 //   - the final composite (RenderPipeline's / the output pass's QuadMesh) draws to a canvas
 //     render context whose renderTarget is null (isFinalComposite keeps it synchronous);
 //   - compileAsync hands each object a fresh promises array (counted, but passed through).
-// The app imports 'three/webgpu' (build/three.webgpu.js, which from r187 imports the node system
-// and QuadMesh / CubeRenderTarget from build/three.tsl.js), so every snippet is checked in the src
+// The app imports 'three/webgpu' (build/three.webgpu.js, which from r188 imports the node system
+// and QuadMesh / CubeRenderTarget from build/three.nodes.js), so every snippet is checked in the src
 // tree AND in the shipped build (both files). The header of async-render-pipelines.js cites src line numbers; those are
 // pinned too so the comment stays honest. If this fails after a three upgrade: re-verify the
 // wrapper against the new Pipelines / WebGPUPipelineUtils before touching the pins.
@@ -28,13 +28,14 @@ import { isFinalComposite, isOneShotRenderTarget } from '../../src/rendering/asy
 const THREE_ROOT = new URL('../../node_modules/three/', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, THREE_ROOT), 'utf8').replace(/\r\n/g, '\n');
 
-const build = `${read('build/three.webgpu.js')}\n${read('build/three.tsl.js')}`;
+const build = `${read('build/three.webgpu.js')}\n${read('build/three.nodes.js')}`;
 const buildCore = read('build/three.core.js');
 const srcRenderer = read('src/renderers/common/Renderer.js');
 const srcPipelines = read('src/renderers/common/Pipelines.js');
 const srcBackendBase = read('src/renderers/common/Backend.js');
 const srcRenderObject = read('src/renderers/common/RenderObject.js');
 const srcCubeRenderTarget = read('src/renderers/common/CubeRenderTarget.js');
+const srcCubeGenerator = read('src/renderers/common/extras/CubeMapGenerator.js');
 const srcPmrem = read('src/renderers/common/extras/PMREMGenerator.js');
 const srcBackend = read('src/renderers/webgpu/WebGPUBackend.js');
 const srcPipelineUtils = read('src/renderers/webgpu/utils/WebGPUPipelineUtils.js');
@@ -51,7 +52,7 @@ const CREATE_RENDER_PIPELINE = 'createRenderPipeline( renderObject, promises ) {
 const GET_RENDER_PIPELINE = '_getRenderPipeline( renderObject, stageVertex, stageFragment, cacheKey, promises ) {';
 const RENDER_OBJECT_DIRECT = '_renderObjectDirect( object, material, scene, camera, lightsNode, group, '
     + 'clippingContext, passId ) {';
-const PMREM_CREATE_TARGET = 'function _createRenderTarget( size, generateMipmaps, depthBuffer ) {';
+const PMREM_CREATE_TARGET = 'function createCubeRenderTarget( size, generateMipmaps, depthBuffer ) {';
 
 // Consecutive statements: only whitespace and line comments may sit between the parts.
 const adjacent = (...parts) => new RegExp(parts.map((r) => r.source).join(String.raw`\s*(?:\/\/[^\n]*\s*)*`));
@@ -96,10 +97,10 @@ function jsFilesUnder(rel) {
         .map((p) => ({ path: `${rel}${p}`, text: readFileSync(new URL(p, root), 'utf8') }));
 }
 
-describe('three r187 render-pipeline contract (async render pipelines)', () => {
-    it('is pinned to three 0.187.0', () => {
+describe('three r188 render-pipeline contract (async render pipelines)', () => {
+    it('is pinned to three 0.188.0', () => {
         const why = 're-verify src/rendering/async-render-pipelines.js against the new three';
-        expect(pkg.version, why).toBe('0.187.0');
+        expect(pkg.version, why).toBe('0.188.0');
     });
 
     it('three/webgpu exports the WebGPUBackend class whose prototype the preload resolves', () => {
@@ -235,7 +236,7 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
         for (const body of bodies) expect(body).toMatch(re);
         // No other draw path in the renderer bypasses the gate.
         expect(srcRenderer.match(/\.backend\.draw\(/g)).toHaveLength(1);
-        atLine(srcRenderer, 4098, 'if ( this._pipelines.isReady( renderObject ) ) {');
+        atLine(srcRenderer, 4281, 'if ( this._pipelines.isReady( renderObject ) ) {');
     });
 
     it('WebGPUBackend.draw returns early on pipelineData.error (what the scope repair clears)', () => {
@@ -246,14 +247,14 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
         );
         const bodies = bothMethods('class WebGPUBackend extends Backend {', srcBackend, 'draw( renderObject, info ) {');
         for (const body of bodies) expect(body).toMatch(re);
-        atLine(srcBackend, 2249, 'if ( pipelineData.error === true ) return;');
+        atLine(srcBackend, 2294, 'if ( pipelineData.error === true ) return;');
     });
 
     it('Backend exposes backend.renderer (set by init) and a stable per-object get()', () => {
         const initRe = adjacent(/async init\( renderer \) \{/, /this\.renderer = renderer;/, /\}/);
         expect(srcBackendBase).toMatch(initRe);
         expect(build).toMatch(initRe);
-        atLine(srcBackendBase, 91, 'this.renderer = renderer;');
+        atLine(srcBackendBase, 87, 'this.renderer = renderer;');
         inBoth(srcBackendBase, 'this.data = new WeakMap();');
         const getRe = adjacent(
             /let map = this\.data\.get\( object \);/,
@@ -276,15 +277,15 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
     it('PMREMGenerator draws into CubeRenderTargets, which isOneShotRenderTarget keeps synchronous', () => {
         // r187 (#34585): the source and the PMREM are cube render targets; the PMREM's texture is
         // also named 'PMREM' and marked isPMREMTexture.
-        const factory = methodOf(srcPmrem, 'class PMREMGenerator {', PMREM_CREATE_TARGET, '\n}\n');
+        const factory = methodOf(srcCubeGenerator, 'class CubeMapGenerator {', PMREM_CREATE_TARGET, '\n}\n');
         expect(factory).toContain('return new CubeRenderTarget( size, {');
-        expect(build).toMatch(/function _createRenderTarget\( size, generateMipmaps, depthBuffer \) \{\s*return new CubeRenderTarget\( size, \{/);
+        expect(build).toMatch(/function createCubeRenderTarget\( size, generateMipmaps, depthBuffer \) \{\s*return new CubeRenderTarget\( size, \{/);
         for (const body of bothMethods('class PMREMGenerator {', srcPmrem, '_allocateTarget() {')) {
-            expect(body).toContain('const pmremTarget = _createRenderTarget( size, false, false );');
+            expect(body).toContain('const pmremTarget = createCubeRenderTarget( size, false, false );');
             expect(body).toContain("pmremTarget.texture.name = 'PMREM';");
             expect(body).toContain('pmremTarget.texture.isPMREMTexture = true;');
         }
-        atLine(srcPmrem, 562, PMREM_CREATE_TARGET);
+        atLine(srcCubeGenerator, 177, PMREM_CREATE_TARGET);
         expect(isOneShotRenderTarget(new CubeRenderTarget(16))).toBe(true);
     });
 
@@ -301,6 +302,7 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
             const renderRe = inOrder(
                 /renderer\.toneMapping = NoToneMapping;/,
                 /renderer\.outputColorSpace = ColorManagement\.workingColorSpace;/,
+                /renderer\.dithering = false;/,
                 /this\._quadMesh\.render\( renderer \);/,
             );
             for (const body of bothMethods('class RenderPipeline {', srcRenderPipeline, '\n\trender() {')) {
@@ -310,7 +312,8 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
             const needsTargetRe = adjacent(
                 /const useToneMapping = this\.currentToneMapping !== NoToneMapping;/,
                 /const useColorSpace = this\.currentColorSpace !== ColorManagement\.workingColorSpace;/,
-                /return useToneMapping \|\| useColorSpace;/,
+                /const useDithering = this\.currentDithering === true;/,
+                /return useToneMapping \|\| useColorSpace \|\| useDithering;/,
             );
             for (const body of bothMethods('class Renderer {', srcRenderer, 'get needsFrameBufferTarget() {')) {
                 expect(body).toMatch(needsTargetRe);
@@ -351,19 +354,28 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
             expect(build).toMatch(re);
         });
 
-        it('during compileAsync the live path only queues work items; otherwise it passes null', () => {
+        it('queues the exact state without a synchronous fallback in _createObjectPipeline', () => {
             const re = inOrder(
-                /if \( this\._compilationPromises !== null \) \{/,
                 /this\._compilationPromises\.push\( \{/,
-                /return;/,
-                /this\._pipelines\.getForRender\( renderObject, this\._compilationPromises \);/,
+                /side: material\.side,/,
+                /precompilationState: this\._getPrecompilationState\(\)/,
             );
             const signature = '_createObjectPipeline( object, material, scene, camera, lightsNode, group, '
                 + 'clippingContext, passId ) {';
             for (const body of bothMethods('class Renderer {', srcRenderer, signature)) {
+                expect(body).not.toContain('this._pipelines.getForRender(');
                 expect(body).toMatch(re);
             }
         });
+    });
+
+    it('builds a whole render object synchronously, including in the installed bundle', () => {
+        const nodes = read('src/renderers/common/nodes/NodeManager.js');
+        for (const body of bothMethods('class NodeManager extends DataMap {', nodes, 'getForRender( renderObject ) {')) {
+            expect(body).toContain('nodeBuilder.build();');
+            expect(body).toContain('renderObjectData.nodeBuilderState = nodeBuilderState;');
+            expect(body).not.toContain('buildAsync');
+        }
     });
 
     describe('build budget (the session wraps Renderer.prototype._renderObjectDirect)', () => {
@@ -372,7 +384,7 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
             for (const body of bothMethods('class Renderer {', srcRenderer, signature)) {
                 expect(body).toContain('this._handleObjectFunction = this._renderObjectDirect;');
             }
-            atLine(srcRenderer, 2077, 'this._handleObjectFunction = this._renderObjectDirect;');
+            atLine(srcRenderer, 2159, 'this._handleObjectFunction = this._renderObjectDirect;');
         });
 
         it('_renderObjectDirect starts by looking the render object up', () => {
@@ -382,7 +394,7 @@ describe('three r187 render-pipeline contract (async render pipelines)', () => {
                 // The first statement of the method body.
                 expect(body.slice(0, 400)).toContain(lookup);
             }
-            atLine(srcRenderer, 4056, '_renderObjectDirect( object, material');
+            atLine(srcRenderer, 4239, '_renderObjectDirect( object, material');
         });
 
         it('RenderObjects keys its chain map [object, material, renderContext, lightsNode(, source)] per passId', () => {

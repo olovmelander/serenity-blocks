@@ -499,9 +499,46 @@ describe('The charm icon stage', () => {
         const pending = pendingStage.init();
         pendingStage.dispose();
         const lateRenderer = fakeRenderer();
+        const { dispose } = lateRenderer;
         resolveRenderer(lateRenderer);
         expect(await pending).toBe(false);
-        expect(lateRenderer.dispose).toHaveBeenCalledOnce();
+        expect(dispose).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(lateRenderer.domElement).toBeNull());
+    });
+
+    it('releases the late renderer only after its async disposal, keeping the shared device alive', async () => {
+        const done = Promise.withResolvers();
+        const renderer = fakeRenderer();
+        const device = { destroy: vi.fn() };
+        const context = { unconfigure: vi.fn() };
+        Object.assign(renderer.backend, { device, context });
+        const dispose = renderer.dispose.mockReturnValue(done.promise);
+        const stage = new OdysseyCharmIconStage({ createRenderer: async () => renderer });
+        const pending = stage.init();
+        stage.dispose();
+        expect(await pending).toBe(false);
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(renderer.backend.device).toBe(device);
+        expect(context.unconfigure).not.toHaveBeenCalled();
+
+        done.resolve();
+        await vi.waitFor(() => expect(renderer.backend).toBeNull());
+        expect(renderer.domElement).toBeNull();
+        expect(context.unconfigure).toHaveBeenCalledOnce();
+        expect(device.destroy).not.toHaveBeenCalled();
+        expect(stage.renderer).toBeNull();
+    });
+
+    it('still drops the canvas when a late renderer throws during retirement', async () => {
+        const renderer = fakeRenderer();
+        const dispose = renderer.dispose.mockImplementation(() => { throw new Error('device gone'); });
+        const stage = new OdysseyCharmIconStage({ createRenderer: async () => renderer });
+        const pending = stage.init();
+        stage.dispose();
+        expect(await pending).toBe(false);
+        expect(dispose).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(renderer.domElement).toBeNull());
+        expect(renderer.backend).toBeNull();
     });
 
     it('serves the HUD tray: a canvas in each chip’s slot, states passed through, released with the tray', async () => {

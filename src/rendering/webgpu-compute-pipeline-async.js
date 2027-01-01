@@ -1,16 +1,16 @@
 // @ts-check
 /**
- * Native async compute compilation for three 0.187.0.
+ * Native async compute compilation for three 0.188.0.
  *
  * Boot surfaces compile on Dawn's workers before dispatching. Native compileComputeAsync
- * yields while building nodes, before a pipeline is cached, so a live compute() must also
+ * may yield between nodes, before later pipelines are cached, so a live compute() must also
  * wait during that interval (otherwise it creates the pipeline synchronously). The backend
- * guard covers cached pending/failed pipelines: r187 still calls setPipeline unguarded.
+ * guard covers cached pending/failed pipelines: r188 skips errors but still binds pending slots.
  *
  * A native compile promise resolves even on GPU validation/creation failure. Read the
  * actual pipeline slot before reporting ready. A timeout only stops waiting; both guards
  * remain installed until compilation settles. Await readiness before one-shot dispatches.
- * Pinned by tests/unit/three-r187-compute-pipeline-contract.test.js.
+ * Pinned by tests/unit/three-r188-compute-pipeline-contract.test.js.
  */
 const STATE = new WeakMap(); // backend -> state
 const TIMEOUT = Symbol('compute-compile-timeout');

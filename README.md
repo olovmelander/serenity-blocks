@@ -31,7 +31,7 @@ npm run preview
 ## Core Architecture
 
 - Gameplay rendering: Phaser 4 (`phaser` ^4.2.1, see `package.json`)
-- Worlds (themes): three.js (`three` 0.187.0), WebGPU/TSL with a WebGL2 fallback, managed by the
+- Worlds (themes): three.js (`three` 0.188.0), WebGPU/TSL with a WebGL2 fallback, managed by the
   Phaser lifecycle
 - Runtime orchestration: `src/main.js`
 - Scene layer:

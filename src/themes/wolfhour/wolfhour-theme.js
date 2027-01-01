@@ -11,6 +11,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { beginGpuSample } from '../../rendering/gpu-pass-timing.js';
 
 import { BaseTheme } from '../base-theme.js';
 import { warmParkedSoon } from '../shared/warm-hidden-drawables.js';
@@ -815,25 +816,15 @@ export default class WolfhourTheme extends BaseTheme {
         }
     }
 
-    resolveBaselineGpuTimestamps() {
-        if (
-            this.flags.baseline !== true
-            || typeof this.renderer?.resolveTimestampsAsync !== 'function'
-            || this.baselineTimestampResolvePending
-        ) {
-            return;
-        }
-
-        this.baselineTimestampFrame += 1;
-        if (this.baselineTimestampFrame % 60 !== 0) return;
+    resolveBaselineGpuTimestamps(finish) {
         this.baselineTimestampResolvePending = true;
-
-        const renderQuery = this.renderer.resolveTimestampsAsync(THREE_WEBGPU.TimestampQuery.RENDER);
-        const computeQuery = this.renderer.resolveTimestampsAsync(THREE_WEBGPU.TimestampQuery.COMPUTE);
-        Promise.all([renderQuery, computeQuery])
-            .then(([renderMs, computeMs]) => {
-                if (Number.isFinite(renderMs)) this.baselineGpuTimings.renderMs = renderMs;
-                if (Number.isFinite(computeMs)) this.baselineGpuTimings.computeMs = computeMs;
+        const { renderer } = this;
+        finish()
+            .then((sample) => {
+                if (sample && this.renderer === renderer) {
+                    this.baselineGpuTimings.renderMs = sample.renderMs;
+                    this.baselineGpuTimings.computeMs = sample.computeMs;
+                }
             })
             .catch((error) => {
                 console.warn('[WolfhourBaseline] GPU timestamp resolve failed.', error);
@@ -1500,12 +1491,11 @@ export default class WolfhourTheme extends BaseTheme {
         this.setupPostProcessing();
         this.configureRendererColorPipeline();
         this.setupReactivePools();
-        this.runReactivePrewarm();
         // The compute pipelines (the stars' twinkle, the meteor trails, the debris) compile on Dawn's
-        // workers before their first dispatch (three r187 compileComputeAsync). Made by that dispatch
+        // workers before their first dispatch (compileComputeAsync). Made by that dispatch
         // they were synchronous compiles on the GPU process's main thread: the twinkle's in the first
         // frame, the trails' and the debris' at the session's first meteor, in play.
-        await this.compileComputeSystems();
+        await Promise.all([this.runReactivePrewarm(), this.compileComputeSystems()]);
         if (ownerGeneration !== this.lifecycleGeneration || !this.isActive || this.cleanupComplete) return;
         this.setupEventListeners();
         this.setupQualityListener();
@@ -1571,7 +1561,6 @@ export default class WolfhourTheme extends BaseTheme {
             alpha: false,
             powerPreference: 'high-performance',
             forceWebGL: webglOnly,
-            trackTimestamp: this.flags.baseline === true,
         });
         let selectedRenderer = createRenderer(forceWebGL);
         try {
@@ -3895,28 +3884,7 @@ export default class WolfhourTheme extends BaseTheme {
         ].filter(Boolean);
     }
 
-    async precompileSceneWithTimeout(timeoutMs = 3000) {
-        if (!this.renderer || !this.scene || !this.camera) return false;
-
-        const compilePromise = (async () => {
-            if (typeof this.renderer.compileAsync === 'function') {
-                await this.renderer.compileAsync(this.scene, this.camera);
-                return true;
-            }
-            if (typeof this.renderer.compile === 'function') {
-                this.renderer.compile(this.scene, this.camera);
-                return true;
-            }
-            return false;
-        })();
-
-        const timeoutPromise = new Promise((resolve) => {
-            setTimeout(() => resolve(false), timeoutMs);
-        });
-        return Promise.race([compilePromise, timeoutPromise]);
-    }
-
-    runReactivePrewarm() {
+    async runReactivePrewarm() {
         if (this.flags.noPrewarm === true) return;
         // Draw the pooled effects once through the shipped render path while the theme is still
         // masked. Showing them and hiding them again in the same tick drew nothing, so their
@@ -3924,9 +3892,18 @@ export default class WolfhourTheme extends BaseTheme {
         // In a task of its own, with only the parked effects past an in-play switch's build budget: under
         // the budget they were deferred and compiled on their first gameplay frame (bench --trace-gpu).
         this.warming = warmParkedSoon(this, () => this.getWarmupRoots(), () => this.renderPicture());
-        this.precompileSceneWithTimeout(3000).catch((error) => {
-            console.warn('[Wolfhour] Scene precompile failed; continuing without prewarm compile.', error);
-        });
+
+        // A bare scene sweep targets the canvas and keeps submitting even if startup
+        // retires that device. Only prepare the actual pass on a hidden WebGPU switch.
+        // Join it to scene creation so the switch owns the work until it settles.
+        const pass = this.postProcessing?.scenePass;
+        if (this._prewarmHidden && this.isWebGPU && pass) {
+            try {
+                await pass.compileAsync(this.renderer);
+            } catch (error) {
+                console.warn('[Wolfhour] Scene pass precompile failed. Continuing with the normal draw.', error);
+            }
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -5436,11 +5413,20 @@ export default class WolfhourTheme extends BaseTheme {
             this.processReactiveQueue();
             this.updateMeteors(deltaTime); // Shooting star system
             this.updateMeteorCrashes(); // Meteor crash system
-            this.updateComputeSystems(deltaTime);
-            this.renderPicture();
+            const baseline = this.flags.baseline === true && Number.isFinite(wallDeltaSeconds);
+            let finish = null;
+            if (baseline && !this.baselineTimestampResolvePending) {
+                this.baselineTimestampFrame += 1;
+                if (this.baselineTimestampFrame % 60 === 0) finish = beginGpuSample(this.renderer, true);
+            }
+            try {
+                this.updateComputeSystems(deltaTime);
+                this.renderPicture();
+            } finally {
+                if (finish) this.resolveBaselineGpuTimestamps(finish);
+            }
 
-            if (this.flags.baseline && Number.isFinite(wallDeltaSeconds)) {
-                this.resolveBaselineGpuTimestamps();
+            if (baseline) {
                 this.trackBaselineFrame(wallDeltaSeconds);
             }
         };

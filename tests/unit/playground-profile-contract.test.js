@@ -25,9 +25,11 @@ describe('playground profiling contract', () => {
         );
         expect(playgroundSource).toContain('if (profileEnabled) resetProfile();');
         expect(playgroundSource).toContain(
-            'new THREE.WebGPURenderer({ antialias, forceWebGL, trackTimestamp })',
+            'new THREE.WebGPURenderer({ antialias, forceWebGL })',
         );
-        expect(playgroundSource).toContain("renderer.resolveTimestampsAsync('render')");
+        expect(playgroundSource).toContain('const sample = trackTimestamp && !profileState.timestampPending');
+        expect(playgroundSource).toContain('const finish = sample ? beginGpuSample(renderer, true) : null;');
+        expect(playgroundSource).toContain('if (finish) resolveGpuTimestamp(finish);');
         expect(playgroundSource).toContain('profile: {');
         expect(playgroundSource).toContain('snapshot: profileSnapshot');
     });

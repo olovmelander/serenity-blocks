@@ -20,6 +20,7 @@ import {
     buildLakeNoise3D, makeLakeNoiseSampler,
 } from '../../src/rendering/odyssey/chapter-environments/shared/odyssey-lake-noise-bake.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const within = (value, target, relTol) => Math.abs(value - target) <= Math.abs(target) * relTol;
 
@@ -221,7 +222,7 @@ describe('the three side', () => {
             reverseDepth: false,
             highPrecision: false,
         };
-        const builder = new THREE.WGSLNodeBuilder(mesh, renderer);
+        const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, renderer);
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = material;

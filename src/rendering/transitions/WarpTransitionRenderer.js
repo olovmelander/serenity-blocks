@@ -854,6 +854,8 @@ export class WarpTransitionRenderer {
         portalAnchor = null,
         compositor = null,
     } = {}) {
+        // A profile may replace meshes only between flights.
+        if (this.isAnimating) this.stop();
         this.applyQualityProfile(qualityProfile);
         if (portalAnchor) {
             this.setPortalAnchor(portalAnchor);
@@ -875,6 +877,8 @@ export class WarpTransitionRenderer {
      * @returns {Promise} Resolves when animation completes
      */
     play(duration = 8000, themeConfig = null) {
+        // Retire the previous frame and resolve its caller before replacing onComplete.
+        if (this.isAnimating) this.stop();
         return new Promise((resolve) => {
             if (!this.scene) {
                 this.init();
@@ -1237,14 +1241,16 @@ export class WarpTransitionRenderer {
             this.init();
         }
         if (!this.renderer || !this.scene || !this.camera) return;
-        if (typeof this.renderer.compileAsync === 'function') {
+        const { renderer } = this;
+        if (typeof renderer.compileAsync === 'function') {
             try {
-                await this.renderer.compileAsync(this.scene, this.camera);
+                await renderer.compileAsync(this.scene, this.camera);
             } catch {
                 // Fall through: the synchronous prewarm below still compiles whatever is missing.
             }
         }
-        if (!this.renderer || !this.scene) return; // disposed while compiling
+        // Never reset a live flight or prime a replacement renderer.
+        if (renderer !== this.renderer || !this.scene || this.isAnimating) return;
         this.prewarmFrame();
     }
 
@@ -1267,7 +1273,7 @@ export class WarpTransitionRenderer {
     stop() {
         this.isAnimating = false;
 
-        if (this.animationId) {
+        if (this.animationId !== null) {
             cancelAnimationFrame(this.animationId);
             this.animationId = null;
         }
@@ -1330,12 +1336,15 @@ export class WarpTransitionRenderer {
             this.renderer.dispose();
         }
 
-        [this.starTrails, this.energySpiral, this.centralGlow, this.irisVignette, this.portalRing, this.exitFlash].forEach((obj) => {
-            if (obj) {
-                obj.geometry?.dispose();
-                obj.material?.dispose();
-            }
-        });
+        this.scene?.clear();
+        for (const key of ['starTrails', 'energySpiral', 'centralGlow', 'irisVignette', 'portalRing', 'exitFlash']) {
+            const mesh = this[key];
+            if (!mesh) continue;
+            mesh.geometry?.dispose();
+            mesh.material?.dispose();
+            this[key] = null;
+        }
+        this.externalCompositor = null;
 
         this.scene = null;
         this.camera = null;

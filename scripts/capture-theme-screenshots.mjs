@@ -31,6 +31,11 @@ import {
     buildPinSource,
     reduceVisit,
 } from './lib/theme-perf-instrument.mjs';
+import {
+    createTargetUrl,
+    parseCaptureBackend,
+    rendererChecks,
+} from './lib/theme-capture-backend.mjs';
 import { buildThemePerfCell } from './lib/theme-perf-cell.mjs';
 
 const {
@@ -47,6 +52,7 @@ const WORKER_BOOLEAN_OPTIONS = new Set([
     'perf',
 ]);
 const WORKER_VALUE_OPTIONS = new Set([
+    'backend',
     'base-url',
     'bootstrap-timeout-ms',
     'height',
@@ -257,6 +263,7 @@ function createConfig(argv) {
         ROOT,
         typeof args.out === 'string' ? args.out : DEFAULT_OUTPUT_DIR,
     );
+    const perf = parseBoolean(args.perf, false);
     const anchorTheme = themeId === 'forest' ? 'tornado' : 'forest';
 
     return Object.freeze({
@@ -285,7 +292,8 @@ function createConfig(argv) {
         ),
         settleMs: parseNonNegativeInt(args['settle-ms'], 2_000, '--settle-ms'),
         headed: parseBoolean(args.headed, false),
-        perf: parseBoolean(args.perf, false),
+        backend: parseCaptureBackend(args.backend, perf),
+        perf,
         perfIdleMs: parseNonNegativeInt(args['perf-idle-ms'], 20_000, '--perf-idle-ms'),
         perfSettleMs: parseNonNegativeInt(args['perf-settle-ms'], 4_000, '--perf-settle-ms'),
         perfQuality: typeof args['perf-quality'] === 'string' ? args['perf-quality'] : 'High',
@@ -311,6 +319,7 @@ Validate exactly one registered theme using an already-running HTTP server.
 
 Options:
   --theme <id>                  Registered theme id (required; one only)
+  --backend <webgpu|webgl2>     Require this backend and installed Three revision on both visits (no --perf)
   --base-url <url>              App server URL (default: ${DEFAULT_BASE_URL})
   --out <directory>             Artifact directory (default: docs/theme-screenshots)
   --run-id <id>                 Run identity used to reject stale reports
@@ -322,18 +331,6 @@ Options:
   --settle-ms <ms>              Pre-screenshot settle time (default: 2000)
   --headed[=<boolean>]          Show the Electron window (default: false)
   --help                        Print this help without opening a window`);
-}
-
-function createTargetUrl(config) {
-    const url = new URL('/', config.baseUrl);
-    url.searchParams.set('skipIntro', '1');
-    url.searchParams.set('noThemeWarm', '1');
-    url.searchParams.set('themeValidation', '1');
-    // A fresh profile owns only the starter theme; without this neither the anchor nor the
-    // theme under test can be switched to (the collection refuses a locked theme silently).
-    url.searchParams.set('unlockAll', '1');
-    url.searchParams.set('captureBust', config.runId);
-    return url.toString();
 }
 
 async function waitForServer(url, timeoutMs) {
@@ -807,6 +804,10 @@ async function exerciseThemeLifecyclePage(config) {
         }
     };
     const probeRenderActivity = async (theme) => {
+        // Three's node renderer labels BOTH canvases "webgpu". Use backend flags
+        // for the active API and reserve the canvas label for the revision check.
+        const renderer = theme?.renderer;
+        const initialCalls = renderer?.info?.render?.calls;
         const dedicatedOwners = [
             theme?.renderer,
             theme?.runtime,
@@ -831,6 +832,7 @@ async function exerciseThemeLifecyclePage(config) {
             : 'shared-background-renderer';
         const patches = [];
         let renderCalls = 0;
+        let observedFrames = 0;
         const heartbeatFields = [
             'animationFrameId',
             'animationFrame',
@@ -923,7 +925,8 @@ async function exerciseThemeLifecyclePage(config) {
         const startedAt = performance.now();
         try {
             const hasRequiredEvidence = () => (
-                (
+                (!config.backend || renderer?.info?.render?.calls > initialCalls)
+                && (
                     renderCalls > 0
                     || changedSharedRendererHeartbeatFields.size > 0
                 )
@@ -939,6 +942,7 @@ async function exerciseThemeLifecyclePage(config) {
                 await new Promise((resolve) => {
                     requestAnimationFrame(resolve);
                 });
+                observedFrames += 1;
                 observeThemeHeartbeat();
             }
         } finally {
@@ -951,6 +955,16 @@ async function exerciseThemeLifecyclePage(config) {
 
         return {
             evidenceType,
+            observedFrames,
+            observationMs: performance.now() - startedAt,
+            renderer: {
+                engine: renderer?.domElement?.getAttribute?.('data-engine') ?? null,
+                nodeRenderer: renderer?.isWebGPURenderer === true,
+                webgpu: renderer?.backend?.isWebGPUBackend === true,
+                webgl2: renderer?.backend?.isWebGLBackend === true,
+                lost: renderer?._isDeviceLost ?? null,
+                drew: renderer === theme?.renderer && renderer?.info?.render?.calls > initialCalls,
+            },
             // Raw WebGPU themes may own their command encoder directly rather
             // than exposing a Three-style render() method. Their lifecycle-bound
             // RAF heartbeat plus the pixel-content screenshot is the observable
@@ -1267,9 +1281,17 @@ async function exerciseThemeLifecyclePage(config) {
             mode: modeSnapshot(),
         };
     }
-    await sleep(250);
+    // A behind-the-scene switch resolves at reveal. The outgoing theme
+    // legitimately keeps drawing through the 2.5 s crossfade. Returning to it
+    // would force retirement and hide a leak, so check before the second visit.
+    const cleanupStartedAt = performance.now();
+    const retired = await waitFor(
+        () => firstTarget?.cleanupComplete === true,
+        Math.min(config.switchTimeoutMs, 5_000),
+    );
+    timings.outgoingCleanup = performance.now() - cleanupStartedAt;
 
-    record('outgoing-cleanup-complete', firstTarget?.cleanupComplete === true, {
+    record('outgoing-cleanup-complete', retired, {
         actual: firstTarget?.cleanupComplete,
     });
     record('outgoing-inactive', firstTarget?.isActive === false, {
@@ -1962,12 +1984,19 @@ async function runWorker() {
                 {
                     themeId: config.themeId,
                     anchorTheme: config.anchorTheme,
+                    backend: config.backend,
                     switchTimeoutMs: config.switchTimeoutMs,
                     readyTimeoutMs: config.readyTimeoutMs,
                 },
                 (config.switchTimeoutMs * 4) + (config.readyTimeoutMs * 2) + 30_000,
                 `${config.themeId} lifecycle validation`,
             );
+            if (config.backend) {
+                const { REVISION } = await import('three');
+                const checks = rendererChecks(lifecycle, config.backend, REVISION);
+                lifecycle.checks.push(...checks);
+                lifecycle.ok = lifecycle.ok && checks.every((check) => check.passed);
+            }
         }
 
         await executePageFunction(
@@ -2056,6 +2085,7 @@ async function runWorker() {
             bootstrapTimeoutMs: config.bootstrapTimeoutMs,
             switchTimeoutMs: config.switchTimeoutMs,
             readyTimeoutMs: config.readyTimeoutMs,
+            requiredBackend: config.backend,
             processIsolation: 'one-theme-per-electron-process',
         },
         gpuDiagnostics,

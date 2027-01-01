@@ -18,6 +18,7 @@ import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { RAINBARK_PARTS, RainbarkWorld } from '../../src/themes/rainbark/rainbark-world.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const TIERS = ['Minimal', 'Ultra'];
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
@@ -59,7 +60,7 @@ function stubRenderer() {
 }
 
 function buildShaders(Builder, mesh) {
-    const builder = new Builder(mesh, stubRenderer());
+    const builder = createTestBuilder(Builder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = mesh.material;

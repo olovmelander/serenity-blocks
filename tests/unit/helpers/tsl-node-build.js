@@ -41,6 +41,24 @@ export function stubRenderer() {
     };
 }
 
+// Three caches layout functions by backend. Reusing the same test double across
+// languages can put a WGSL function body into GLSL and vice versa. Preserve cache
+// sharing within a backend, including builds using different renderer stubs.
+const glBackends = new WeakMap();
+
+/** Match the active API even when a test runs both builders on the same scene. */
+export function createTestBuilder(Builder, object, renderer) {
+    const gl = Builder === THREE.GLSLNodeBuilder;
+    const { backend } = renderer;
+    if (gl && !glBackends.has(backend)) glBackends.set(backend, Object.create(backend));
+    return new Builder(object, {
+        ...renderer,
+        backend: gl ? glBackends.get(backend) : backend,
+        // MathNode uses the coordinate system to choose atan(y,x) or atan2(y,x).
+        coordinateSystem: gl ? THREE.WebGLCoordinateSystem : THREE.WebGPUCoordinateSystem,
+    });
+}
+
 /** Build `mesh` with a node builder class: its shaders and anything it said, or what it threw. */
 export function build(Builder, mesh, renderer = stubRenderer()) {
     const heard = [];
@@ -48,7 +66,7 @@ export function build(Builder, mesh, renderer = stubRenderer()) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(listen);
     const error = vi.spyOn(console, 'error').mockImplementation(listen);
     try {
-        const builder = new Builder(mesh, renderer);
+        const builder = createTestBuilder(Builder, mesh, renderer);
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = mesh.material;

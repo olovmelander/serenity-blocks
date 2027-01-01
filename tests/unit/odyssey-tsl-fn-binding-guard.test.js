@@ -16,9 +16,8 @@
  * includes the identical cached body — calling `textureSample(nodeUniform0, …)` — while declaring
  * no texture at all, and its own `nodeUniform0` is an unrelated f32. Dawn rejects it.
  *
- * The rule this file pins: **a layout-carrying `Fn` may not close over a texture or sampler
- * unless it is instantiated per material.** Pure-math helpers (the whole shared noise lib) are
- * unaffected and stay shared.
+ * r188 NodeBuilder.buildFunctionNode caches uniform-dependent helpers per builder and shader
+ * stage, including their callers. Keep the negative control and check the actual second shader.
  *
  * Why the existing emission harness could not see it: `buildFragment` builds every material
  * against a FRESH stub renderer, so each one gets its own function cache — the inverse of the
@@ -31,6 +30,7 @@ import {
     Fn, context, texture3D, vec3, positionLocal,
 } from 'three/tsl';
 import { snoise3, fbm3 } from '../../src/rendering/odyssey/chapter-environments/shared/odyssey-tsl-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 /**
  * A stub renderer whose `backend` identity is supplied by the caller — that object is the key of
@@ -69,7 +69,7 @@ function buildFragmentOn(backend, colorNode) {
     material.colorNode = colorNode;
     material.fog = false;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-    const builder = new THREE.WGSLNodeBuilder(mesh, makeRenderer(backend));
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, makeRenderer(backend));
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;
@@ -104,7 +104,7 @@ function undeclaredBindings(wgsl) {
 }
 
 describe('layout-Fn binding guard', () => {
-    it('DETECTOR WORKS: a layout Fn closing over a texture breaks the SECOND material on one backend', () => {
+    it('registers a shared texture layout Fn in both materials on one backend', () => {
         // The exact shape three proposals wanted: one module-level Fn, built once, shared.
         const tex = new THREE.Data3DTexture(new Uint8Array(8), 2, 2, 2);
         const sharedSampler = Fn(([p]) => texture3D(tex, p).r).setLayout({
@@ -116,12 +116,14 @@ describe('layout-Fn binding guard', () => {
         const a = buildFragmentOn(backend, vec3(sharedSampler(positionLocal)));
         const b = buildFragmentOn(backend, vec3(sharedSampler(positionLocal.mul(2))));
 
-        // A is fine — it is the build that registered the binding.
-        expect(undeclaredBindings(a)).toEqual([]);
-        // B includes the cached body and samples a texture it never declared. If this ever comes
-        // back empty, three changed the caching rule: re-read the note at the top before
-        // concluding the trap is gone, then delete this file's rule with the measurement to match.
-        expect(undeclaredBindings(b).length).toBeGreaterThan(0);
+        for (const shader of [a, b]) {
+            expect(shader).toContain('fn guardBakedNoise');
+            expect(shader).toMatch(/textureLoad\(\s*nodeUniform\d+/);
+            expect(undeclaredBindings(shader)).toEqual([]);
+            // Recreate r187's missing texture declaration in real generated output.
+            const broken = shader.replace(/var (nodeUniform\d+)\s*:\s*texture_3d<f32>/, 'var $1 : f32');
+            expect(undeclaredBindings(broken)).toHaveLength(1);
+        }
     });
 
     it('the shared noise helpers are pure math, so sharing them across materials is safe', () => {

@@ -23,6 +23,7 @@ import { context } from 'three/tsl';
 import {
     STELLAR_VELOCITY_PARTS, StellarVelocityWorld,
 } from '../../src/themes/stellar-velocity/stellar-velocity-world.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -63,7 +64,7 @@ function stubRenderer() {
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, camera) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = camera;
     builder.context.material = material;

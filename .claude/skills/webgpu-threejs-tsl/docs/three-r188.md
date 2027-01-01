@@ -1,14 +1,21 @@
-# three r187 in this repo: what changed and what the code does about it
+# Three.js r188 in Serenity Blocks
 
-The repo pins `three@0.187.0` (ADR-0018). This file is what that version changed for the code
-here, found by auditing the package source and by running the game on real GPUs
-(`docs/THREE_UPGRADE_R186_TO_R187_2026-10.md` is the full record, with measurements). Read it
-before touching pipeline warm-up, `compileAsync`, shadow maps, shader-text tests or a renderer's
-lifetime. The r186 and r185 notes at the end describe behaviour r187 kept.
+The exact pin is `three@0.188.0` under ADR-0018. See `docs/THREE_UPGRADE_R187_TO_R188.md`
+for package, generated shader, SwiftShader and build checks. The real GPU matrix remains
+a separate release check. Older measurements below describe their original releases.
 
-At the next three bump, this file is rewritten in the bump commit and renamed for the new
-version; `tests/unit/agent-skill-contract.test.js` fails until the skill's stamp matches
-`package.json`.
+- The shared node library is now `build/three.nodes.js`. Check the package source and the
+  actual bundles whenever a private contract changes. The production noise filter must
+  process this file.
+- Layout functions closing over uniforms now use a per-builder cache. The test
+  `tests/unit/odyssey-tsl-fn-binding-guard.test.js` compiles two materials on one backend.
+- WebGPU merges touching and overlapping attribute ranges. Continue submitting only the
+  modified spans. Do not upload a whole particle pool to reduce queue calls.
+- `GPUTimer` replaces renderer timestamp flags. Use `docs/performance.md` for sampling.
+- The cube rendering portion of PMREM now lives on the cube map generator. Keep
+  `src/themes/shared/pmrem-warm.js` aligned with all three passes.
+- Dithering can request a framebuffer. Keep the existing output settings, including
+  dithering, when deferring hidden builds.
 
 ## Contents
 
@@ -46,21 +53,14 @@ and fails when a three bump changes what the builder does with them.
 - **`compileAsync(objectToCompile, camera, targetScene)`** is the argument order. Passing
   `(scene, camera, group)` projects the whole scene and takes lights and background from a `Group`
   (gotcha #82).
-- **One `compileAsync` at a time per renderer.** r187 keeps one `_precompilationState` per
-  renderer while a call drains its queue, and the drain awaits with it set: a second call's drain
-  finishes the first's items ("Cannot destructure property 'useFrameBufferTarget' of
-  'this._precompilationState' as it is null") and leaves the renderer half switched (Odyssey's
-  six-wide prewarm: every prewarm failed, the map stopped presenting). Compile a group in ONE call
-  (r187 parallelises its pipelines, up to 16 at once) and queue calls per renderer:
-  `takeCompileTurn` / `compileObjectsFannedOut` in
-  `src/rendering/odyssey/warmup/post-target-compile.js`.
-- **A target bound only for the launch gets bound again.** `compileAsync` drains its queue between
-  your frames, and each queued object binds the target and MRT it was queued under, then the ones
-  bound when `compileAsync` was CALLED. So `setRenderTarget(t); const p = renderer.compileAsync(...);
-  setRenderTarget(previous)` gets `t` bound again after every drained object, and the next frame
-  draws into it. Call `ensurePrecompileRestoresLiveState(renderer)` from
-  `src/rendering/three-precompile-live-restore.js` first (Spring's impostors and Odyssey's warm-up
-  helpers do), or hold the binding across the await as three's own `PassNode.compileAsync` does.
+- r188 restores the live target, mip, cube face, MRT and parent compilation in a
+  synchronous `finally` before each yield. No prototype binding repair is needed. Odyssey
+  keeps calling `takeCompileTurn` in `src/rendering/odyssey/warmup/post-target-compile.js`
+  to coordinate its scene-pass overrides. The observer in
+  `src/rendering/three-precompile-live-restore.js` releases a turn when the last queued
+  draw has requested its pipelines, or the call settles if it ends in compute work.
+- Concurrent native compute compiles of one node version share a promise. Continue
+  guarding live dispatch while pending. A rejected GPU creation can leave a failed slot.
 - `compileAsync` keeps the material side of each queued pass itself, and node builds are shared
   across call depths.
 - **Mipmap pipelines are created synchronously.** three makes its `mipmap-<format>-2d-array`
@@ -76,10 +76,9 @@ and fails when a three bump changes what the builder does with them.
 
 ## Builds that span frames, and static shadow maps
 
-- r187 can build a render object's nodes asynchronously, a shader stage at a time
-  (`renderer._nodes.getForRender(renderObject, yieldFn)`). The in-play theme switch's hidden build
-  uses it (`sliceBuilds` in `src/rendering/async-render-pipelines.js`) so no large material builds
-  inside a frame.
+- r188 builds each render object's shader graph synchronously. The in-play switch still
+  queues hidden work between frames and yields between objects (`sliceBuilds` in
+  `src/rendering/async-render-pipelines.js`). One large object can exceed the task budget.
 - Its first frames then draw nothing, and three draws a shadow map only in a frame that draws a
   receiver. A static map (`shadow.autoUpdate = false`) redrawn "on the first N frames" misses its
   casters. Count the first redraws as draws: `redrawStaticShadow` in

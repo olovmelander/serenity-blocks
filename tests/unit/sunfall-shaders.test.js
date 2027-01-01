@@ -22,6 +22,7 @@ import { SunfallPost, resolveSunfallPostLook } from '../../src/themes/sunfall/su
 import { SUNFALL_PARTS } from '../../src/themes/sunfall/sunfall-core.js';
 import { loadSunfallAssetsFromDisk } from './helpers/sunfall-assets-disk.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -83,7 +84,7 @@ const fakeRenderer = () => ({
 });
 
 function build(Builder, object, material, renderer = stubRenderer(), scene = new THREE.Scene(), camera = null) {
-    const builder = new Builder(object, renderer);
+    const builder = createTestBuilder(Builder, object, renderer);
     builder.scene = scene;
     builder.camera = camera || new THREE.PerspectiveCamera();
     builder.context.material = material;

@@ -1,5 +1,5 @@
 // Pass profiler, run by the bench's evalAfterLoad: GPU ms per render pass per frame, with the
-// theme capped at 60 fps so three's timestamp pool (2048 queries) is resolved before it fills.
+// theme capped at 60 fps. Consume the same r188 timer batches as the fleet instrument.
 (async () => {
   const B = window.__BENCH__;
   const app = window.serenityBlocks;
@@ -30,19 +30,14 @@
   const prevFps = app.settingsManager.get().targetFrameRate;
   app.settingsManager.update({ targetFrameRate: 60 });
   B.allowTimestamps = true;
-  be.trackTimestamp = true;
+  const S = window.__THEME_PERF__;
+  S.trackTimestampArmed = true;
+  S.startLane();
   await sleep(800);
   const sums = new Map();
   const frames = new Set();
-  const until = performance.now() + 6000;
-  while (performance.now() < until) {
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise((res) => requestAnimationFrame(res));
-    // eslint-disable-next-line no-await-in-loop
-    await r.resolveTimestampsAsync('render');
-    const pool = be.timestampQueryPool && be.timestampQueryPool.render;
-    if (!pool) continue;
-    for (const [uid, d] of pool.timestamps) {
+  S.onGpuPasses = (passes) => {
+    for (const [uid, d] of passes) {
       const m = /^r:(\d+):([^:]+):f(\d+)$/.exec(uid);
       if (!m) continue;
       const lab = labels.get(m[1] + ':' + m[2]);
@@ -53,12 +48,17 @@
       cur.ms += d; cur.n += 1; cur.frames.add(f);
       sums.set(key, cur);
     }
-    pool.timestamps.clear();
+  };
+  try {
+    await sleep(6000);
+  } finally {
+    S.onGpuPasses = null;
+    S.stopLane();
+    S.trackTimestampArmed = false;
+    B.allowTimestamps = false;
+    be.beginRender = origBegin;
+    app.settingsManager.update({ targetFrameRate: prevFps });
   }
-  be.trackTimestamp = false;
-  B.allowTimestamps = false;
-  be.beginRender = origBegin;
-  app.settingsManager.update({ targetFrameRate: prevFps });
   const nFrames = frames.size || 1;
   const rows = [...sums].map(([id, v]) => ({
     pass: id,

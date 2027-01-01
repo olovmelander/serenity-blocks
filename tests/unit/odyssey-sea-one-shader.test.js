@@ -111,7 +111,7 @@ describe('the face of a two-pass material, from one shader', () => {
 });
 
 /**
- * WHY THE BIT IS TURNED OVER IN THE BACK-FACE PASS. three (0.187.0, pinned by ADR-0018) draws
+ * WHY THE BIT IS TURNED OVER IN THE BACK-FACE PASS. three (0.188.0, pinned by ADR-0018) draws
  * BackSide by declaring the other winding the front and culling "back" as always, on both
  * backends: in that pass the rasteriser calls every fragment it draws front-facing. Read as it
  * is, the bit shaded the sea's underside as its top (the first cut of this change). If a three
@@ -144,7 +144,7 @@ describe('three draws BackSide by turning the front face over (what the uniform 
         const source = read('common/Renderer.js');
         expect(source).toMatch(
             // eslint-disable-next-line max-len
-            /material\.transparent === true && material\.side === DoubleSide && material\.forceSinglePass === false \) \{\s*material\.side = BackSide;[\s\S]{0,400}?material\.side = FrontSide;[\s\S]{0,400}?material\.side = DoubleSide;/,
+            /const isSinglePass = \( material\.forceSinglePass === true \|\| material\.isShadowPassMaterial === true \);\s*if \( material\.transparent === true && material\.side === DoubleSide && isSinglePass === false \) \{\s*material\.side = BackSide;[\s\S]{0,400}?material\.side = FrontSide;[\s\S]{0,400}?material\.side = DoubleSide;/,
         );
     });
 });

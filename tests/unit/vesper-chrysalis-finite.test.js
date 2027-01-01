@@ -22,6 +22,7 @@ import { createVesperUniforms, planSpires } from '../../src/themes/vesper-chrysa
 import { createSpires } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-shore.js';
 import { createChrysalis } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-relic.js';
 import { POST_LOOK, VesperPost } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-post.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
 /** A float's exponent bits (0x7f800000): all set for Inf and NaN. */
@@ -66,7 +67,7 @@ function stubRenderer() {
 
 /** The fragment stage an object's material compiles to. */
 function fragmentOf(Builder, object, material) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;

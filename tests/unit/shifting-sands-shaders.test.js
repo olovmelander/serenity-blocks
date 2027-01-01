@@ -25,6 +25,7 @@ import { context } from 'three/tsl';
 import { ShiftingSandsWorld } from '../../src/themes/shifting-sands/shifting-sands-world.js';
 import { POST_LOOK, ShiftingSandsPost } from '../../src/themes/shifting-sands/shifting-sands-post.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -88,7 +89,7 @@ const fakeRenderer = () => ({
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, renderer = stubRenderer(), scene = new THREE.Scene(), camera = null) {
-    const builder = new Builder(object, renderer);
+    const builder = createTestBuilder(Builder, object, renderer);
     builder.scene = scene;
     builder.camera = camera || new THREE.PerspectiveCamera();
     builder.context.material = material;

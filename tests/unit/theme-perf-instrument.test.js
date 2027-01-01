@@ -46,7 +46,7 @@ describe('theme perf bootstrap source', () => {
 
     it('pushes a GPU sample only from a resolved query, and guards it with an epoch', () => {
         const resolve = THEME_PERF_BOOTSTRAP.slice(THEME_PERF_BOOTSTRAP.indexOf('S.resolveRender'));
-        expect(resolve).toContain('resolveTimestampsAsync');
+        expect(resolve).toContain('Promise.all(S.gpuQueries.splice(0))');
         expect(resolve).toContain('epoch === S.epoch');
         expect(resolve).toContain('S.rings.gpu.push(ts / frames)');
         // Exactly one push site for the GPU ring in the whole bootstrap.
@@ -72,14 +72,15 @@ describe('theme perf bootstrap source', () => {
         const measured = { name: 'measured' };
         const outgoing = { name: 'anchor' };
         S.theme = measured;
-        S.renderer = { backend: { trackTimestamp: true } };
+        S.renderer = { backend: { hasTimestamp: true } };
+        S.gpuQueries.push(Promise.resolve(null));
         S.trackTimestampArmed = true;
         S.noteThemeStop(outgoing);
         expect(S.trackTimestampArmed).toBe(true);
-        expect(S.renderer.backend.trackTimestamp).toBe(true);
+        expect(S.gpuQueries).toHaveLength(1);
         S.noteThemeStop(measured);
         expect(S.trackTimestampArmed).toBe(false);
-        expect(S.renderer.backend.trackTimestamp).toBe(false);
+        expect(S.gpuQueries).toHaveLength(0);
     });
 
     it('resolves only after a rendered frame, and averages the total over the frames it covers (INS-01)', async () => {
@@ -89,22 +90,26 @@ describe('theme perf bootstrap source', () => {
         const install = new Function(...globals, THEME_PERF_BOOTSTRAP);
         install(win, canvas, () => 0, undefined);
         const S = win.__THEME_PERF__;
-        // three r186: a resolve with no new queries leaves the last value in info.render.timestamp.
-        let pending = 0;
         const renderer = {
-            info: { render: { timestamp: 0, drawCalls: 1, triangles: 1 }, reset() {} },
-            resolveTimestampsAsync: vi.fn(async () => {
-                if (pending > 0) renderer.info.render.timestamp = pending;
-                pending = 0;
-            }),
+            info: { render: { drawCalls: 1, triangles: 1 }, reset() {} },
+            backend: {
+                isWebGPUBackend: true, hasTimestamp: true, getTimestampUID: () => 'r:1:0:f1',
+                beginTimer: () => ({}), beginRender() {},
+                endTimer: vi.fn(async () => ({ delta: renderer.ms })),
+            },
+            render(ms) {
+                this.ms = ms;
+                this.backend.beginRender({});
+            },
         };
         S.renderer = renderer;
         S.trackTimestampArmed = true;
+        S.laneRunning = true;
+        S.wrapRenderEntries(renderer);
         const tick = async (renderMs) => {
             S.laneFrameId += 1;
-            for (const ms of renderMs) { S.latchFrame(); pending += ms; }
-            S.resolveRender();
-            await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+            renderMs.forEach((ms) => renderer.render(ms));
+            await S.resolveRender();
         };
         await tick([2]); // drew one 2 ms frame
         await tick([]); // a refresh the theme skipped (a 65/s theme under a 131 Hz rAF)
@@ -114,7 +119,8 @@ describe('theme perf bootstrap source', () => {
         S.gpuPending = false;
         await tick([2]); // two frames covered by one resolve: 4 + 2 ms
         expect(S.rings.gpu).toEqual([2, 3]);
-        expect(renderer.resolveTimestampsAsync).toHaveBeenCalledTimes(2);
+        expect(renderer.backend.endTimer).toHaveBeenCalledTimes(3);
+        expect(S.gpuQueries).toHaveLength(0);
     });
 
     it('bumps the epoch before clearing, so an in-flight resolve cannot land in the new window', () => {
@@ -131,7 +137,7 @@ describe('theme perf bootstrap source', () => {
         // re-checks, so an unguarded flip arms writes on a device that cannot serve them.
         const arm = THEME_PERF_BOOTSTRAP.slice(THEME_PERF_BOOTSTRAP.indexOf('S.armWhenReady'));
         expect(arm.indexOf("features.has('timestamp-query')")).toBeLessThan(
-            arm.indexOf('backend.trackTimestamp = true'),
+            arm.indexOf('S.trackTimestampArmed = true'),
         );
     });
 

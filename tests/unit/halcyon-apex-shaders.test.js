@@ -19,11 +19,18 @@ describe.each(['High', 'Minimal'])('Halcyon Apex %s shaders', (quality) => {
         'wisps', 'sparks', 'orbits', 'bursts', 'visitors', 'visitorLights', 'visitorTrails',
     ])('%s builds on WebGPU and WebGL2', (part) => {
         const { mesh } = world.parts[part];
-        for (const Builder of [THREE.WGSLNodeBuilder, THREE.GLSLNodeBuilder]) {
+        // Three always supports depth comparison on WebGL2. Its WebGPU
+        // backend also has an Android path that compares in the shader.
+        for (const [Builder, compare] of [
+            [THREE.WGSLNodeBuilder, true],
+            [THREE.WGSLNodeBuilder, false],
+            [THREE.GLSLNodeBuilder, true],
+        ]) {
             const renderer = stubRenderer();
-            renderer.hasCompatibility = () => false;
+            renderer.hasCompatibility = (name) => name === THREE.Compatibility.TEXTURE_COMPARE && compare;
             renderer.getDrawingBufferSize = (target) => target.set(1600, 900);
             renderer.shadowMap.enabled = Boolean(world.sun);
+            renderer.shadowMap.type = THREE.PCFShadowMap;
             const result = build(Builder, mesh, renderer);
             if (result.thrown) throw result.thrown;
             expect(result.heard).toEqual([]);

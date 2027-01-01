@@ -4,7 +4,7 @@
  */
 
 import { gpuResilience } from '../utils/gpu-context-resilience.js';
-import { initGpuLossCoordinator } from '../utils/gpu-loss-coordinator.js';
+import { initGpuLossCoordinator, registerGpuSurface } from '../utils/gpu-loss-coordinator.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { computeScenePixelRatio } from '../utils/desktop-performance-policy.js';
 import { normalizeQuality } from '../utils/quality.js';
@@ -92,6 +92,20 @@ eventBus.on(EVENTS.PERFORMANCE_DOWNSCALE, () => {
     }
 });
 
+// Three's async setAnimationLoop(null) first awaits init(), even for an unused
+// renderer. Only an initialized renderer can have an active user loop. Let
+// dispose() handle in-flight init without starting it or replaying a failure.
+function stopRendererLoop(renderer, name) {
+    const report = (error) => console.warn(`[BaseTheme] Failed to stop renderer loop for ${name}:`, error);
+    try {
+        if (renderer.initialized === false || typeof renderer.setAnimationLoop !== 'function') return;
+        const stopped = renderer.setAnimationLoop(null);
+        if (typeof stopped?.then === 'function') Promise.resolve(stopped).catch(report);
+    } catch (error) {
+        report(error);
+    }
+}
+
 /**
  * Stop a WebGPU renderer issuing new timestamp queries and collect the resolves
  * still in flight on its query pools (three r185 `WebGPUTimestampQueryPool#pendingResolve`).
@@ -104,14 +118,16 @@ function collectPendingTimestampResolves(renderer) {
     const backend = renderer?.backend;
     if (!backend || backend.isWebGPUBackend !== true) return [];
     try {
-        backend.trackTimestamp = false;
+        if ('trackTimestamp' in backend) backend.trackTimestamp = false;
     } catch (error) {
         /* read-only mock — nothing to quiesce */
     }
     const pools = backend.timestampQueryPool;
     if (!pools || typeof pools !== 'object') return [];
-    return Object.values(pools)
-        .map((pool) => pool?.pendingResolve)
+    // r188 shares one query pool between render and compute. Its own fields include the
+    // device and query buffers, so only enumerate the old per-kind dictionary.
+    const active = 'pendingResolve' in pools ? [pools] : Object.values(pools);
+    return active.map((pool) => pool?.pendingResolve)
         .filter((pending) => pending && typeof pending.then === 'function');
 }
 
@@ -336,6 +352,7 @@ export class BaseTheme {
                         if (retirement?.completion) await retirement.completion;
                         if (recoveryGeneration !== this.lifecycleGeneration
                             || !this.isActive || this.cleanupComplete) return;
+                        if (retirement?.restartRun) this.pendingRestartRun = retirement.restartRun;
                         await this.start(sharedRenderer, recoveryManagers);
                     };
                     recover().catch((err) => {
@@ -618,11 +635,7 @@ export class BaseTheme {
             }
         });
 
-        if (this.renderer
-            && this.renderer !== this.webglRenderer
-            && typeof this.renderer.setAnimationLoop === 'function') {
-            this.renderer.setAnimationLoop(null);
-        }
+        if (this.renderer && this.renderer !== this.webglRenderer) stopRendererLoop(this.renderer, this.name);
     }
 
     /**
@@ -718,13 +731,7 @@ export class BaseTheme {
         } catch (error) {
             console.warn(`[BaseTheme] Failed to read renderer canvas for ${this.name}:`, error);
         }
-        if (typeof renderer.setAnimationLoop === 'function') {
-            try {
-                renderer.setAnimationLoop(null);
-            } catch (error) {
-                console.warn(`[BaseTheme] Failed to stop renderer loop for ${this.name}:`, error);
-            }
-        }
+        stopRendererLoop(renderer, this.name);
         const releaseGpu = () => {
             let completion;
             if (typeof renderer.dispose === 'function') {
@@ -1580,6 +1587,43 @@ export class BaseTheme {
             });
             this._resilienceUnsubs.push(unsub);
         }
+    }
+
+    /**
+     * For node themes that rebuild with start() and honor this.forceWebGL.
+     * A lost WebGL context can return. A lost WebGPU device needs a new
+     * renderer on the compatibility backend for this theme instance.
+     */
+    watchNodeRendererLoss() {
+        const { renderer } = this;
+        const device = renderer.backend?.isWebGPUBackend ? renderer.backend.device : null;
+        this.setupRendererResilience(renderer, {
+            webgpuDevice: device,
+            onContextLost: () => {
+                // Keep the run on this retirement only. A stop before the
+                // restore event must leave the next ordinary start fresh.
+                const retirement = this._contextLostRendererDisposals.get(renderer);
+                if (retirement) retirement.restartRun = this.captureRestartRun();
+            },
+        });
+        if (!device) return;
+
+        this._resilienceUnsubs.push(registerGpuSurface(this.name, {
+            recover: async () => {
+                if (renderer !== this.renderer || !this.isActive || this.cleanupComplete) return;
+                this.forceWebGL = true;
+                if (this.isPaused) {
+                    this.rebuildPending = true;
+                    return;
+                }
+                this.pendingRestartRun = this.captureRestartRun();
+                await this.start(this.webglRenderer, {
+                    assetManager: this.assetManager,
+                    audioManager: this.audioManager,
+                    onRuntimeFailure: this.onRuntimeFailure,
+                });
+            },
+        }));
     }
 
     retireContextLostNodeRenderer(renderer) {

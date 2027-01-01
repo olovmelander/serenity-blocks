@@ -43,11 +43,11 @@ describe('GPU profile sampling records once per RESOLVED query', () => {
     });
 
     it('pushes inside the resolve handler, guarded by in-flight and epoch checks', () => {
-        const fn = BOARD.slice(BOARD.indexOf('_resolveRenderTimestamps() {'));
+        const fn = BOARD.slice(BOARD.indexOf('_resolveRenderTimestamps(finish) {'));
         const body = fn.slice(0, fn.indexOf('\n    }'));
-        expect(body).toMatch(/resolveTimestampsAsync\([^)]*\)\s*\n?\s*\.then\(/);
+        expect(body).toMatch(/finish\(\)\s*\.then\(/);
         expect(body).toMatch(/gpuProfileRing\.push\(ts\)/);
-        expect(body).toMatch(/if \(this\._gpuTimestampPending\) return;/);
+        expect(BOARD).toMatch(/_beginRenderTimestamps\(\) \{\s*if \(this\._gpuTimestampPending\) return null;/);
         expect(body).toMatch(/epoch === this\._gpuTimestampEpoch/);
         expect(body).toMatch(/\.finally\(\(\) => \{ this\._gpuTimestampPending = false; \}\)/);
     });
@@ -57,13 +57,8 @@ describe('GPU profile sampling records once per RESOLVED query', () => {
         expect(reset.slice(0, 700)).toMatch(/_gpuTimestampEpoch \+= 1/);
     });
 
-    it('prunes three\'s timestamp Map, which three itself never clears', () => {
-        // WebGPUTimestampQueryPool does `timestamps.set(uid, duration)` and nothing ever empties
-        // the Map — ~10 entries per frame, permanently, for the life of the page. The fold scans
-        // it every resolve, so without a prune the profiler becomes a CPU cost that GROWS with
-        // run length, inside runs whose whole purpose is attributing CPU. Asserted against
-        // source because exercising it needs a WebGPU device and a resolved query.
-        const fn = BOARD.slice(BOARD.indexOf('_recordPassTimestamps(renderType) {'));
+    it('prunes consumed pass UIDs as each sample is folded', () => {
+        const fn = BOARD.slice(BOARD.indexOf('_recordPassTimestamps(map) {'));
         const body = fn.slice(0, fn.indexOf('\n    }'));
         expect(body).toMatch(/map\.delete\(uid\)/);
         // Only entries at or below the frame being folded — never a newer, still-in-flight one.

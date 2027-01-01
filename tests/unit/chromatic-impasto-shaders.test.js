@@ -24,6 +24,7 @@ import { ChromaticImpastoWorld, REST_RIG } from '../../src/themes/chromatic-impa
 import { ChromaticImpastoPost, POST_LOOK } from '../../src/themes/chromatic-impasto/chromatic-impasto-post.js';
 import { fallbackLayout } from '../../src/themes/chromatic-impasto/chromatic-impasto-composition.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -87,7 +88,7 @@ const fakeRenderer = () => ({
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, renderer = stubRenderer(), scene = new THREE.Scene(), camera = null) {
-    const builder = new Builder(object, renderer);
+    const builder = createTestBuilder(Builder, object, renderer);
     builder.scene = scene;
     builder.camera = camera || new THREE.PerspectiveCamera();
     builder.context.material = material;

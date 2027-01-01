@@ -18,9 +18,7 @@
  *   - renderer.info.memory.{geometries, textures}, plus the three r185 byte
  *     accounting {total, texturesSize, attributesSize, renderTargets} as a
  *     "vram" line in MiB — omitted entirely when the renderer lacks `total`
- *   - renderer.info.render.timestamp (GPU ms; only shown when populated, i.e. when
- *     the renderer was built with trackTimestamp:true and resolveTimestampsAsync()
- *     is being called each frame — wired by OdysseyBoardController, owned elsewhere)
+ *   - GPU ms from the last completed pass sample, published by OdysseyBoardController
  *   - a SEAM HITCH marker: the worst CPU frame time observed inside the small
  *     progress window around each chapter boundary, the user's "buggy at
  *     transitions" report made visible.
@@ -180,8 +178,7 @@ export class OdysseyDebugOverlay {
         const calls = toInt(r.calls);
         const geoms = toInt(mem.geometries);
         const texes = toInt(mem.textures);
-        // render.timestamp is GPU ms; only populated when the renderer was built
-        // with trackTimestamp:true AND resolveTimestampsAsync() is called/frame.
+        // The controller publishes only completed, valid GPU samples.
         const gpuMs = Number.isFinite(r.timestamp) ? r.timestamp : 0;
         const gpuTag = gpuMs > 0 ? `${gpuMs.toFixed(2)}ms` : 'n/a';
 

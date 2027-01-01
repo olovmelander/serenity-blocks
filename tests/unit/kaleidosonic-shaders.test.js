@@ -38,6 +38,7 @@ import {
 } from '../../src/themes/kaleidosonic/kaleidosonic-core.js';
 import { tierFor } from '../../src/themes/kaleidosonic/kaleidosonic-quality.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -102,7 +103,7 @@ const fakeRenderer = () => ({
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, renderer = stubRenderer(), scene = new THREE.Scene(), camera = null) {
-    const builder = new Builder(object, renderer);
+    const builder = createTestBuilder(Builder, object, renderer);
     builder.scene = scene;
     builder.camera = camera || new THREE.PerspectiveCamera();
     builder.context.material = material;
@@ -143,7 +144,8 @@ const WGSL_CALLS = {
     max: Math.max,
     mix: (a, b, k) => a * (1 - k) + b * k,
     clamp: (v, lo, hi) => Math.min(Math.max(v, lo), hi),
-    atan: (y, x) => (x === undefined ? Math.atan(y) : Math.atan2(y, x)),
+    atan: Math.atan,
+    atan2: Math.atan2,
     f32: (v) => v,
     i32: Math.trunc,
 };

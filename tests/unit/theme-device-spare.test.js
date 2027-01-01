@@ -3,7 +3,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { GPUFeatureName } from '../../node_modules/three/src/renderers/webgpu/utils/WebGPUConstants.js';
+import { GPUFeatureName } from 'three/src/renderers/webgpu/utils/WebGPUConstants.js';
 import {
     THREE_GPU_FEATURES,
     getThemeDeviceSpareStats,
@@ -12,6 +12,9 @@ import {
     primeThemeDevice,
     resetThemeDeviceSpareForTests,
 } from '../../src/rendering/theme-device-spare.js';
+import {
+    getWarmWebGpuDevice, resetWarmWebGpuDeviceForTests, warmWebGpuDevice,
+} from '../../src/rendering/webgpu-device-warm.js';
 
 /** A fake adapter/device pair: requestDevice records its descriptor; destroy() marks the device. */
 function installFakeGpu() {
@@ -39,7 +42,7 @@ function installFakeGpu() {
 function fakeRenderer({ webgpu = true, params = {} } = {}) {
     const renderer = {
         _initialized: false,
-        // three r186's WebGPUBackend constructor defaults requiredLimits to {}.
+        // The WebGPUBackend constructor defaults requiredLimits to {}.
         backend: { isWebGPUBackend: webgpu, parameters: { powerPreference: 'high-performance', requiredLimits: {}, ...params } },
         disposed: 0,
         dispose() { this.disposed += 1; return Promise.resolve(); },
@@ -55,7 +58,7 @@ describe('theme device spare', () => {
         vi.useRealTimers();
     });
 
-    it('relies on three r186 behaviour that is still there', () => {
+    it('relies on the installed WebGPUBackend injection and disposal contract', () => {
         const src = readFileSync(new URL('../../node_modules/three/src/renderers/webgpu/WebGPUBackend.js', import.meta.url), 'utf8');
         // init uses an injected device instead of requesting one…
         expect(src).toContain('if ( parameters.device === undefined ) {');
@@ -66,7 +69,7 @@ describe('theme device spare', () => {
         expect(src).toMatch(/if \( this\.parameters\.device === undefined && this\.device !== null \)/);
     });
 
-    it('asks for exactly the features three r186 would ask for', () => {
+    it('asks for exactly the features the installed backend would ask for', () => {
         expect([...THREE_GPU_FEATURES].sort()).toEqual(Object.values(GPUFeatureName).sort());
     });
 
@@ -87,6 +90,53 @@ describe('theme device spare', () => {
         expect(renderer.disposed).toBe(1);
         expect(devices[0].destroyed).toBe(true);
         expect(getThemeDeviceSpareStats()).toMatchObject({ handedOut: 1, destroyed: 1 });
+    });
+
+    it('releases the injected device once, after a pending r188 disposal settles', async () => {
+        const { devices } = installFakeGpu();
+        await primeThemeDevice();
+        const gate = Promise.withResolvers();
+        const renderer = fakeRenderer();
+        const drain = vi.fn(() => gate.promise);
+        renderer.dispose = drain;
+        expect(await injectSpareThemeDevice(renderer)).toBe(true);
+        const first = renderer.dispose();
+        const second = renderer.dispose();
+        expect(devices[0].destroyed).toBe(false);
+        gate.resolve();
+        await Promise.all([first, second]);
+        expect(drain).toHaveBeenCalledTimes(1);
+        expect(second).toBe(first);
+        expect(devices[0].destroyed).toBe(true);
+        expect(getThemeDeviceSpareStats()).toMatchObject({ handedOut: 1, destroyed: 1 });
+    });
+
+    it('reports a rejected disposal through the caller without a second, unhandled rejection', async () => {
+        const { devices } = installFakeGpu();
+        await primeThemeDevice();
+        const error = new Error('device lost during disposal');
+        const renderer = fakeRenderer();
+        renderer.dispose = async () => { throw error; };
+        expect(await injectSpareThemeDevice(renderer)).toBe(true);
+        const completion = renderer.dispose();
+        await expect(completion).rejects.toBe(error);
+        expect(devices[0].destroyed).toBe(true);
+        const repeat = renderer.dispose();
+        await expect(repeat).rejects.toBe(error);
+        expect(repeat).toBe(completion);
+        expect(getThemeDeviceSpareStats().destroyed).toBe(1);
+    });
+
+    it('releases the device even if a disposal hook throws before returning a promise', async () => {
+        const { devices } = installFakeGpu();
+        await primeThemeDevice();
+        const error = new Error('disposal hook failed');
+        const renderer = fakeRenderer();
+        renderer.dispose = () => { throw error; };
+        expect(await injectSpareThemeDevice(renderer)).toBe(true);
+        expect(() => renderer.dispose()).toThrow(error);
+        expect(devices[0].destroyed).toBe(true);
+        expect(getThemeDeviceSpareStats().destroyed).toBe(1);
     });
 
     it('gives each spare to one renderer only, and refills later', async () => {
@@ -160,7 +210,9 @@ describe('theme device spare', () => {
         const third = fakeRenderer();
         expect(await injectSpareThemeDevice(third)).toBe(true);
         expect(third.backend.parameters.device).toBe(devices[1]);
-        expect(getThemeDeviceSpareStats()).toMatchObject({ handedOut: 2, missed: 1, held: false, pending: false });
+        expect(getThemeDeviceSpareStats()).toMatchObject({
+            handedOut: 2, missed: 1, held: false, pending: false,
+        });
         // The device handed out is destroyed with its renderer, as off the hold.
         await first.dispose();
         expect(devices[0].destroyed).toBe(true);
@@ -212,5 +264,75 @@ describe('theme device spare', () => {
         await Promise.resolve();
         expect(getThemeDeviceSpareStats().held).toBe(false);
         expect(await injectSpareThemeDevice(fakeRenderer())).toBe(false);
+    });
+});
+
+describe('r188 device warm-up', () => {
+    afterEach(() => {
+        resetThemeDeviceSpareForTests();
+        resetWarmWebGpuDeviceForTests();
+        vi.unstubAllGlobals();
+    });
+
+    it('matches the backend feature list for both the shared device and the theme spare', async () => {
+        const { gpu, devices } = installFakeGpu();
+        const ready = warmWebGpuDevice();
+        expect(warmWebGpuDevice()).toBe(ready);
+        expect(await ready).toBe(devices[0]);
+        expect(getWarmWebGpuDevice()).toBe(devices[0]);
+        expect(gpu.requestAdapter).toHaveBeenCalledOnce();
+        expect(await primeThemeDevice()).toBe(devices[1]);
+        expect(devices[0].desc.requiredFeatures).toEqual(devices[1].desc.requiredFeatures);
+        expect(devices[0].desc.requiredFeatures).not.toContain('not-a-three-feature');
+    });
+
+    it('retries an unavailable adapter on the next visit, with no background retries', async () => {
+        const { gpu, devices } = installFakeGpu();
+        gpu.requestAdapter.mockResolvedValueOnce(null);
+        expect(await warmWebGpuDevice()).toBeNull();
+        expect(getWarmWebGpuDevice()).toBeNull();
+        expect(gpu.requestAdapter).toHaveBeenCalledOnce();
+        const retried = await warmWebGpuDevice();
+        expect(gpu.requestAdapter).toHaveBeenCalledTimes(2);
+        expect(retried).toBe(devices[0]);
+        expect(getWarmWebGpuDevice()).toBe(retried);
+    });
+
+    it('evicts the shared device even if it is lost before publication', async () => {
+        const { adapter, gpu, devices } = installFakeGpu();
+        adapter.requestDevice.mockResolvedValueOnce({ lost: Promise.resolve({ reason: 'unknown' }) });
+        expect(await warmWebGpuDevice()).toBeNull();
+        expect(getWarmWebGpuDevice()).toBeNull();
+        const retried = await warmWebGpuDevice();
+        expect(gpu.requestAdapter).toHaveBeenCalledTimes(2);
+        expect(retried).toBe(devices[0]);
+        expect(getWarmWebGpuDevice()).toBe(retried);
+    });
+
+    it('does not inject an already lost spare and primes a healthy replacement', async () => {
+        const { adapter, devices } = installFakeGpu();
+        adapter.requestDevice.mockResolvedValueOnce({ lost: Promise.resolve({ reason: 'unknown' }) });
+        expect(await primeThemeDevice()).toBeNull();
+        expect(getThemeDeviceSpareStats()).toMatchObject({ held: false, pending: false, lost: 1 });
+        const renderer = fakeRenderer();
+        expect(await primeThemeDevice()).toBe(devices[0]);
+        expect(await injectSpareThemeDevice(renderer)).toBe(true);
+        expect(renderer.backend.parameters.device).toBe(devices[0]);
+        await renderer.dispose();
+        expect(getThemeDeviceSpareStats()).toMatchObject({ lost: 1, handedOut: 1, destroyed: 1 });
+    });
+
+    it('forgets a subsequently lost shared device without mixing power preferences', async () => {
+        const { gpu } = installFakeGpu();
+        const first = await warmWebGpuDevice();
+        expect(await warmWebGpuDevice({ powerPreference: 'low-power' })).toBeNull();
+        expect(getWarmWebGpuDevice()).toBe(first);
+        first.destroy();
+        await first.lost;
+        expect(getWarmWebGpuDevice()).toBeNull();
+        const next = await warmWebGpuDevice({ powerPreference: 'low-power' });
+        expect(next).not.toBe(first);
+        expect(getWarmWebGpuDevice({ powerPreference: 'low-power' })).toBe(next);
+        expect(gpu.requestAdapter).toHaveBeenCalledTimes(2);
     });
 });

@@ -196,8 +196,8 @@ export default defineConfig(({ command }) => ({
             return 'phaser';
           }
 
-          // Split Three.js into its own chunk (lazy-loaded by themes only)
-          if (id.includes('node_modules/three')) {
+          // Warm the same lazy chunk as the themes without a separate entry request.
+          if (id.includes('node_modules/three') || id.endsWith('/src/rendering/three-renderer-classes.js')) {
             return 'three';
           }
 

@@ -5,7 +5,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { uniform, uniformGroup, vec3 } from 'three/tsl';
-import { stubRenderer } from './helpers/tsl-node-build.js';
+import { createTestBuilder, stubRenderer } from './helpers/tsl-node-build.js';
 import {
     ensureUniformRangeCounters,
     useUniformRangeCounters,
@@ -28,14 +28,14 @@ const flatSrc = flat(src);
 
 /** A uniforms group of three uniforms (a number, a vector, a colour) built by three's node builder. */
 function makeGroup() {
-    const group = uniformGroup(`pinned-${makeGroup.count += 1}`);
+    const group = uniformGroup(`pinned_${makeGroup.count += 1}`);
     const amount = uniform(0.25).setGroup(group);
     const offset = uniform(new THREE.Vector3(1, 2, 3)).setGroup(group);
     const tint = uniform(new THREE.Color(1, 0, 0)).setGroup(group);
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = vec3(tint).mul(amount).add(offset);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-    const builder = new THREE.WGSLNodeBuilder(mesh, stubRenderer());
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;

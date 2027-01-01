@@ -35,6 +35,7 @@ import {
     FOX_SCALE, SPIRIT_RUN, bakeNoise, createNoiseTexture, createShadowTexture, createWinterUniforms, foxRound,
 } from '../../src/themes/winter/winter-tsl.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const TIERS = ['High', 'Minimal'];
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
@@ -85,7 +86,7 @@ function stubRenderer() {
 
 /** Both stages of a mesh's material as one backend would write them. */
 function buildShaders(Builder, mesh) {
-    const builder = new Builder(mesh, stubRenderer());
+    const builder = createTestBuilder(Builder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = mesh.material;
@@ -627,7 +628,7 @@ describe('winter fox: the body the mind poses', () => {
     // way the wind blows as the fox feels it is the fur material's own.)
     it('feels the wind turn as it turns: the fur\'s lean is the world\'s wind in the fox\'s own frame', () => {
         // (It is reached the way the backend reaches it: the vectors the fur's vertex stage reads.)
-        const builder = new THREE.WGSLNodeBuilder(furOf(fox), stubRenderer());
+        const builder = createTestBuilder(THREE.WGSLNodeBuilder, furOf(fox), stubRenderer());
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = fox.furMaterial;

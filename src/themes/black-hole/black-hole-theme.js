@@ -9,6 +9,7 @@
  * disposal.
  */
 import * as THREE from 'three/webgpu';
+import { beginGpuSample } from '../../rendering/gpu-pass-timing.js';
 import { BaseTheme } from '../base-theme.js';
 import { sceneFxaa } from '../shared/scene-antialias.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
@@ -269,30 +270,29 @@ export default class BlackHoleTheme extends BaseTheme {
         this.gpuTiming = { enabled: false, pending: false, nextSampleAt: 0 };
         const { renderer } = this;
         if (!this.isWebGPU || !renderer?.backend || enabledParam(searchParams(), 'blackHoleNoGpuDrs')) return;
-        if (renderer.hasFeature?.('timestamp-query') !== true) return;
-        renderer.backend.trackTimestamp = true;
+        if (renderer.backend.hasTimestamp !== true) return;
         this.gpuTiming.enabled = true;
     }
 
-    /** Sample the last frame's GPU render time; a late answer never reaches a newer runtime. */
+    /** Bracket only the sampled frame. A late answer never reaches a newer runtime. */
     sampleGpuTiming() {
         const timing = this.gpuTiming;
         const { renderer } = this;
-        if (!timing.enabled || timing.pending || this.time < timing.nextSampleAt) return;
-        if (!renderer?.backend?.trackTimestamp || typeof renderer.resolveTimestampsAsync !== 'function') return;
+        if (!timing.enabled || timing.pending || this.time < timing.nextSampleAt) return null;
         timing.nextSampleAt = this.time + GPU_SAMPLE_INTERVAL_S;
+        return beginGpuSample(renderer);
+    }
+
+    finishGpuTiming(finish) {
+        const timing = this.gpuTiming;
+        const { renderer } = this;
         const generation = this.runtimeGeneration;
         const { resolution } = this;
         const owned = () => generation === this.runtimeGeneration && renderer === this.renderer
             && timing === this.gpuTiming && this.isActive && !this.cleanupComplete;
-        let query;
-        try {
-            query = renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER);
-        } catch {
-            return;
-        }
         timing.pending = true;
-        Promise.resolve(query).then((duration) => {
+        finish().then((sample) => {
+            const duration = sample?.renderMs;
             if (!owned()) return;
             timing.pending = false;
             if (typeof duration === 'number') resolution.noteGpuTime(duration, this.time);
@@ -540,8 +540,12 @@ export default class BlackHoleTheme extends BaseTheme {
             }
             this.timer.update(timestamp);
             this.update(this.timer.getDelta());
-            this.renderFrame();
-            this.sampleGpuTiming();
+            const finish = this.sampleGpuTiming();
+            try {
+                this.renderFrame();
+            } finally {
+                if (finish) this.finishGpuTiming(finish);
+            }
         };
         this.animationFrameId = requestAnimationFrame(animate);
         this.registerAnimation(this.animationFrameId);
@@ -577,7 +581,6 @@ export default class BlackHoleTheme extends BaseTheme {
         this.gpuSurfaceUnregister = null;
         // Quiesce timestamp sampling before the backend goes away.
         this.gpuTiming = { enabled: false, pending: false, nextSampleAt: 0 };
-        if (this.renderer?.backend) this.renderer.backend.trackTimestamp = false;
         const release = (label, value) => {
             try { value?.dispose?.(); } catch (error) { console.warn(`[BlackHole] ${label} disposal failed.`, error); }
         };

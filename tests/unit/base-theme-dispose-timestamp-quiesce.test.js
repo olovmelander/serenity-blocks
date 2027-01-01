@@ -60,6 +60,23 @@ describe('BaseTheme.disposeRenderer — WebGPU timestamp quiesce (r185)', () => 
         vi.restoreAllMocks();
     });
 
+    it('waits for the shared r188 readback without traversing GPU internals', async () => {
+        const theme = new TestTheme();
+        const renderer = makeRenderer();
+        const { promise, resolve } = Promise.withResolvers();
+        renderer.backend.timestampQueryPool = {
+            pendingResolve: promise,
+            get device() { throw new Error('unexpected device read'); },
+        };
+        theme.renderer = renderer;
+        theme.disposeRenderer();
+        expect(renderer.backend.trackTimestamp).toBe(false);
+        expect(renderer.dispose).not.toHaveBeenCalled();
+        resolve();
+        await flush();
+        expect(renderer.dispose).toHaveBeenCalledTimes(1);
+    });
+
     it('releases synchronously when no timestamp resolve is in flight', () => {
         const theme = new TestTheme();
         const renderer = makeRenderer();

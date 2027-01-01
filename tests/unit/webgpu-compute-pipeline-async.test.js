@@ -66,7 +66,6 @@ function makeHarness({ nativeCompileComputeAsync = false } = {}) {
         updateAfterForCompute() {},
         delete: vi.fn(),
         getForCompute: () => ({ computeShader: 'WGSL-COMPUTE', transforms: [], nodeAttributes: [] }),
-        getForComputeAsync: async () => {},
     };
     const bindings = {
         updateForCompute: vi.fn(),
@@ -78,6 +77,8 @@ function makeHarness({ nativeCompileComputeAsync = false } = {}) {
     const renderer = Object.create(Renderer.prototype);
     Object.assign(renderer, {
         _initialized: true,
+        _compilingComputeNodes: new WeakMap(),
+        _compilationPromises: null,
         _isDeviceLost: false,
         info,
         _inspector: { beginCompute() {}, finishCompute() {} }, // the `inspector` accessor wraps this
@@ -129,7 +130,6 @@ describe('webgpu-compute-pipeline-async', () => {
     it('creates through createComputePipelineAsync only and preserves onInit', async () => {
         const h = makeHarness();
         const result = compileComputeAsync(h.renderer, h.node);
-        // Native compilation yields for the async node build.
         await Promise.resolve();
         expect(h.device.createComputePipelineAsync).toHaveBeenCalledTimes(1);
         expect(h.device.createComputePipeline).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe('webgpu-compute-pipeline-async', () => {
         const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
         try {
             // Three checks its 8 ms compilation budget after creating the pipeline.
-            h.renderer._nodes.getForComputeAsync = async () => { now += 16; };
+            h.renderer._nodes.updateAfterForCompute = () => { now += 16; };
             const result = compileComputeAsync(h.renderer, h.node);
             await Promise.resolve();
             h.renderer.compute(h.node);
@@ -213,16 +213,18 @@ describe('webgpu-compute-pipeline-async', () => {
         expect(h.pass.dispatchWorkgroups).not.toHaveBeenCalled();
     });
 
-    it('guards the yield before a pipeline exists instead of compiling synchronously', async () => {
+    it('joins a concurrent native compile without building or dispatching twice', async () => {
         const h = makeHarness();
         const result = compileComputeAsync(h.renderer, h.node);
-        expect(h.pipelines.has(h.node)).toBe(false);
+        const joined = h.renderer.compileComputeAsync(h.node);
+        expect(h.device.createComputePipelineAsync).toHaveBeenCalledOnce();
         h.renderer.compute(h.node);
         expect(h.device.createComputePipeline).not.toHaveBeenCalled();
         expect(h.pass.dispatchWorkgroups).not.toHaveBeenCalled();
         expect(h.node.onInitFunction).toHaveBeenCalledTimes(1);
         h.pending.resolve({ kind: 'ready' });
-        await result;
+        await Promise.all([result, joined]);
+        expect(h.device.createComputePipelineAsync).toHaveBeenCalledOnce();
         h.renderer.compute(h.node);
         expect(h.pass.dispatchWorkgroups).toHaveBeenCalledTimes(1);
     });
@@ -232,7 +234,11 @@ describe('webgpu-compute-pipeline-async', () => {
         try {
             const h = makeHarness();
             const building = deferred();
-            h.renderer._nodes.getForComputeAsync = () => building.promise;
+            const compile = h.renderer.compileComputeAsync.bind(h.renderer);
+            h.renderer.compileComputeAsync = async (...args) => {
+                await building.promise;
+                return compile(...args);
+            };
             const result = compileComputeAsync(h.renderer, h.node, { timeoutMs: 50 });
             await vi.advanceTimersByTimeAsync(60);
             await expect(result).resolves.toMatchObject({ status: 'timeout' });

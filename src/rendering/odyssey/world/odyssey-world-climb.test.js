@@ -6,6 +6,7 @@ import { context } from 'three/tsl';
 
 import { createOdysseyWorld } from './odyssey-world-renderer.js';
 import { ODYSSEY_SEA_LEVEL } from './odyssey-world-height.js';
+import { createTestBuilder } from '../../../../tests/unit/helpers/tsl-node-build.js';
 
 /**
  * THE CLIMB (2026-10-24). At the end of chapter 5 the board shrinks the world toward the
@@ -94,7 +95,7 @@ function build(Builder, mesh) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(listen);
     const error = vi.spyOn(console, 'error').mockImplementation(listen);
     try {
-        const builder = new Builder(mesh, stubRenderer());
+        const builder = createTestBuilder(Builder, mesh, stubRenderer());
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = mesh.material;

@@ -20,6 +20,7 @@ import { context } from 'three/tsl';
 import { REST_RIG, VoltageStormWorld, fovForAspect } from '../../src/themes/voltage-storm/voltage-storm-world.js';
 import { fallbackLayout } from '../../src/themes/voltage-storm/voltage-storm-composition.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -63,7 +64,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object, material, camera) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = camera;
     builder.context.material = material;

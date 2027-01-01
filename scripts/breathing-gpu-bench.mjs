@@ -5,10 +5,8 @@
  * worlds) at the size the game's stage draws each tier (`stage=1`) with the stage's renderer
  * settings (`antialias=0`), pins the content of every reading (clock `t`, breath, phase, mood,
  * visit seed) and records:
- *   - GPU ms per frame: every frame of every resolved timestamp batch, each frame once. three's
- *     query pool keeps every pass of every frame since its last resolve; the bench sums a frame's
- *     passes (three's own definition of a frame's GPU time). Beside it, the playground's own
- *     reference sample (one per resolved query: the last frame of each batch), as a check.
+ *   - GPU ms per sampled frame, summing the completed pass timers for each UID once.
+ *     The playground reference and pass groups now come from the same sampled frames.
  *   - GPU ms per pass group (scene, bloom, shafts, output; `direct` on the tier with no lens), as
  *     means over the same frames: timestamps land on a coarse grid, and a mean over many frames
  *     is unbiased where a single pass is one or two steps long.
@@ -192,7 +190,7 @@ async function quietCheck() {
     return { idle: attempts[attempts.length - 1], quiet: false, attempts: attempts.length };
 }
 
-// Runs in the page once per load: hooks three's timestamp pool and labels every render call.
+// Runs in the page once per load: subscribes to the playground pass samples and labels every render call.
 const INSTALL = `(() => {
     if (window.__BENCH__) return true;
     const P = window.__PLAYGROUND__;
@@ -222,17 +220,12 @@ const INSTALL = `(() => {
         }
         return result;
     };
-    // Every resolve holds every pass of every frame since the last one: count each frame once.
+    // Consume each completed r188 sample directly from the opt-in playground profiler.
     const hookPool = () => {
-        const pool = backend.timestampQueryPool?.render;
-        if (!pool || pool.__benched) return Boolean(pool);
-        pool.__benched = true;
-        const resolve = pool._resolveQueries;
-        pool._resolveQueries = async function resolveQueries() {
-            const value = await resolve.call(this);
-            if (!B.on) return value;
+        P.onGpuPasses = (passes) => {
+            if (!B.on) return;
             const frames = new Map();
-            for (const [uid, ms] of this.timestamps) {
+            for (const [uid, ms] of passes) {
                 const match = /^r:(\\d+):.*:f(\\d+)$/.exec(uid);
                 if (!match) continue;
                 const frame = Number(match[2]);
@@ -249,7 +242,6 @@ const INSTALL = `(() => {
             }
             frames.forEach((entry, frame) => { B.seen.add(frame); B.frames.push(entry); });
             B.resolves += 1;
-            return value;
         };
         return true;
     };
@@ -435,7 +427,7 @@ async function loadPlayground(win, tier, job, problems, variant) {
     }
     await sizeWindow(win);
     const ok = await win.webContents.executeJavaScript(INSTALL);
-    if (!ok) problems.push('timestamp pool missing at install (hooked later)');
+    if (!ok) problems.push('GPU pass callback unavailable');
 }
 
 function gitCommit() {

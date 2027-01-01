@@ -29,13 +29,10 @@ measurement, and keep ordinary captures at `maxFps=30`.
 FPS conflates CPU and GPU. three has real GPU timing (WebGPU `timestamp-query`):
 
 ```javascript
-const renderer = new THREE.WebGPURenderer({ trackTimestamp: true });
-await renderer.init();
-
-// each frame (or when profiling):
-await renderer.resolveTimestampsAsync('render');
-await renderer.resolveTimestampsAsync('compute');
-console.log(renderer.info.render.timestamp, renderer.info.compute.timestamp); // ms on GPU
+const timer = new THREE.GPUTimer(renderer); // after await renderer.init()
+timer.begin();
+renderer.render(scene, camera);
+timer.end().then((sample) => console.log(sample?.delta)); // ms, null if unavailable
 ```
 
 - **The playground does this for you**: `profile=1&trackTimestamp=1`, warm the effect, call
@@ -44,9 +41,10 @@ console.log(renderer.info.render.timestamp, renderer.info.compute.timestamp); //
   never as a zero cost.
 - **The fleet bench** runs the real game per theme: `npm run perf:themes:bench`
   (`docs/THEME_FLEET_240_HANDOVER_2026-10-27.md`). Budgets are gated by `npm run perf:budgets:gate`.
-- `backend.hasTimestampQuery(uid)` asks whether a uid has a query. `backend.hasTimestamp` is a
-  boolean capability getter: calling it is a TypeError, and a bare truthiness check means
-  "timestamps are supported at all".
+- `backend.hasTimestamp` is a boolean capability getter. Use `beginGpuSample` in
+  `src/rendering/gpu-pass-timing.js` for render and compute totals without counting nested
+  WebGPU passes twice. End the sample in a synchronous `finally` block. Three reads it back
+  from its animation loop. The old renderer timestamp method is a no-op on r188.
 
 Quick bound diagnosis without tooling:
 
@@ -163,7 +161,7 @@ this.animate();
 - `renderer.compileAsync(scene, camera)` compiles for the target bound when it is called, not
   for a `pass()`'s own target. `await scenePass.compileAsync(renderer)` covers the pass's scene;
   the output quad and bloom still need one real `post.render()`. One `compileAsync` at a time
-  per renderer, and `(object, camera, scene)` is the argument order (`docs/three-r187.md`).
+  per renderer, and `(object, camera, scene)` is the argument order (`docs/three-r188.md`).
 - **CPU bakes cost start-up too.** Take them through `bakeOnce` (cached across rebuilds), run
   first-visit bakes in the bake worker, and write the world's build as steps that yield
   (`src/themes/shared/bake-cache.js`, `bake-worker-client.js`, `build-steps.js`). Time each

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Loading-surface async render pipelines (three 0.187.0).
+ * Loading-surface async render pipelines (three 0.188.0).
  *
  * WHY: a synchronous `device.createRenderPipeline` compiles on the GPU-process main thread, which
  * also draws the display compositor, so every animation on screen — CSS loading screens included
@@ -20,16 +20,16 @@
  * device-level mipmap/transfer passes, compute pipelines (a theme's live renderer.compute();
  * boot surfaces use webgpu-compute-pipeline-async.js) and shader modules.
  *
- * r187 anchors, pinned by tests/unit/async-render-pipelines-contract.test.js:
+ * r188 anchors, pinned by tests/unit/async-render-pipelines-contract.test.js:
  *   Pipelines.js:166, :341-343   the live path passes promises = null
  *   Pipelines.js:393-413         pipeline cached + renderObject.pipeline set, THEN
  *                                backend.createRenderPipeline (its sole caller)
  *   WebGPUPipelineUtils.js:260   null → sync create; :291/:342 async create + push into promises
  *   WebGPUPipelineUtils.js:303   the validation scope is popped before the compile is awaited
  *                                (r186 held it open across the compile: the repair in track())
- *   Pipelines.js:265-276 + Renderer.js:4098  pending pipeline → draw skipped
- *   WebGPUBackend.js:2249        pipelineData.error → never drawn (see the repair in track())
- *   PMREMGenerator.js:562        PMREM targets are CubeRenderTargets (the CubeUV atlas is gone)
+ *   Pipelines.js:265-276 + Renderer.js:4281  pending pipeline → draw skipped
+ *   WebGPUBackend.js:2294        pipelineData.error → never drawn (see the repair in track())
+ *   CubeMapGenerator.js:177        PMREM targets are CubeRenderTargets (the CubeUV atlas is gone)
  *
  * Rollback: ?themeWarmAsync=0 (or localStorage serenity.themeWarmAsync=0).
  *
@@ -90,7 +90,7 @@ let inWrapper = false;
  * @param {() => Promise<any>} [loader]
  * @returns {Promise<any>}
  */
-export function preloadAsyncRenderPipelines(loader = () => import('three/webgpu')) {
+export function preloadAsyncRenderPipelines(loader = () => import('./three-renderer-classes.js')) {
     if (!protoPromise) {
         const generation = preloadGeneration;
         protoPromise = Promise.resolve()
@@ -301,18 +301,9 @@ function tracedExempt(renderer, original, args, kind) {
     }
 }
 
-// ── Sliced builds (three r187) ─────────────────────────────────────────────────────────────────
-//
-// The budget defers builds beyond a frame's share, but a task's FIRST build always runs, whole, in
-// the frame that meets it: one large material is a freeze no budget splits (Neon Quarter, Murmuration,
-// Verdant Hills, Thermal Bloom kept 75-110 ms switch freezes on r187, 2026-10-31). three r187 builds a
-// render object's nodes asynchronously, yielding after each shader stage of each build stage
-// (NodeManager.getForRender(renderObject, yieldFn) -> NodeBuilder.buildAsync). With `sliceBuilds` a
-// hidden build never builds a new render object inside a frame: the draw creates the render object
-// (cache keys only), queues it and is skipped, as a deferred build is; the queue builds it between
-// frames, a shader stage at a time, with the render state it was met under applied for each slice and
-// the live state put back before each yield. A later frame finds it built and draws it. r186 has no
-// async render build: nothing is sliced there.
+// r188 NodeManager builds a whole object synchronously. Keep new objects out of the
+// frame that encounters them and yield BETWEEN objects. One large shader can exceed
+// the task budget. Always restore the live pass before handing control back.
 
 /** Slices share a task until this much of it is spent; the next waits for a frame. */
 const SLICE_TASK_MS = 6;
@@ -348,6 +339,7 @@ function renderStateOf(renderer) {
         renderContext: renderer._currentRenderContext,
         toneMapping: renderer.toneMapping,
         outputColorSpace: renderer.outputColorSpace,
+        dithering: renderer.dithering,
     };
 }
 
@@ -359,11 +351,11 @@ function applyRenderState(renderer, state) {
     renderer._currentRenderContext = state.renderContext;
     renderer.toneMapping = state.toneMapping;
     renderer.outputColorSpace = state.outputColorSpace;
+    renderer.dithering = state.dithering;
 }
 
-/** Resolves in this task while it is short, else after the next frame. @param {{t: number}} clock */
+/** Resume in a fresh task after the next frame. @param {{t: number}} clock */
 function nextSlice(clock) {
-    if (performance.now() - clock.t < SLICE_TASK_MS) return Promise.resolve();
     return new Promise((resolve) => {
         const go = () => setTimeout(() => {
             clock.t = performance.now(); // eslint-disable-line no-param-reassign
@@ -374,45 +366,15 @@ function nextSlice(clock) {
     });
 }
 
-/**
- * Build one queued render object a slice at a time. Resolves when it is built, or as soon as its
- * session ends (its frames then build what is left as they always did).
- */
-async function buildSliced(renderer, job, clock) {
-    let live = null;
-    const enter = () => {
-        live = renderStateOf(renderer);
+function buildSliced(renderer, job) {
+    const live = renderStateOf(renderer);
+    try {
         applyRenderState(renderer, job.state);
-    };
-    const leave = () => {
-        if (live === null) return;
+        renderer._nodes.getForRender(job.renderObject);
+    } catch {
+        job.session.sliceFailed += 1; // eslint-disable-line no-param-reassign
+    } finally {
         applyRenderState(renderer, live);
-        live = null;
-    };
-    const yieldFn = async () => {
-        leave();
-        await nextSlice(clock);
-        if (!job.session.active) await new Promise(() => {}); // abandoned: never resumes
-        enter();
-    };
-    await nextSlice(clock); // never in the frame that met it
-    if (!job.session.active) return;
-    enter();
-    let built;
-    try {
-        built = renderer._nodes.getForRender(job.renderObject, yieldFn);
-    } catch {
-        job.session.sliceFailed += 1; // eslint-disable-line no-param-reassign
-    } finally {
-        leave(); // a build that finished at once, or one now waiting in yieldFn (already left)
-    }
-    if (!built || typeof built.then !== 'function') return;
-    try {
-        await Promise.race([built, job.session.ended]);
-    } catch {
-        job.session.sliceFailed += 1; // eslint-disable-line no-param-reassign
-    } finally {
-        leave(); // the last slice applied the state again before the build returned
     }
 }
 
@@ -425,9 +387,12 @@ async function runSliceQueue(renderer) {
     try {
         while (q.queue.length > 0) {
             const job = q.queue.shift();
-            if (job.session.active) {
-                await buildSliced(renderer, job, clock); // eslint-disable-line no-await-in-loop
+            // r188 builds synchronously. Yield only at a task boundary, without creating
+            // an already-resolved promise and a microtask for every cheap object.
+            if (job.session.active && performance.now() - clock.t >= SLICE_TASK_MS) {
+                await nextSlice(clock); // eslint-disable-line no-await-in-loop
             }
+            if (job.session.active) buildSliced(renderer, job);
             if (job.session.active) {
                 job.session.slicedBuilt += 1; // eslint-disable-line no-param-reassign
                 slicedReady.add(job.renderObject); // drawn when a frame has room for it
@@ -556,8 +521,8 @@ function uninstallIfIdle() {
  *   asyncCompositeWhileCovered: create the final composite's pipeline async too until the owner
  *   calls uncoverComposite(): for a theme behind a cover that waits for the session to settle
  *   before it lifts (see COVERED COMPOSITE above).
- *   sliceBuilds: with the build budget, build every new render object between frames, a shader
- *   stage at a time (three r187; see "Sliced builds"): for a build nobody sees until it is quiet.
+ *   sliceBuilds: with the build budget, build every new render object between frames, one object
+ *   at a time (three r188): for a build nobody sees until it is quiet.
  *   quadsOnly: create only a post chain's full-screen quads async (its passes and, with
  *   asyncCompositeWhileCovered, its composite); every other pipeline is created synchronously as
  *   without a session. For warm frames behind a cover (Odyssey's map as it loads).
@@ -593,11 +558,8 @@ export function beginAsyncRenderPipelines(theme, {
         theme.asyncPipelinesInFlight = n;
         return n;
     };
-    /** @type {(value?: unknown) => void} */
-    let resolveEnded = () => {};
     let firstDrawWindowOpen = false;
     let firstDrawsInWindow = 0;
-    const ended = new Promise((resolve) => { resolveEnded = resolve; });
     const session = {
         label,
         theme,
@@ -661,8 +623,6 @@ export function beginAsyncRenderPipelines(theme, {
         slicedBuilds: 0,
         slicedBuilt: 0,
         sliceFailed: 0,
-        /** Resolves when the session ends: a sliced build still running is let go then. */
-        ended,
         /** Objects built whatever the budget says (see withBuildBudgetExemptFor), or null. */
         exemptObjects: null,
         /** How many of them were built (a warm frame reads it to know it reached them). */
@@ -833,7 +793,6 @@ export function beginAsyncRenderPipelines(theme, {
                 session.active = false;
                 settlingFrames.forEach((finish) => finish(undefined));
                 heldComposites.length = 0;
-                resolveEnded();
                 sessions.delete(session);
                 budgetSessions.delete(session);
                 uninstallIfIdle();

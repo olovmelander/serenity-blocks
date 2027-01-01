@@ -23,6 +23,7 @@ import { context } from 'three/tsl';
 import { RAINBOW_TERRACES_PARTS, RainbowTerracesWorld } from '../../src/themes/rainbow-terraces/rainbow-terraces-world.js';
 import { POST_LOOK, RainbowTerracesPost } from '../../src/themes/rainbow-terraces/rainbow-terraces-post.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const TIERS = ['High', 'Minimal'];
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
@@ -88,7 +89,7 @@ const fakeRenderer = () => ({
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, renderer = stubRenderer(), scene = new THREE.Scene(), camera = null) {
-    const builder = new Builder(object, renderer);
+    const builder = createTestBuilder(Builder, object, renderer);
     builder.scene = scene;
     builder.camera = camera || new THREE.PerspectiveCamera();
     builder.context.material = material;

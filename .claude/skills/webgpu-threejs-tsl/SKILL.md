@@ -1,9 +1,9 @@
 ---
 name: webgpu-threejs-tsl
-description: Three.js WebGPU + TSL for this repo, verified against the pinned three 0.187.0 (r187) - the house rules every theme follows, some two hundred numbered gotchas the repo has already paid for, and the API reference (node materials, post chain, compute). Use it whenever you create or change a visual surface - a theme (src/themes), a playground effect (src/playground/effects), an Odyssey chapter (src/rendering/odyssey), a breathing world - and whenever you write or debug TSL, shaders, particles, bloom, tone mapping, water, sky, clouds, shadows, render targets or GPU compute, or meet a black or wrong frame, a slow shader compile, a WebGPU validation error or a failure only the WebGL2 backend shows, even when the request never says "three" or "shader". Not for the Phaser 2D board, DOM/CSS UI, the Electron shell or audio.
+description: Three.js WebGPU + TSL for this repo, verified against the pinned three 0.188.0 (r188) - the house rules every theme follows, some two hundred numbered gotchas the repo has already paid for, and the API reference (node materials, post chain, compute). Use it whenever you create or change a visual surface - a theme (src/themes), a playground effect (src/playground/effects), an Odyssey chapter (src/rendering/odyssey), a breathing world - and whenever you write or debug TSL, shaders, particles, bloom, tone mapping, water, sky, clouds, shadows, render targets or GPU compute, or meet a black or wrong frame, a slow shader compile, a WebGPU validation error or a failure only the WebGL2 backend shows, even when the request never says "three" or "shader". Not for the Phaser 2D board, DOM/CSS UI, the Electron shell or audio.
 ---
 
-# WebGPU Three.js with TSL in Serenity Blocks (three r187)
+# WebGPU Three.js with TSL in Serenity Blocks (three r188)
 
 Every visual surface in this repo is three.js on `WebGPURenderer` with TSL node materials: you
 write shaders as JavaScript node graphs, and three turns them into WGSL (WebGPU) or GLSL (its
@@ -14,14 +14,14 @@ surfaces. Everything else is one file away, and the tables below say which file.
 under "Reference docs" below are in this skill's folder (`.claude/skills/webgpu-threejs-tsl/`).
 Every other path (`src/…`, `tests/…`, `docs/adr/…`, `docs/theme-concepts/…`) is from the repo root.
 
-**The version contract.** three is pinned at exactly `0.187.0` (ADR-0018). TSL changes between
+**The version contract.** three is pinned at exactly `0.188.0` (ADR-0018). TSL changes between
 releases in ways no migration guide lists, so when an API is in doubt the answer is in the
 installed package, not in memory and not on the web. A TSL name:
 `node -e "import('three/tsl').then(m => console.log('instancedArray' in m, 'atan2' in m))"` prints
 `true false`. A post node is an addon file, not a `three/tsl` export:
 `ls node_modules/three/examples/jsm/tsl/display/`. What a graph really emits: build it to WGSL and
-GLSL with no GPU (`build()` in `tests/unit/helpers/tsl-node-build.js`). What r187 changed is in
-`docs/three-r187.md`, and `node .claude/skills/webgpu-threejs-tsl/scripts/audit.mjs` re-checks
+GLSL with no GPU (`build()` in `tests/unit/helpers/tsl-node-build.js`). What r188 changed is in
+`docs/three-r188.md`, and `node .claude/skills/webgpu-threejs-tsl/scripts/audit.mjs` re-checks
 every name on these pages against the installed package.
 
 ## The loop
@@ -58,7 +58,7 @@ capture has TDR-crashed the dev machine), and ask the owner before any uncapped 
 | Build or change a post chain, bloom, tone curve or grade | `gotchas/post-color.md`, then `docs/post-processing.md` |
 | Speed something up, or decide what a tier drops | `gotchas/performance-tiers.md`, then `docs/performance.md` |
 | Look up an API (a node, a material property, an addon's signature) | `REFERENCE.md`, then the topic file in `docs/` |
-| Touch `compileAsync`, warm-up, shadow maps or anything r187 changed | `docs/three-r187.md` |
+| Touch `compileAsync`, warm-up, shadow maps or anything r188 changed | `docs/three-r188.md` |
 
 ## Rules that hold in every shader
 
@@ -79,7 +79,7 @@ Each is a fault this repo has shipped or nearly shipped; the number is its row i
   reads with `.toVar()`, and read that variable. It is then computed once, and before anything
   that changes what it reads: `ds = t.sub(prev)` used after `prev.assign(t)` is zero (#200, #215, #228).
 - Up to r186 a value first built inside one branch read ZERO in the others (#68, #171, #205,
-  #212). r187 writes it again in each branch instead: correct, but paid for twice. The pin is
+  #212). r188 writes it again in each branch instead: correct, but paid for twice. The pin is
   the fix for both, and `unassignedReads` in a theme's shader test still guards it.
 - Build nodes inside a `Fn`. An `If` at module level throws, and a `Loop` made while a material is
   constructed vanishes from the shader without a word (#230).
@@ -135,7 +135,7 @@ Each is a fault this repo has shipped or nearly shipped; the number is its row i
   or the mesh (#72). A tier drops a term in JavaScript too, never by feeding it a neutral constant (#135).
 - Start-up cost is pipelines: one per mesh per pass it is drawn in, whatever the materials share.
   Cut passes, keep sample counts equal, never call two `compileAsync` on one renderer at once
-  (#96, `docs/three-r187.md`).
+  (#96, `docs/three-r188.md`).
 - On the integrated GPU a full-screen function pays for every term at every pixel: branch out what
   only part of the frame needs (#269, #257).
 - Both backends are player surfaces (ADR-0019): gate on `renderer.isWebGPURenderer`, capture both,

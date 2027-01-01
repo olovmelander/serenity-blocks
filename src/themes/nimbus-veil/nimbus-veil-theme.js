@@ -211,7 +211,7 @@ export default class NimbusVeilTheme extends BaseTheme {
         });
         // r185 falls back to WebGL2 by itself when WebGPU rejects; the explicit second candidate
         // covers an adapter request that hangs past the init timeout.
-        const backends = this.flags.forceWebGL ? [true] : [false, true];
+        const backends = this.flags.forceWebGL || this.forceWebGL ? [true] : [false, true];
         let renderer = null;
         let lastError = null;
         for (const forceWebGL of backends) {
@@ -242,6 +242,7 @@ export default class NimbusVeilTheme extends BaseTheme {
         this.renderer = renderer;
         this.isWebGPU = renderer.backend?.isWebGPUBackend === true;
         this.isWebGL = !this.isWebGPU;
+        this.watchNodeRendererLoss();
         renderer.setClearColor(0x05030b, 1);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.NoToneMapping;
@@ -656,6 +657,7 @@ export default class NimbusVeilTheme extends BaseTheme {
         this.loopGeneration += 1;
         this.isAnimating = false;
         this.removeLayoutWatch();
+        this.removeRendererResilience();
         super.stop();
 
         this.clearEventUnsubscribers();
