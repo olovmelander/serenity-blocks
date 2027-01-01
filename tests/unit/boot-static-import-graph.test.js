@@ -83,6 +83,14 @@ describe('the menu boot path (src/main.js static imports)', () => {
         expect(graph.modules.filter((name) => name === bank).map(graph.chainTo)).toEqual([]);
     });
 
+    it('keeps the Stillfall HUD and its controls out of the menu bundle', () => {
+        expect(graph.modules).toContain('src/ui/stillfall/stillfall-saves.js');
+        // landing.js also draws menu pieces with shapeOutline.
+        expect(graph.modules).toContain('src/ui/stillfall/stillfall-piece-glyphs.js');
+        const panel = /^src\/ui\/stillfall\/stillfall-(hud|pad-list|atlas|atlas-model|copy)\.js$/;
+        expect(graph.modules.filter((name) => panel.test(name)).map(graph.chainTo)).toEqual([]);
+    });
+
     it('can show collection requirements and campaign progress without assembling playable levels', () => {
         const campaign = /^src\/core\/odyssey\/(LevelRegistry|OdysseyStateManager|data\/levels)\.js$/;
         const reached = graph.modules.filter((module) => campaign.test(module)).map(graph.chainTo);

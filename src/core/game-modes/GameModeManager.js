@@ -28,6 +28,7 @@ export class GameModeManager {
      * @param {Object} dependencies.settingsManager - Settings manager
      * @param {Object} dependencies.highScoreManager - High score manager
      * @param {Object} dependencies.modalManager - Modal manager
+     * @param {() => Promise<void>} [dependencies.prepareStillfallHud] - Attach puzzle controls before play
      */
     constructor(dependencies) {
         this.deps = dependencies;
@@ -92,7 +93,15 @@ export class GameModeManager {
         this.registerModeFactory(
             GAME_MODES.STILLFALL,
             'Stillfall',
-            async () => (await import('./StillfallMode.js')).StillfallMode,
+            async () => {
+                // Both imports can run in parallel. The first state event is
+                // synchronous, so the HUD must be listening before activation.
+                const [{ StillfallMode }] = await Promise.all([
+                    import('./StillfallMode.js'),
+                    this.deps?.prepareStillfallHud?.(),
+                ]);
+                return StillfallMode;
+            },
         );
     }
 

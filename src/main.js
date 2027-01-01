@@ -30,6 +30,7 @@ import {
 import { takeSpawnBlinds } from './core/blind.js';
 import { VERSUS_GARBAGE_OPTIONS } from './core/multiplayer/versus-rules.js';
 import { initPieceSystem } from './core/pieces.js';
+import { gameModeDependencies } from './ui/game-mode-dependencies.js';
 import { GameModeManager } from './core/game-modes/GameModeManager.js';
 import { createBoardEffectHandlers } from './core/game-modes/board-effect-callbacks.js';
 import steamService from './core/steam/steam-service.js';
@@ -2310,20 +2311,8 @@ class SerenityBlocks {
         console.log('[Main] Initializing GameModeManager...');
 
         this.gameModeManager = new GameModeManager({
-            ...themeCollectionDependencies(this),
-            phaserGame: this.phaserGame,
-            soundManager: this.soundManager,
-            themeManager: this.themeManager,
+            ...gameModeDependencies(this),
             prepareInitialTheme: () => !isPackagedWindowsSafeMode() && this.loadInitialTheme(),
-            settingsManager: this.settingsManager,
-            highScoreManager: this.highScoreManager,
-            modalManager: this.modalManager,
-            gamepadController: this.gamepadController,
-            inputController: this.inputController,
-            frameRateController: this.frameRateController,
-            BoardSceneClass: this.BoardSceneClass || null,
-            MultiplayerBoardSceneClass: this.MultiplayerBoardSceneClass || null,
-            getMultiplayerPhysicsCallbacks: (...args) => this.getMultiplayerPhysicsCallbacks(...args),
         });
 
         const savedMode = this.settingsManager?.get()?.gameMode || GAME_MODES.SINGLE_PLAYER;

@@ -14,6 +14,7 @@
 import { SCORES_PER_MODE, statisticsForMode } from '../../core/progression/score-statistics.js';
 import { odysseyCatalog } from '../../core/odyssey/odyssey-catalog.js';
 import { validRun } from '../../core/progression/record-book.js';
+import { readSolvedStillfall } from '../stillfall/stillfall-saves.js';
 import { buildSkyline } from './skyline-model.js';
 
 const recordNumber = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
@@ -92,10 +93,7 @@ export function stillfallRecords({
 }
 
 export async function loadStillfallRecords() {
-    const [{ STILLFALL_CATALOG, TIERS, openPuzzleIds }, { readSolvedStillfall }] = await Promise.all([
-        import('../../core/stillfall/puzzle-catalog.js'),
-        import('../stillfall/stillfall-hud.js'),
-    ]);
+    const { STILLFALL_CATALOG, TIERS, openPuzzleIds } = await import('../../core/stillfall/puzzle-catalog.js');
     const solved = readSolvedStillfall();
     return stillfallRecords({
         puzzles: STILLFALL_CATALOG, tiers: TIERS, solved, open: openPuzzleIds(solved),
