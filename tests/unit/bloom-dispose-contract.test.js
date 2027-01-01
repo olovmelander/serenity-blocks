@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { vec4 } from 'three/tsl';
+import { disposeBloomNodeDeep } from '../../src/themes/shared/bloom-dispose.js';
 
 // Pinned-version contract for src/themes/shared/bloom-dispose.js (SB-15).
 //
@@ -45,6 +48,30 @@ describe('three BloomNode private-field contract (SB-15 severing)', () => {
         expect(disposeBody, message).toMatch(/_highPassFilterMaterial\.dispose\(\)/);
         expect(disposeBody, message).toMatch(/_compositeMaterial\.dispose\(\)/);
         expect(disposeBody, message).toMatch(/_separableBlurMaterials\[\s*i\s*\]\.dispose\(\)/);
+    });
+
+    it('releases the render pipeline held by the shared bloom quad after upstream disposal', () => {
+        const node = bloom(vec4(1));
+        const renderPipeline = { renderer: {} };
+        node.setup({ getSharedContext: () => ({ renderPipeline }) });
+        const materials = [
+            node._highPassFilterMaterial,
+            node._compositeMaterial,
+            ...node._separableBlurMaterials,
+        ];
+        const disposed = [];
+        for (const material of materials) {
+            expect(material.contextNode.value.renderPipeline).toBe(renderPipeline);
+            material.addEventListener('dispose', () => disposed.push(material));
+        }
+
+        disposeBloomNodeDeep(node);
+
+        for (const material of materials) {
+            expect(disposed.filter((item) => item === material)).toHaveLength(1);
+            expect(material.contextNode).toBeNull();
+            expect(material.fragmentNode).toBeNull();
+        }
     });
 
     it('disposeBloomNodeDeep severs exactly the pinned field names', () => {

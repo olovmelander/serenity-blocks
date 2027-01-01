@@ -44,6 +44,9 @@ export function disposeBloomNodeDeep(bloomNode) {
         // shared quad's .material at a few small objects instead of the full
         // TSL graph + node builder + scene pass.
         try {
+            // In r188 the shared context also points back to the render
+            // pipeline, keeping its renderer, canvas and scene alive.
+            material.contextNode = null;
             material.fragmentNode = null;
             material.colorNode = null;
             material.outputNode = null;
