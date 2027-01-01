@@ -522,3 +522,46 @@ it.each(['quiet', 'same session with seven seats'])('does not renew severe spaci
         expect(interval()).toEqual([68, 136, 204]);
     }
 });
+
+// Eight seats, link 1187433563. The P2 reply is already in flight
+// when P6 joins P7 waiting for the host to send their repairs.
+function overlappingTransfers() {
+    const test = room();
+    const { game } = test;
+    game.network.getNegotiatedProtocolVersion = () => '1.0.0';
+    test.pulse(800);
+    game.hostResyncInputBarriers = new Map([
+        ['P2', {
+            status: 'requirement', requestId: 'live', readyAt: performance.now(), roundGeneration: 1,
+        }],
+        ['P6', { status: 'prepare', roundGeneration: 1 }],
+        ['P7', { status: 'prepare', roundGeneration: 1 }],
+    ]);
+    game.resyncTransfers = new Map([['reply', {
+        steamId: 'P2', inputBarrier: { requestId: 'live', roundGeneration: 1 },
+    }]]);
+    return test;
+}
+
+it('leaves room for overlapping v1 repairs for one pulse, without missing a keyframe', () => {
+    const { interval } = overlappingTransfers();
+    for (let i = 0; i < 4; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual([136]);
+});
+
+it.each([
+    ['raw frames', (g) => { g.network.getNegotiatedProtocolVersion = () => '2.0.0'; }],
+    ['unknown protocol', (g) => { delete g.network.getNegotiatedProtocolVersion; }],
+    ['single waiter', (g) => g.hostResyncInputBarriers.delete('P6')],
+    ['departed waiter', (g) => { g.players.get('P6').isDisconnected = true; }],
+    ['departed recipient', (g) => { g.players.get('P2').isDisconnected = true; }],
+    ['previous round', (g) => { g.hostResyncInputBarriers.get('P2').roundGeneration = 0; }],
+    ['old transfer', (g) => { g.resyncTransfers.get('reply').inputBarrier.requestId = 'old'; }],
+    ['join transfer', (g) => { g.resyncTransfers.get('reply').inputBarrier = null; }],
+    ['no transfer', (g) => g.resyncTransfers.clear()],
+    ['expired pulse', (g) => { g.hostResyncInputBarriers.get('P2').readyAt -= 1000; }],
+])('keeps sending intermediate boards during moderate delay with %s', (_, change) => {
+    const { game, interval } = overlappingTransfers();
+    change(game);
+    expect(interval()).toEqual([136]);
+});

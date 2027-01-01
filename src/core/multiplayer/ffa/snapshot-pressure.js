@@ -1,5 +1,6 @@
 // @ts-check
 
+import { PROTOCOL_V1 } from '../../network/protocol-version.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
 
@@ -85,6 +86,30 @@ function preparingRepairs(game, required) {
         if (!seat || seat.isDisconnected) continue;
         count += 1;
         if (count === required) return true;
+    }
+    return false;
+}
+
+/**
+ * Two more repairs are waiting while the previous reply is still in
+ * flight. Only count live input barriers, never a download or old retry.
+ * @param {Record<string, any>} game
+ * @param {number} now
+ */
+function overlappingRepairs(game, now) {
+    const barriers = game.hostResyncInputBarriers;
+    if (!game.resyncTransfers?.size || !barriers || barriers.size < REPAIR_PEERS
+        || game.network.getNegotiatedProtocolVersion?.() !== PROTOCOL_V1
+        || !preparingRepairs(game, 2)) return false;
+    for (const { steamId, inputBarrier } of game.resyncTransfers.values()) {
+        const barrier = barriers.get(steamId);
+        if (!inputBarrier || barrier?.status !== 'requirement'
+            || barrier.roundGeneration !== game.roundGeneration
+            || inputBarrier.roundGeneration !== barrier.roundGeneration
+            || inputBarrier.requestId !== barrier.requestId) continue;
+        const seat = game.players.get(steamId);
+        if (seat && !seat.isDisconnected && Number.isFinite(barrier.readyAt)
+            && barrier.readyAt <= now && now - barrier.readyAt < REPAIR_WINDOW_MS) return true;
     }
     return false;
 }
@@ -350,6 +375,12 @@ export function shouldHoldDelta(game) {
     }
     if (lastKeyframeSnapshot && age < interval) {
         if (now < state.drainUntil) return true;
+        // Seven copies of a wrapped delta can queue ahead of every
+        // repair. Reserve one pulse while the room is already paced.
+        if (level === 2 && state.seats === MAX_LOBBY_PLAYERS && overlappingRepairs(game, now)) {
+            state.drainUntil = now + REPAIR_WINDOW_MS;
+            return true;
+        }
         if (!level && state.seats === 4 && pendingPairNeedsDrain(game, state, now)) {
             state.drainUntil = now + REPAIR_WINDOW_MS;
             return true;
