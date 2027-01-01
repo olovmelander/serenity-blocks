@@ -1,5 +1,34 @@
 # Autonomous optimization audit
 
+## 2 January 2027 · Multiplayer and whole-game stability
+
+- Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
+- Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
+- Current phase  baseline verification
+- Current item  replay 17 lost-and-blocked READY incidents, starting with 1,264 ms at 816 kbps
+- Last verified code commit  `405e2a03` from the preceding session. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  check the new baseline against the verified archive, inspect the input gate and test a pending drop
+- Remaining at 22:37 CET  9 h 23 min
+
+### Recovery and decision log
+
+Branch `codex/cloud-reliability-2027-01-01`, 32 local commits ahead of main at entry, no staged, unstaged or untracked changes. Stay local. Resume from the latest verified Git history and this dated section. Preserve the fixed deadline even if it has passed. Scratch root `/dev/shm/sb-night-0102` holds disposable baselines and checkouts. The main filesystem initially had only 62 MB available. Keep raw runs off that disk. The previous replay kit is `/workspace/Serenity-Blocks-Multiplayer-Ready-Recovery-2027-01-01.zip` (SHA-256 `a89be16e768f5c8ed2152ba7c3825f679d6ca937f87cf72f7d5184bff4e1639f`).
+
+### Ranked backlog and verification
+
+1. Reproduce hard-drop stalls and prove bounded, once-only delivery under loss, jitter and reordering. Preserve protocol v1/v2 and all validation.
+2. Investigate host upload, ordering behind heartbeats and snapshots, unnecessary synchronization, late movement and board freshness. Verify migration, mixed builds, partitions, rematches and teardown. Add an offline repository replay suite and optional stress command.
+3. At 02:30 switch to simulation, 1,000-row Infinity, CPU frame work and local modes. Compare deterministic outputs, work counts and five matched timing runs per version. Exercise all modes and at least 50 lifecycle cycles.
+4. Address confirmed input, audio, save, loading and cleanup defects. Preserve visual fidelity, gameplay timing, saves and dependency versions. Leave hardware-only claims for local checks.
+5. Freeze changes by 06:00. Repeat the full suite, offline CI, build and post-build checks, simulation, independent network and matched controls. Publish nothing. Produce the report and verified local recovery archive.
+
+Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fixed schedules per version. Accept network changes only with fewer long pauses and independent or controlled confirmation, at most 1% more paused time and at most 2% degradation in freshness, late-input rates and traffic. No correctness regressions. Time-box unsuccessful experiments to three attempts or 45 minutes.
+
+### Session history
+
+- 22:36 CET · Read repository rules and checked Git, disk and clock. Node 24.22.3, 4 CPU quota, 16 GiB memory, 8.8 GiB scratch. Verified the prior archive and signatures. Archived results include 57 pauses over 1 s, 1,699.92 s paused, p95 800 ms, p99 1,072 ms and peak 1,296 ms. Prior suite 34,611 passed, one skipped.
+- 22:37 CET · Fresh `node --single-threaded scripts/bench-offline-simulation.mjs --verify-only` exactly matched prior Standard, Infinity and cascade output. Started the 414-match baseline, three disjoint Vitest groups and CI gates. Reserved the holdout using Python random seed 20270102, four new link seeds per combination of 4/8 seats, v1/v2 and desktop/standard.
+
 ## 1 January 2027 · Three.js r188 across the game
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm

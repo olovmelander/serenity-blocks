@@ -1,5 +1,14 @@
 # Overnight handoff
 
+## 2 January 2027 · Multiplayer and whole-game stability
+
+### TL;DR
+
+- In progress on `codex/cloud-reliability-2027-01-01` from `6dfdff2c`. Fixed end 08:00 CET. No remote changes authorized.
+- The previous recovery archive verified. Fresh deterministic simulation checks passed. The baseline regression and multiplayer runs are in progress.
+- Next check the 1,264 ms pending drop, then host traffic and the remaining game modes. The full log is in `AUTONOMOUS_OPTIMIZATION_AUDIT.md`.
+- Live Steam, physical inputs, sound output and gaming-PC frame pacing remain hardware checks.
+
 ## 1 January 2027 · Three.js r188 across the game
 
 ### TL;DR
