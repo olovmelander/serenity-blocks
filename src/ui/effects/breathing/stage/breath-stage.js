@@ -166,7 +166,7 @@ export class BreathStage {
             this._handleLost();
         });
         // Resolved before the first world mounts, so even that one compiles off the compositor thread.
-        if (this.backend === 'webgpu') await preloadAsyncRenderPipelines(() => Promise.resolve(THREE)).catch(() => {});
+        if (this.backend === 'webgpu') await preloadAsyncRenderPipelines().catch(() => {});
     }
 
     _handleLost() {

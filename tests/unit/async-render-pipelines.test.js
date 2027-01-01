@@ -1407,7 +1407,16 @@ describe('async-render-pipelines', () => {
         });
     });
 
-    describe('against the real three r185 WebGPUBackend class', () => {
+    describe('against the installed WebGPUBackend class', () => {
+        it('warms only the two pipeline classes and shares their identities with theme renderers', async () => {
+            const entry = await import('../../src/rendering/three-renderer-classes.js');
+            const three = await import('three/webgpu');
+            expect(Object.keys(entry).sort()).toEqual(['Renderer', 'WebGPUBackend']);
+            expect(entry.Renderer).toBe(three.Renderer);
+            expect(entry.WebGPUBackend).toBe(three.WebGPUBackend);
+            expect(await preloadAsyncRenderPipelines()).toBe(three.WebGPUBackend.prototype);
+        });
+
         it('the default loader resolves three/webgpu\'s WebGPUBackend prototype', async () => {
             const proto = await preloadAsyncRenderPipelines();
             expect(proto).not.toBeNull();

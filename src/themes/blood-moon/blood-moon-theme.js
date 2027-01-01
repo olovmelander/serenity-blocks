@@ -138,7 +138,6 @@ export default class BloodMoonTheme extends BaseTheme {
                 params.set('seed', params.get('bloodMoonSeed'));
             }
             entry.runtime = createBloodMoon({
-                THREE,
                 scene: this.scene,
                 camera: this.camera,
                 renderer,

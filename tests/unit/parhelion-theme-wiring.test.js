@@ -292,13 +292,21 @@ describe('Parhelion theme wiring', () => {
         });
 
         it('hands create() the tier, the seed and a param set without playground-only mocks', () => {
-            const theme = new ParhelionTheme();
+            const { theme, renderer } = build();
             theme.quality = 'Ultra';
             const params = new URLSearchParams('board=1&t=8&parhelionSeed=42&parhelionCalmDebug=1');
             const context = theme.createRuntimeContext(params, 800, 600);
             expect(context.tier).toBe('Ultra');
             expect(context.sizes).toEqual({ width: 800, height: 600 });
-            expect(context.THREE).toBe(THREE);
+            // The game supplies its live objects. The effect imports its own Three.js
+            // symbols. Returning the whole namespace here pulled in every TSL export.
+            expect(context.scene).toBeInstanceOf(THREE.Scene);
+            expect(context.scene).toBe(theme.scene);
+            expect(context.camera).toBeInstanceOf(THREE.PerspectiveCamera);
+            expect(context.camera).toBe(theme.camera);
+            expect(context.renderer).toBe(renderer);
+            expect(context).not.toHaveProperty('THREE');
+            expect(Object.values(context)).not.toContain(THREE);
             expect(context.params.has('board')).toBe(false);
             expect(context.params.has('t')).toBe(false);
             expect(context.params.get('parhelionCalmDebug')).toBe('1');

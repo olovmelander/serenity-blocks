@@ -8,7 +8,7 @@ import { performanceMonitor } from './performance-monitor.js';
 /**
  * Request the `three/webgpu` chunk as the FIRST thing bootstrap does.
  *
- * three (1.75 MB) is no longer on the menu's static boot path — the chunk graph had been
+ * Three.js is no longer on the menu's static boot path — the chunk graph had been
  * welding it there through absorbed shared modules (vite.config.js). Every mode and every
  * WebGPU theme needs it, so its chunk is fetched and compiled off the main thread and
  * evaluates whenever it lands — during init, as before — so a click the instant the menu
@@ -21,7 +21,7 @@ export function warmThreeEarly() {
         if (new URLSearchParams(window.location?.search || '').get('noThreeWarm') === '1') return;
     } catch { /* no location */ }
     const start = performance.now();
-    import('three/webgpu').then(() => {
+    import('../rendering/three-renderer-classes.js').then(() => {
         performanceMonitor.recordEvent('startup_three_warmed', { ms: Math.round(performance.now() - start) });
     }).catch((error) => {
         console.warn('[Startup] three warm failed (a mode will load it on demand):', error?.message || error);
