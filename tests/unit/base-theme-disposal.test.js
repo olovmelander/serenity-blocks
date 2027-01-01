@@ -1,6 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest';
 import {
-    Group, Mesh, MeshBasicNodeMaterial, PlaneGeometry, Scene, Texture,
+    afterEach, expect, it, vi,
+} from 'vitest';
+import {
+    Group, Mesh, MeshBasicNodeMaterial, PlaneGeometry, Scene, Texture, WebGPURenderer,
 } from 'three/webgpu';
 import { BaseTheme } from '../../src/themes/base-theme.js';
 
@@ -50,4 +52,62 @@ it('leaves inherited texture slots alone and releases own uniform textures', () 
     release({ traverse: (visit) => visit({ material }) });
     expect(disposeBorrowed).not.toHaveBeenCalled();
     expect(disposeOwn).toHaveBeenCalledOnce();
+});
+
+class DisposableTheme extends BaseTheme {}
+
+function coldRenderer() {
+    // Exercise Three's real init, loop setter and disposal without a GPU or a DOM.
+    const renderer = new WebGPURenderer({ canvas: { width: 8, height: 8, style: {} }, forceWebGL: true });
+    const error = new Error('test backend unavailable');
+    const init = vi.spyOn(renderer.backend, 'init').mockRejectedValue(error);
+    const loop = vi.spyOn(renderer, 'setAnimationLoop');
+    const dispose = vi.spyOn(renderer, 'dispose');
+    return {
+        renderer, init, loop, dispose, error,
+    };
+}
+
+it('does not start an unused r188 renderer while cancelling or disposing it', async () => {
+    const theme = new DisposableTheme('cold');
+    const {
+        renderer, init, loop, dispose,
+    } = coldRenderer();
+    theme.renderer = renderer;
+    expect(renderer.initialized).toBe(false);
+    theme.cancelAnimationFrames();
+    await theme.disposeRenderer();
+    expect(init).not.toHaveBeenCalled();
+    expect(loop).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(theme.renderer).toBeNull();
+});
+
+it('does not replay the failed initialization through the loop setter during candidate cleanup', async () => {
+    const theme = new DisposableTheme('failed-init');
+    const {
+        renderer, init, loop, dispose, error,
+    } = coldRenderer();
+    await expect(theme.initializeRendererCandidate(renderer)).rejects.toBe(error);
+    expect(renderer.initialized).toBe(false);
+    expect(init).toHaveBeenCalledOnce();
+    expect(loop).not.toHaveBeenCalled();
+    expect(dispose).toHaveBeenCalledOnce();
+});
+
+it('reports a failing loop hook on a live renderer without losing disposal', async () => {
+    const error = new Error('loop hook rejected');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const theme = new DisposableTheme('owned');
+    const renderer = {
+        initialized: true,
+        setAnimationLoop: vi.fn().mockRejectedValue(error),
+        dispose: vi.fn().mockResolvedValue(undefined),
+    };
+    theme.renderer = renderer;
+    await theme.disposeRenderer();
+    expect(renderer.setAnimationLoop).toHaveBeenCalledWith(null);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('owned'), error);
+    expect(renderer.dispose).toHaveBeenCalledOnce();
+    expect(theme.renderer).toBeNull();
 });

@@ -92,6 +92,20 @@ eventBus.on(EVENTS.PERFORMANCE_DOWNSCALE, () => {
     }
 });
 
+// Three's async setAnimationLoop(null) first awaits init(), even for an unused
+// renderer. Only an initialized renderer can have an active user loop. Let
+// dispose() handle in-flight init without starting it or replaying a failure.
+function stopRendererLoop(renderer, name) {
+    const report = (error) => console.warn(`[BaseTheme] Failed to stop renderer loop for ${name}:`, error);
+    try {
+        if (renderer.initialized === false || typeof renderer.setAnimationLoop !== 'function') return;
+        const stopped = renderer.setAnimationLoop(null);
+        if (typeof stopped?.then === 'function') Promise.resolve(stopped).catch(report);
+    } catch (error) {
+        report(error);
+    }
+}
+
 /**
  * Stop a WebGPU renderer issuing new timestamp queries and collect the resolves
  * still in flight on its query pools (three r185 `WebGPUTimestampQueryPool#pendingResolve`).
@@ -620,11 +634,7 @@ export class BaseTheme {
             }
         });
 
-        if (this.renderer
-            && this.renderer !== this.webglRenderer
-            && typeof this.renderer.setAnimationLoop === 'function') {
-            this.renderer.setAnimationLoop(null);
-        }
+        if (this.renderer && this.renderer !== this.webglRenderer) stopRendererLoop(this.renderer, this.name);
     }
 
     /**
@@ -720,13 +730,7 @@ export class BaseTheme {
         } catch (error) {
             console.warn(`[BaseTheme] Failed to read renderer canvas for ${this.name}:`, error);
         }
-        if (typeof renderer.setAnimationLoop === 'function') {
-            try {
-                renderer.setAnimationLoop(null);
-            } catch (error) {
-                console.warn(`[BaseTheme] Failed to stop renderer loop for ${this.name}:`, error);
-            }
-        }
+        stopRendererLoop(renderer, this.name);
         const releaseGpu = () => {
             let completion;
             if (typeof renderer.dispose === 'function') {
