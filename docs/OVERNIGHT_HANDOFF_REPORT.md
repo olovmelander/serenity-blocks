@@ -21,6 +21,7 @@
 - 03:44 CET · Tier B `7b202c80` restores Nimbus Veil, Neon Dusk and Synthwave Sunset after device or context loss. All six failed cases now recover and accept controls. All six fixed-time images matched byte for byte. Verify on a real device and revert this commit alone for a recovery regression.
 - 04:00 CET · Second checkpoint. The startup cleanup has passed 340 focused tests and a live shared-device check. Remaining checks are running. The last verified code commit is `7b202c80`.
 - 04:14 CET · `a2bc9550` releases the startup transition's five retired canvases and backends in a five-pass stress check. The intro retained its device and returned successfully in portrait. 34,369 full passes with one skip. Summer's earlier preload timeout passed in isolation.
+- 04:32 CET · `3e30218c` resolves overlapping calls in the legacy WebGL portal and frees its meshes. The High production sweep reached play with 63/63 WebGL2 themes and 62/63 WebGPU themes. Sunbraid High WebGPU remains a hardware check. 34,374 tests passed with one skip.
 
 ## 30 December 2026 · Single-player and local modes
 

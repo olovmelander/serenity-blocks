@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  second 90-minute checkpoint, borrowed intro renderers and the classic WebGL path
-- Current item  resolve superseded portal transitions and prevent stale callbacks during a rebuild
-- Last verified code commit  `a2bc9550`
-- Next action  exercise isolated classic renderer overlaps and finish the remaining High entries, then check live modes and additional quality tiers
-- Remaining at 04:14 CET  3 h 45 min
+- Current phase  live game modes, fallback controls and alternate quality branches
+- Current item  check Infinity, Stillfall, local play and Serenity in production and cover remaining r188 startup choices
+- Last verified code commit  `3e30218c`
+- Next action  use the verified build for mode checks, additional rendering tiers and hardware-independent stress
+- Remaining at 04:32 CET  3 h 27 min
 
 ### Scope and recovery
 
@@ -50,6 +50,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - 04:14 CET · R188-10 | startup | `a2bc9550` | `BootWarpTransition.dispose` in `src/ui/boot-warp-transition.js` releases the renderer's references after disposal drains. Cancelled or failed initialization shares the same teardown. Tier A, low risk. Five new tests failed first, including double disposal on late success and failure. 340 focused tests passed. In a Chromium First Light session, one 1,100 ms warp played to completion and four more primed on its device. Before the intro closed, five unused backends and canvases retained after collection fell to zero. Five cleared renderer objects remained in Three's loss handlers. A single such object remained after exit. The shared queue kept working. On both paths parking held the renderer at 70 calls and returning in portrait reached 127. Screenshots of the moving intro and menu inspected, not frame-locked. No errors or warnings. 34,369 full passes, one skip, build 71 s and gates passed.
 - R188-04 checkpoint | Summer reached the hard drop, with a timed-out speculative Tornado module load under concurrent suite load. The isolated repeat on the same build passed including preload. The earlier guard capped the whole browser session at 230 s. No application timeout or quality changes.
 - R188-11 | classic WebGL portal | `src/rendering/transitions/WarpTransitionRenderer.js` | Calling playProfile during play left two callbacks and an unresolved first promise even after stop and disposal. A retained instance still held its scene and geometry. Confirmed in a standalone r188 WebGLRenderer. This legacy portal is opt-in. OdysseyMode._resolveWarpPreinitMode defaults off and the current chapter route does not use this animation. Tier A, low player impact. Retire a superseded run and detach a disposed scene, preserving the existing completion contract. Keep that setting off.
+- 04:32 CET · R188-11 | classic WebGL portal | `3e30218c` | `WarpTransitionRenderer` finishes the previous call on replacement. It cancels even frame 0, ignores a late compile during play or after replacement, and drops the disposed meshes. All five regressions failed first and then passed, with 96 targeted passes. A second real WebGL run on r188 recorded one pending frame during overlap and zero on stop, both callers complete, and zero of four tracked objects left reachable with the portal owner still live. The first run had two, then one, one caller still waiting and two retained objects. The driver reports KHR_parallel_shader_compile is unavailable in both runs. No change to default-off preinit or to the current Odyssey route. 34,374 full passes, one skip, build 64 s, all static and artifact checks passed.
+- R188-04 High sweep complete | `a25924f6` production snapshot. 62/63 software WebGPU and 63/63 software WebGL2. For each success a new profile loaded one renderer chunk, the selected theme drew frames, and movement left and right plus one observed hard drop worked. All runs used 512×320, requested High, 30 cap. Of the successes, 49 GL starts had a total of 97 graphics driver performance notices. Zero other warnings or errors on the counted successes. GL includes Mesa llvmpipe for Sunbraid and isolated repeats for Summer and Grainfields. Grainfields reached the hard drop before a 257 s harness cutoff in the first test. WebGPU includes the Verdant Hills repeat. Keep Sunbraid High WebGPU open. No Mesa Vulkan ICD installed. All of these are software checks, not FPS benchmarks.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
