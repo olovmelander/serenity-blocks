@@ -11,7 +11,7 @@ const PENDING_MS = 80;
 // At fast gravity a piece can fall several rows during one reliable
 // retransmission. Race a short run of moves before the final hard drop.
 const FAST_GRAVITY_MS = 120;
-const MOVEMENT_RUN = 3;
+export const MOVEMENT_RUN = 3;
 // A sliding ACK window must not turn every repeat into another copy.
 // Piece objects are pooled. Scope this guard to a guest and its current
 // placement, including the round and life in which it was issued.
@@ -160,9 +160,32 @@ function followsCapture(game, steamId, barrier, first) {
         && capture.inputAck === barrier.inputFence && transfer.cursor > 0 && transfer.cursor === transfer.chunks.length;
 }
 
+// Only a host rejection during this exact PREPARE can identify the
+// previous piece's steering. A guest cannot assert that a piece expired.
+const staleSteering = new WeakMap();
+
 /**
- * Only the live piece can use the shortcut. A late, partial or out-of-life
- * copy must never reserve a future placement or start a recovery.
+ * @param {Record<string, any>} game
+ * @param {string} steamId
+ * @param {string} type
+ * @param {{seq: number, direction: string|number, placement: number}} data
+ */
+export function rememberStaleSteering(game, steamId, type, data) {
+    const barrier = game.hostResyncInputBarriers?.get(steamId);
+    if (barrier?.status !== 'prepare' || barrier.reason !== 'desync_detected'
+        || (type !== 'move' && type !== 'rotate')) return;
+    staleSteering.set(barrier, {
+        seq: data.seq,
+        type,
+        direction: data.direction,
+        placement: data.placement,
+        life: game.players.get(steamId)?._respawnSeq,
+    });
+}
+
+/**
+ * Only the live piece can move. A late, partial or out-of-life copy
+ * must never reserve a future placement or start a recovery.
  * @param {any} game
  * @param {string} steamId
  * @param {any} player
@@ -186,13 +209,25 @@ export function readDropHint(game, steamId, player, packet, ready) {
         || packet.roundGeneration !== game.roundGeneration
         || packet.migrationEpoch !== game.migrationEpoch
         || packet.life !== (player._respawnSeq ?? 0)
-        || !Number.isSafeInteger(placement) || placement !== inputPlacement(state)
+        || !Number.isSafeInteger(placement) || placement < 0
         || !Array.isArray(dropHint) || !dropHint.length || dropHint.length > MAX_DROP_HINT_COMMANDS) return null;
 
     if (barrier !== ready && !preparing && (ready || !followsCapture(game, steamId, barrier, dropHint[0]?.[0]))) {
         return null;
     }
     if (ready && (dropHint.at(-1)?.[0] !== ready.inputFence || player.lastInputSeq >= ready.inputFence)) return null;
+    const current = inputPlacement(state);
+    if (placement !== current) {
+        // A reliable prefix already failed the placement check. Let the
+        // normal validator reject the contiguous suffix the same way, once.
+        const stale = ready && staleSteering.get(ready);
+        if (!stale || stale.life !== player._respawnSeq || stale.seq !== player.lastInputSeq
+            || stale.placement !== placement || placement + 1 !== current
+            || !dropHint.every((c) => c?.[1] === 'move' || c?.[1] === 'rotate')
+            || !dropHint.some((c) => c[0] === stale.seq && c[1] === stale.type && c[2] === stale.direction)) {
+            return null;
+        }
+    }
     const movement = packet.moveRun === true;
     if (movement && (ready || dropHint.length !== MOVEMENT_RUN
         || !(state.dropInterval > 0 && state.dropInterval <= FAST_GRAVITY_MS))) return null;

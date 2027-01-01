@@ -1,6 +1,8 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
-import { onReliableInputBatch, readDropHint, rememberInputTime } from './ffa/drop-hint.js';
+import {
+    onReliableInputBatch, readDropHint, rememberInputTime, rememberStaleSteering,
+} from './ffa/drop-hint.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
 import {
     cancelResyncInputBarriers,
@@ -143,6 +145,9 @@ export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
     if (target === placement && !queue && !movementBufferBlocked(player.gameState, inputType)) return false;
     if (!Number.isSafeInteger(target) || target < placement) {
         rejectPlacement(game, player, steamId, inputType, data.seq, 'stale_placement');
+        if (Number.isSafeInteger(target) && target + 1 === placement && player.lastInputSeq === data.seq) {
+            rememberStaleSteering(game, steamId, inputType, data);
+        }
         return true;
     }
     if (target > placement + MAX_PLACEMENT_LEAD || queue?.length >= FFA_INPUT_BATCH_LIMIT) {
