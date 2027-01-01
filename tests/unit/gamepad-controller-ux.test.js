@@ -159,6 +159,29 @@ describe('optional browser gamepad access', () => {
         expect(getGamepads).not.toHaveBeenCalled();
     });
 
+    it.each(['continue', 'stop', 'replace'])('survives a throwing input callback and respects %s', (action) => {
+        const frames = [];
+        vi.stubGlobal('requestAnimationFrame', (fn) => frames.push(fn) - 1);
+        const controller = new GamepadController();
+        const poll = vi.spyOn(controller, 'poll').mockImplementationOnce(() => {
+            if (action !== 'continue') controller.stopPolling();
+            if (action === 'replace') controller.startPolling();
+            throw new Error('broken action');
+        }).mockImplementation(() => {});
+        controller.startPolling();
+        expect(() => frames[0](now)).toThrow('broken action');
+        if (action === 'stop') {
+            expect(frames).toHaveLength(1);
+            expect(controller.pollInterval).toBeNull();
+        } else {
+            expect(frames).toHaveLength(2);
+            frames[1](now + 16);
+            expect(poll).toHaveBeenCalledTimes(2);
+            expect(frames).toHaveLength(3);
+        }
+        controller.stopPolling();
+    });
+
     it('releases the pad and repeat loop when access disappears while playing', () => {
         const getGamepads = vi.fn(() => [pad()]);
         vi.stubGlobal('navigator', { getGamepads });

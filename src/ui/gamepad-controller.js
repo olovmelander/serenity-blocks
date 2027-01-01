@@ -779,10 +779,13 @@ export class GamepadController {
         const loop = (timestamp) => {
             if (generation !== this.pollGeneration) return;
             this.lastPollTime = timestamp;
-            this.poll();
-            // An input callback may stop or replace this loop during poll().
-            if (generation !== this.pollGeneration) return;
-            this.pollInterval = requestAnimationFrame(loop);
+            try {
+                this.poll();
+            } finally {
+                // A failed action still surfaces to the caller, but must not
+                // strand input with a spent frame ID. Respect stop/restart.
+                if (generation === this.pollGeneration) this.pollInterval = requestAnimationFrame(loop);
+            }
         };
 
         this.pollInterval = requestAnimationFrame(loop);
