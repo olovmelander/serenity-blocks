@@ -37,6 +37,7 @@
  */
 /* eslint-disable max-classes-per-file -- the stage and the HUD tray's view of it belong together. */
 import * as THREE from 'three/webgpu';
+import { wantsWebGL } from '../../rendering/webgpu-access.js';
 import {
     ODYSSEY_CHARM_ICON_HALF_EXTENT, ODYSSEY_CHARM_ICON_IDS, createOdysseyCharmIcon, createOdysseyCharmIconCamera,
     createOdysseyCharmIconLights, createOdysseyCharmStudio,
@@ -61,13 +62,6 @@ const SLOT_SPACING = 6;
 const MAX_PIXEL_RATIO = 2;
 /** A slot never attached to the document is forgotten after this long. */
 const ORPHAN_MS = 10000;
-
-function wantsWebGL() {
-    const params = new URLSearchParams(globalThis.location?.search || '');
-    const forced = params.has('forceWebGL')
-        && ['', '1', 'true', 'yes', 'on'].includes((params.get('forceWebGL') || '').toLowerCase());
-    return forced || !globalThis.navigator?.gpu;
-}
 
 function systemReducedMotion() {
     try {

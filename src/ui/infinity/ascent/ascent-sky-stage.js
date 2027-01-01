@@ -24,6 +24,7 @@
  * Rollback: ?lookSkySharedDevice=0 (the sky's own device again).
  */
 import * as THREE from 'three/webgpu';
+import { wantsWebGL } from '../../../rendering/webgpu-access.js';
 import { AscentSkyWorld, SKY_TIERS } from './ascent-sky-world.js';
 import { beginAsyncRenderPipelines, preloadAsyncRenderPipelines } from '../../../rendering/async-render-pipelines.js';
 import { getWarmWebGpuDevice, releaseDisposedRenderer } from '../../../rendering/webgpu-device-warm.js';
@@ -58,13 +59,6 @@ function handlersForDevice(device) {
         });
     }
     return handlers;
-}
-
-function wantsWebGL() {
-    const params = new URLSearchParams(globalThis.location?.search || '');
-    const forced = params.has('forceWebGL')
-        && ['', '1', 'true', 'yes', 'on'].includes((params.get('forceWebGL') || '').toLowerCase());
-    return forced || !globalThis.navigator?.gpu;
 }
 
 /**

@@ -169,6 +169,18 @@ describe('breath stage', () => {
         stage.dispose();
     });
 
+    it('can prepare the WebGL2 breathing stage when access to WebGPU throws', async () => {
+        webgpu = false;
+        vi.stubGlobal('navigator', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } });
+        const stage = new BreathStage(looseNode());
+        try {
+            await stage.prepare('calm-sleep');
+            expect(stage.backend).toBe('webgl2');
+        } finally {
+            stage.dispose();
+        }
+    });
+
     it('only starts the renderer when it would compile synchronously (WebGL2)', async () => {
         webgpu = false;
         const states = [];

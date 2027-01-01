@@ -24,3 +24,11 @@ export function browserGPU() {
         return null;
     }
 }
+
+/** Backend selection shared by the standalone UI stages. */
+export function wantsWebGL() {
+    const params = new URLSearchParams(globalThis.location?.search || '');
+    const forced = params.has('forceWebGL')
+        && ['', '1', 'true', 'yes', 'on'].includes((params.get('forceWebGL') || '').toLowerCase());
+    return forced || !browserGPU();
+}
