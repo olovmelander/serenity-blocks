@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  full High registry passes and matched baseline checks
-- Current item  isolated software WebGPU and WebGL2 including high-memory Sunbraid
-- Last verified code commit  `a25924f6`
-- Next action  compare failures against 7662f6f3, verify remaining entries and then exercise renderer recovery and alternate modes
-- Remaining at 01:50 CET  6 h 09 min
+- Current phase  first 90-minute checkpoint, shared renderer lifetimes and fallback coverage
+- Current item  release Infinity sky stages on a borrowed Odyssey device
+- Last verified code commit  `085619c0`
+- Next action  test device-loss subscriptions through 12 visits and compare the on-screen sky, continue all WebGL2 entries and Breathwork
+- Remaining at 02:31 CET  5 h 28 min
 
 ### Scope and recovery
 
@@ -32,6 +32,9 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - Static check | 2,870 tracked source and script files considered. 1,216 reference Three.js in imports. Directly checked 33,857 named, namespace member and destructuring occurrences across 23 resolved module paths using the TypeScript parser and installed exports. No unresolved names in that scope. This does not resolve indirect property access through parameters, generated strings or runtime GPU capabilities.
 - 01:50 CET · R188-03 | initialization | `a25924f6` | `src/themes/base-theme.js` checks the public initialized flag before clearing a user loop and observes asynchronous stop failures. All three added tests failed first, then 143 focused tests passed. Four Node probes with the installed renderer and four production browser probes with an injected backend failure each dropped from four detached rejections to zero. The two cold paths went from one backend init each to zero. The two explicit failures still reached the caller. The game accepted controls on both software backends. 34,341 tests passed and one existing test skipped across 1,768 files. Type, lint, playback, architecture, lifecycle and artifact checks passed. Build 78 s, unchanged 1,588,047-byte renderer.
 - R188-04 | High browser checks | Initial 12 on this build ran alongside the unit suite. Verdant Hills hit 165 s after the hard drop, then passed alone in 74.7 s. Sunbraid crashed during loading, then reported WebGPU and WebGL device loss on its own. The host counted two additional memory kills in each batch. Do not attribute this to r188 before an isolated r187 control. No game settings, assets or device flags changed.
+- 02:31 CET · R188-05 | device warm-up | `085619c0` | `webgpu-device-warm.js`, `theme-device-spare.js` and `webgpu-device-features.js`. An unavailable adapter was cached indefinitely. An immediately lost device was stored on either warm path. The shared warm-up asked for every advertised feature instead of the r188 selection. Tier A, low risk. In four failing tests and a separate Node probe, missing or already lost devices now return null, the next caller retries, a healthy device is still shared, and both paths use the same list. 194 targeted tests and all 34,346 suite tests passed with one existing skip, build 75 s, three post-build gates passed. Static checks green at 31 baseline lint errors and 2,771 warnings, with the new shared module under type checking. The browser test induced one unavailable adapter, checked concurrent callers, release and replacement on deliberate device destruction, then observed identical feature lists for all four successful requests including a native r188 control.
+- R188-04 checkpoint | Isolated High WebGPU entries on `a25924f6` passed for 62 of 63 including the Verdant Hills repeat. 14 fallback entries passed with zero application errors. Eight produced graphics driver performance notices. The build remains in the temporary `active` snapshot. For the r187 control the shallow checkout could not archive all trees, so 3,441 files in the selected build inputs were checked individually against the Git tree. Both releases reached the same 14,750 MiB container guard with Sunbraid High in SwiftShader, on WebGPU and WebGL2. An initial guard missed a separate Chromium process group, so three immediate follow-ups had no usable sample. After isolating browser teardown all four bounded comparisons completed without more host kills. The budget covers the whole container, including the shared filesystem, and is not game memory.
+- R188-06 | Infinity | `AscentSkyStage._init` | Each sky registers a permanent closure on the shared device's loss promise. A Chromium run with a real r188 renderer on SwiftShader still retained 12/12 disposed stage objects after three forced collections. Destroying the device released all 12. Worlds and canvas elements already reached zero. Tier A, low risk. Share a reaction per device, detach retired stages, retain active CSS fallback and verify the rendering and weak references on both backends. Hardware memory remains unmeasured.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
