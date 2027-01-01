@@ -91,25 +91,51 @@ function preparingRepairs(game, required) {
 }
 
 /**
- * Two more repairs are waiting while the previous reply is still in
- * flight. Only count live input barriers, never a download or old retry.
+ * Recheck the moderate threshold using only reports from the current pulse.
+ * A previous slowdown is not evidence that the room still needs a drain.
  * @param {Record<string, any>} game
+ * @param {PressureWindow} state
  * @param {number} now
  */
-function overlappingRepairs(game, now) {
+function hasFreshRoomDelay(game, state, now) {
+    let delayed = 0;
+    let stalled = 0;
+    for (const seat of game.players.values()) {
+        const sample = state.receipts.get(seat);
+        if (!sample || seat.isDisconnected || now - sample.at >= PULSE_MS) continue;
+        if (sample.age >= BROAD_DELAY_MS) delayed += 1;
+        if (sample.age >= 750) stalled += 1;
+    }
+    return delayed >= 5 && stalled >= 4;
+}
+
+/**
+ * Another repair is waiting while the previous reply is still in
+ * flight. Only count live input barriers, never a download or old retry.
+ * @param {Record<string, any>} game
+ * @param {PressureWindow} state
+ * @param {number} now
+ */
+function overlappingRepairs(game, state, now) {
     const barriers = game.hostResyncInputBarriers;
-    if (!game.resyncTransfers?.size || !barriers || barriers.size < REPAIR_PEERS
+    if (!game.resyncTransfers?.size || !barriers || barriers.size < 2
         || game.network.getNegotiatedProtocolVersion?.() !== PROTOCOL_V1
-        || !preparingRepairs(game, 2)) return false;
-    for (const { steamId, inputBarrier } of game.resyncTransfers.values()) {
+        || !preparingRepairs(game, 1)) return false;
+    for (const { steamId, inputBarrier, boardOnly } of game.resyncTransfers.values()) {
         const barrier = barriers.get(steamId);
         if (!inputBarrier || barrier?.status !== 'requirement'
             || barrier.roundGeneration !== game.roundGeneration
-            || inputBarrier.roundGeneration !== barrier.roundGeneration
+            || inputBarrier.roundGeneration !== game.roundGeneration
             || inputBarrier.requestId !== barrier.requestId) continue;
         const seat = game.players.get(steamId);
-        if (seat && !seat.isDisconnected && Number.isFinite(barrier.readyAt)
-            && barrier.readyAt <= now && now - barrier.readyAt < REPAIR_WINDOW_MS) return true;
+        if (!seat || seat.isDisconnected || !Number.isFinite(barrier.readyAt)
+            || barrier.readyAt > now || now - barrier.readyAt >= REPAIR_WINDOW_MS) continue;
+        if (preparingRepairs(game, 2)) return true;
+        // A whole-roster correction forces another reliable keyframe on ACK.
+        // Leave room for it and the new reply if the old transfer has already
+        // spanned a keyframe interval and a fresh majority is still behind.
+        if (boardOnly === false && now - barrier.readyAt >= game.network.fullSnapshotIntervalMs
+            && hasFreshRoomDelay(game, state, now)) return true;
     }
     return false;
 }
@@ -377,7 +403,7 @@ export function shouldHoldDelta(game) {
         if (now < state.drainUntil) return true;
         // Seven copies of a wrapped delta can queue ahead of every
         // repair. Reserve one pulse while the room is already paced.
-        if (level === 2 && state.seats === MAX_LOBBY_PLAYERS && overlappingRepairs(game, now)) {
+        if (level === 2 && state.seats === MAX_LOBBY_PLAYERS && overlappingRepairs(game, state, now)) {
             state.drainUntil = now + REPAIR_WINDOW_MS;
             return true;
         }

@@ -565,3 +565,43 @@ it.each([
     change(game);
     expect(interval()).toEqual([136]);
 });
+
+// The final ACK of a full transfer forces another keyframe for all seven guests.
+// A second player may already be waiting and the scheduled full still goes out.
+function fullTransfer(count = 5) {
+    const test = overlappingTransfers();
+    const { game } = test;
+    game.hostResyncInputBarriers.delete('P6');
+    test.pulse(800, 1000, count);
+    game.resyncTransfers.get('reply').boardOnly = false;
+    game.hostResyncInputBarriers.get('P2').readyAt = performance.now() - 250;
+    return test;
+}
+
+it('leaves room for an overdue full repair and one waiter only while a fresh majority is behind', () => {
+    const { interval } = fullTransfer();
+    for (let i = 0; i < 4; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual([136]);
+});
+
+it.each([
+    ['one-board correction', (g) => { g.resyncTransfers.get('reply').boardOnly = true; }],
+    ['unknown correction', (g) => { delete g.resyncTransfers.get('reply').boardOnly; }],
+    ['just sent', (g) => { g.hostResyncInputBarriers.get('P2').readyAt = performance.now() - 100; }],
+    ['no other request', (g) => g.hostResyncInputBarriers.delete('P7')],
+    ['old receipt', () => vi.advanceTimersByTime(500)],
+    ['departed reporter', (g) => { g.players.get('P3').isDisconnected = true; }],
+    ['empty seat', (g) => { g.players.get('P7').isDisconnected = true; }],
+    ['closed transfer', (g) => g.resyncTransfers.clear()],
+    ['previous transfer', (g) => { g.resyncTransfers.get('reply').inputBarrier.requestId = 'old'; }],
+    ['raw frames', (g) => { g.network.getNegotiatedProtocolVersion = () => '2.0.0'; }],
+])('keeps sending when a single waiter lacks full-room pressure evidence (%s)', (_, change) => {
+    const { game, interval } = fullTransfer();
+    change(game);
+    expect(interval()).toEqual([136]);
+});
+
+it('does not count the previous pulse to confirm a new full repair backlog', () => {
+    const { interval } = fullTransfer(4);
+    expect(interval()).toEqual([136]);
+});
