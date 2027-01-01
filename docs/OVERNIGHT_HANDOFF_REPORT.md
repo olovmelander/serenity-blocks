@@ -24,6 +24,7 @@
 - 04:32 CET · `3e30218c` resolves overlapping calls in the legacy WebGL portal and frees its meshes. The High production sweep reached play with 63/63 WebGL2 themes and 62/63 WebGPU themes. Sunbraid High WebGPU remains a hardware check. 34,374 tests passed with one skip.
 - 04:49 CET · 10/10 mode checks passed across both backends, including Stillfall, Infinity, local controls and Serenity. The new optional capture checks caught both stale builds and a missing draw. The desktop tool now checks cleanup when the transition finishes. Its full verification is running. Last verified game code remains `3e30218c`.
 - 05:02 CET · `b1e282c1` adds strict renderer and revision checks to desktop captures. 34,382 tests passed with one skip. All eight additional forced API-unavailability cases played through WebGL2 without an explicit renderer override. Extreme WebGPU and portrait WebGL2 checks are underway.
+- 06:02 CET · All 63 themes now have evidence of play on both software paths. Sunbraid passed Minimal on both, High on WebGL2 only. The offline shader fixtures produced 401 invalid WGSL modules and eight invalid GLSL programs despite passing their tests. The corrections are in verification. No change to shader formulas or graphics settings.
 
 ## 30 December 2026 · Single-player and local modes
 
