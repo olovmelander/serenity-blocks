@@ -125,6 +125,12 @@ function adjust(game, state, ages, now) {
         // Sustained moderate delay still needs the wider spacing.
         state.release = now + HOLD_MS[2];
     } else if (state.level && now > state.release && (age < 500 || (state.level === 3 && age < 750))) {
+        // In a full room the jump from one to three deltas per keyframe
+        // multiplies the extra traffic across seven recipients. Stay at one
+        // while a majority still trails by at least a keyframe interval.
+        // Silent peers cannot hold it here: stale samples expire as usual.
+        if (state.seats === MAX_LOBBY_PLAYERS && state.level === 2
+            && age >= game.network.fullSnapshotIntervalMs) return;
         state.level -= 1;
         state.release = now + HOLD_MS[state.level];
         if (state.seats === MAX_LOBBY_PLAYERS) {

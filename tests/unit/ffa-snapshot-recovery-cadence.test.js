@@ -37,7 +37,15 @@ function room(seats = 8) {
         expect(offer()).toBe(true);
         const seenSnapshot = game.snapshotSeq;
         for (let ms = 250; ms <= age; ms += 250) {
-            vi.advanceTimersByTime(250);
+            // A delayed receipt must cross two actual broadcasts, even
+            // when only one keyframe interval has elapsed.
+            if (age < 500) {
+                vi.advanceTimersByTime(125);
+                expect(offer(125)).toBe(true);
+                vi.advanceTimersByTime(125);
+            } else {
+                vi.advanceTimersByTime(250);
+            }
             expect(offer()).toBe(true);
         }
         vi.advanceTimersByTime(age % 250);
@@ -125,6 +133,39 @@ it('restores intermediate boards cautiously following a severe backlog in a full
     expect(interval()).toEqual([136]);
     for (let n = 0; n < 4; n++) pulse(0, 2000);
     expect(interval()).toEqual([68, 136, 204]);
+});
+
+it.each([8, 7, 4])('waits for the majority to catch up only in a full room (%i seats)', (seats) => {
+    const { pulse, interval } = room(seats);
+    if (seats === 4) {
+        // With only three guests, enter this level via severe pressure.
+        pulse(1100, 2000);
+        pulse(0, 2000);
+    } else {
+        pulse(800);
+    }
+    expect(interval()).toEqual([136]);
+    // The usual ten seconds have elapsed, but the majority is still
+    // receiving snapshots more than one keyframe interval behind.
+    for (let n = 0; n < 5; n++) pulse(350, 2000);
+    expect(interval()).toEqual(seats === 8 ? [136] : [68, 136, 204]);
+    // The first reply can still see six fresh delayed samples from
+    // the previous pulse. By the second, the majority is current.
+    pulse(0, 1000);
+    pulse(0, 1000);
+    expect(interval()).toEqual([68, 136, 204]);
+});
+
+it.each(['expiry', 'rematch', 'migration', 'severe'])('does not strand the full room on delayed receipts after %s', (event) => {
+    const { game, pulse, interval } = room();
+    pulse(800);
+    for (let n = 0; n < 6; n++) pulse(250, 2000);
+    expect(interval()).toEqual([136]);
+    if (event === 'expiry') vi.advanceTimersByTime(3101);
+    if (event === 'rematch') game.roundGeneration += 1;
+    if (event === 'migration') game.migrationEpoch += 1;
+    if (event === 'severe') pulse(1100, 2000);
+    expect(interval()).toEqual(event === 'severe' ? [] : unpaced);
 });
 
 it('uses the configured interval, skips missed slots and starts over with a replacement keyframe', () => {
