@@ -13,6 +13,7 @@
 - 00:58 CET · The renderer switch passed 34,334 tests with one existing skip. The smaller build is undergoing a second full run and fresh-profile gameplay checks.
 - 01:08 CET · The smaller renderer at `e2428524` passed 34,335 tests and all 11 initial production entries. Three.js is now 170,323 bytes smaller than the initial switch and 89,336 bytes smaller than r187. No frame-rate claim. Testing all 63 registered themes on both software backends and investigating spare-device retirement.
 - 01:29 CET · `4456e480` makes GPU spare retirement safe on failure or repeat shutdown. All 24 outgoing renderers detached in eight browser runs. 12 WebGPU devices released, including seven spares. 34,338 tests passed, one existing skip. The active renderer import check found no missing names. Next up is handling the loop setter on a failed or unused renderer.
+- 01:50 CET · `a25924f6` prevents cold or failed renderer shutdown from starting a backend or emitting an extra error. Four browser errors became zero. 34,341 tests passed, one skipped. Verdant Hills passed in isolation. Sunbraid encountered memory pressure in software rendering. A matched r187 check is next.
 
 ## 30 December 2026 · Single-player and local modes
 

@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  production entries and renderer failure paths
-- Current item  unused and failed renderer cleanup
-- Last verified code commit  `4456e480`
-- Next action  exercise the real loop setter rejection on the pinned backend, then continue both software rendering passes and mode entries
-- Remaining at 01:29 CET  6 h 30 min
+- Current phase  full High registry passes and matched baseline checks
+- Current item  isolated software WebGPU and WebGL2 including high-memory Sunbraid
+- Last verified code commit  `a25924f6`
+- Next action  compare failures against 7662f6f3, verify remaining entries and then exercise renderer recovery and alternate modes
+- Remaining at 01:50 CET  6 h 09 min
 
 ### Scope and recovery
 
@@ -30,6 +30,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - R188-02 production | Four isolated targets, each twice on both backends, High, 448×280 and a 30 FPS cap. Nimbus Veil, Chiral Gold, Parhelion and Black Hole. Suspend, resume, switch via the anchor, return, hard drop and switch away. All 24 outgoing renderers completed disposal once and detached. All 12 WebGPU devices reported deliberate destruction, including seven spares. Zero mode changes and no application or validation errors. The driver emitted performance notices on three WebGL runs. A pilot sampled during the intentional 2,500 ms fade and used `info.frame`, which also ticks when parked. The check now awaits retirement and uses `info.render.calls`. All 17 early High entries also showed increasing draw counts in their recordings.
 - R188-03 | initialization | `BaseTheme.cancelAnimationFrames` and `disposeRenderer` | Calling the installed loop setter with null on a cold renderer starts its backend. After a rejected init, it repeats that rejection outside the caller's catch. Reproduced on all four cold and failed routes with the installed WebGPURenderer, forced WebGL and a rejecting backend. Tier A, low risk. Use the public initialized flag, keep the existing legacy path and handle async stop errors.
 - Static check | 2,870 tracked source and script files considered. 1,216 reference Three.js in imports. Directly checked 33,857 named, namespace member and destructuring occurrences across 23 resolved module paths using the TypeScript parser and installed exports. No unresolved names in that scope. This does not resolve indirect property access through parameters, generated strings or runtime GPU capabilities.
+- 01:50 CET · R188-03 | initialization | `a25924f6` | `src/themes/base-theme.js` checks the public initialized flag before clearing a user loop and observes asynchronous stop failures. All three added tests failed first, then 143 focused tests passed. Four Node probes with the installed renderer and four production browser probes with an injected backend failure each dropped from four detached rejections to zero. The two cold paths went from one backend init each to zero. The two explicit failures still reached the caller. The game accepted controls on both software backends. 34,341 tests passed and one existing test skipped across 1,768 files. Type, lint, playback, architecture, lifecycle and artifact checks passed. Build 78 s, unchanged 1,588,047-byte renderer.
+- R188-04 | High browser checks | Initial 12 on this build ran alongside the unit suite. Verdant Hills hit 165 s after the hard drop, then passed alone in 74.7 s. Sunbraid crashed during loading, then reported WebGPU and WebGL device loss on its own. The host counted two additional memory kills in each batch. Do not attribute this to r188 before an isolated r187 control. No game settings, assets or device flags changed.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
