@@ -474,9 +474,13 @@ describe('intro startup reliability', () => {
         expect(rendererMocks.webglCanvases[0]).toBe(intro.threeCanvas);
         expect(container.contains(canvas)).toBe(false);
 
+        // Mark it destroyed before init can resume and construct a second world.
+        expect(rendererMocks.webgpuDestroy).toHaveBeenCalledWith(canvas);
         webgpu.resolve(true);
         await Promise.resolve();
         expect(rendererMocks.webgpuDestroy).toHaveBeenCalledWith(canvas);
+        expect(rendererMocks.webgpuDestroy).toHaveBeenCalledOnce();
+        expect(rendererMocks.webglDestroy).not.toHaveBeenCalled();
     });
 
     it.each(['false', 'rejection'])('recovers a context-bound canvas after WebGPU init %s', async (failure) => {

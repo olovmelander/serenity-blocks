@@ -25,6 +25,16 @@ const PARKED_SIZE = Object.freeze({ width: 64, height: 36 });
 /** Seconds after init before the frame rate may lower the budget (the first frames compile). */
 const QUALITY_GRACE_SECONDS = 10;
 
+// Start each release synchronously. A failed component must not strand the
+// rest of the world, even when the GPU backend rejects its async disposal.
+async function releaseResource(label, release) {
+    try {
+        await release();
+    } catch (error) {
+        console.warn(`[IntroWorld] ${label} disposal failed:`, error);
+    }
+}
+
 function isWindowsPlatform() {
     if (typeof navigator === 'undefined') return false;
     return /Windows/i.test(navigator.userAgent || '');
@@ -55,6 +65,7 @@ export default class ThreeJSIntroRendererWebGPU {
         this._resilienceUnsub = null;
         this._parked = false;
         this._destroyed = false;
+        this._disposingFallback = false;
         this._lastFrameAt = null;
         this._startedAt = 0;
         this._onResize = null;
@@ -63,7 +74,7 @@ export default class ThreeJSIntroRendererWebGPU {
     }
 
     async init() {
-        if (!this.canvas) return false;
+        if (!this.canvas || this._destroyed) return false;
         try {
             this.performanceLevel = this.detectInitialQuality();
             this.quality = { key: this.performanceLevel };
@@ -83,8 +94,11 @@ export default class ThreeJSIntroRendererWebGPU {
                 // Native WebGPU was asked for and three fell back on its own: let the owner retry
                 // on a fresh canvas with the WebGL2 backend (a context type stays bound to a canvas).
                 console.warn('[IntroWorld] WebGPU backend not available');
-                await this.renderer.dispose();
+                // The outer timeout can fire while this disposal is still draining.
+                this._disposingFallback = true;
+                await releaseResource('Renderer', () => this.renderer.dispose());
                 this.renderer = null;
+                this._disposingFallback = false;
                 return false;
             }
 
@@ -362,6 +376,7 @@ export default class ThreeJSIntroRendererWebGPU {
     }
 
     destroy() {
+        if (this._destroyed) return;
         this._destroyed = true;
         if (this._onResize) window.removeEventListener('resize', this._onResize);
         if (this._onPointer) window.removeEventListener('pointermove', this._onPointer);
@@ -369,22 +384,19 @@ export default class ThreeJSIntroRendererWebGPU {
         this._onResize = null;
         this._onPointer = null;
         this._onContextLost = null;
-        this.post?.dispose();
+        const {
+            post, world, scene, renderer,
+        } = this;
         this.post = null;
-        this.world?.dispose();
         this.world = null;
-        if (this.scene) {
-            this.scene.clear();
-            this.scene = null;
-        }
-        try { this._resilienceUnsub?.(); } catch { /* noop */ } finally { this._resilienceUnsub = null; }
-        if (this.renderer) {
-            // r186 returns a promise; visible cleanup remains synchronous.
-            Promise.resolve(this.renderer.dispose()).catch((error) => {
-                console.warn('[IntroWorld] Renderer disposal failed:', error);
-            });
-            this.renderer = null;
-        }
+        this.scene = null;
+        this.renderer = null;
+        if (post) releaseResource('Post', () => post.dispose());
+        if (world) releaseResource('World', () => world.dispose());
+        if (scene) releaseResource('Scene', () => scene.clear());
+        if (this._resilienceUnsub) releaseResource('Monitor', this._resilienceUnsub);
+        this._resilienceUnsub = null;
+        if (renderer && !this._disposingFallback) releaseResource('Renderer', () => renderer.dispose());
         this.camera = null;
         this.frameTimes = [];
     }

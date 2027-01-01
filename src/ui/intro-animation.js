@@ -859,11 +859,9 @@ export class IntroAnimation {
                 if (initTimedOut) {
                     fallbackReason = 'webgpu-timeout';
                     rendererCanvas = this.replaceRendererCanvasForFallback(rendererCanvas);
-                    // The orphaned init may still resolve later and would then hold a live
-                    // GPUDevice + render loop for the whole session. Destroy it on arrival.
-                    initPromise
-                        .then(() => { webgpuRenderer.destroy?.(); })
-                        .catch(() => { /* failed anyway - nothing live to clean */ });
+                    // Stop the late init before it can build a world on the detached canvas.
+                    // Three r188's dispose() drains an in-flight renderer.init() itself.
+                    webgpuRenderer.destroy();
                     performanceMonitor.recordEvent('startup_intro_renderer_webgpu_timeout', {
                         timeoutMs: 10000,
                     });

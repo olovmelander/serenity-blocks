@@ -46,6 +46,38 @@ function flush() {
 }
 
 describe('intro renderer: unavailable native backend cleanup', () => {
+    it.each(['init', 'fallback disposal'])('handles timeout during %s without building or disposing twice', async (phase) => {
+        vi.stubGlobal('navigator', { deviceMemory: 8, hardwareConcurrency: 8 });
+        vi.stubGlobal('window', { innerWidth: 390, innerHeight: 844 });
+        const pending = deferred();
+        const initSpy = vi.spyOn(THREE.WebGPURenderer.prototype, 'init').mockImplementation(async function init() {
+            if (phase === 'init') await pending.promise;
+            this.backend = { isWebGPUBackend: phase === 'init' };
+        });
+        const disposeSpy = vi.spyOn(THREE.WebGPURenderer.prototype, 'dispose').mockReturnValue(pending.promise);
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const visual = new ThreeJSIntroRendererWebGPU({ width: 390, height: 844, style: {} });
+            const init = visual.init();
+            await Promise.resolve();
+            visual.destroy();
+            expect(disposeSpy).toHaveBeenCalledOnce();
+            expect(visual.renderer).toBeNull();
+            pending.resolve();
+            await expect(init).resolves.toBe(false);
+            expect(visual.world).toBeNull();
+            expect(errorSpy).not.toHaveBeenCalled();
+            expect(disposeSpy).toHaveBeenCalledOnce();
+        } finally {
+            initSpy.mockRestore();
+            disposeSpy.mockRestore();
+            warnSpy.mockRestore();
+            errorSpy.mockRestore();
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('awaits fallback renderer disposal and releases ownership before outer destroy', async () => {
         vi.stubGlobal('navigator', { deviceMemory: 8, hardwareConcurrency: 8 });
         vi.stubGlobal('window', { innerWidth: 390, innerHeight: 844 });
