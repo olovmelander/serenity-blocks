@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  second 90-minute checkpoint and full suite
-- Current item  R188-10 startup transition disposal, staged and awaiting the full suite
-- Last verified code commit  `7b202c80`
-- Next action  finish both suite groups and the build before committing startup, then R188-11 legacy portal and finish the full High matrix
-- Remaining at 04:00 CET  3 h 59 min
+- Current phase  second 90-minute checkpoint, borrowed intro renderers and the classic WebGL path
+- Current item  resolve superseded portal transitions and prevent stale callbacks during a rebuild
+- Last verified code commit  `a2bc9550`
+- Next action  exercise isolated classic renderer overlaps and finish the remaining High entries, then check live modes and additional quality tiers
+- Remaining at 04:14 CET  3 h 45 min
 
 ### Scope and recovery
 
@@ -47,6 +47,9 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - R188-09 browser proof | Six of six production cases failed to replace a lost renderer within 94 seconds before this fix. Afterward all six drew new frames, detached the old canvas, preserved the same state object, level, score and High setting, advanced each theme clock and accepted left, right and hard drop. 448×280, 30 cap. Each reported exactly the injected Three.js loss error and no additional error. The initial six isolated playground images showed the expected scenes. Repeated with `?hud=0`, each of the six fixed-frame screenshots matched its before image byte for byte. Inspected the six recovered game images too. Room remains for platform-specific adapter behavior. On hardware use the WebGL extension steps in the handoff, never force a driver reset.
 - 04:00 CET · R188-10 in progress | `src/ui/boot-warp-transition.js` and `tests/unit/boot-warp-handoff.test.js` are the only staged code files. Five startup regressions reproduced then passed. 340 focused tests, types, CI lint, architecture, lifecycle and deterministic playback passed. The First Light test now drops all five retired canvases and backends while the intro still renders. The production build and full suite are running. Recover by checking the staged diff and rerunning the outstanding production and full verification from [the migration record](THREE_UPGRADE_R187_TO_R188.md).
 - Registry | 43 of 63 WebGL2 High entries passed in SwiftShader, including Summer on a second run. One more passed with Mesa. 62 of 63 WebGPU High entries passed on SwiftShader. Sunbraid High WebGPU remains a hardware check. Continuing remaining fallbacks, then other quality tiers and modes.
+- 04:14 CET · R188-10 | startup | `a2bc9550` | `BootWarpTransition.dispose` in `src/ui/boot-warp-transition.js` releases the renderer's references after disposal drains. Cancelled or failed initialization shares the same teardown. Tier A, low risk. Five new tests failed first, including double disposal on late success and failure. 340 focused tests passed. In a Chromium First Light session, one 1,100 ms warp played to completion and four more primed on its device. Before the intro closed, five unused backends and canvases retained after collection fell to zero. Five cleared renderer objects remained in Three's loss handlers. A single such object remained after exit. The shared queue kept working. On both paths parking held the renderer at 70 calls and returning in portrait reached 127. Screenshots of the moving intro and menu inspected, not frame-locked. No errors or warnings. 34,369 full passes, one skip, build 71 s and gates passed.
+- R188-04 checkpoint | Summer reached the hard drop, with a timed-out speculative Tornado module load under concurrent suite load. The isolated repeat on the same build passed including preload. The earlier guard capped the whole browser session at 230 s. No application timeout or quality changes.
+- R188-11 | classic WebGL portal | `src/rendering/transitions/WarpTransitionRenderer.js` | Calling playProfile during play left two callbacks and an unresolved first promise even after stop and disposal. A retained instance still held its scene and geometry. Confirmed in a standalone r188 WebGLRenderer. This legacy portal is opt-in. OdysseyMode._resolveWarpPreinitMode defaults off and the current chapter route does not use this animation. Tier A, low player impact. Retire a superseded run and detach a disposed scene, preserving the existing completion contract. Keep that setting off.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm

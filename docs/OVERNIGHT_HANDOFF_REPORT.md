@@ -20,6 +20,7 @@
 - 03:24 CET · `e16e39c2` releases 12/12 late Odyssey icon canvases and backends while retaining the borrowed device. Four screenshots unchanged, 34,352 tests passed with one skip. Six interruptions during play found missing context recovery for Nimbus Veil, Neon Dusk and Synthwave Sunset.
 - 03:44 CET · Tier B `7b202c80` restores Nimbus Veil, Neon Dusk and Synthwave Sunset after device or context loss. All six failed cases now recover and accept controls. All six fixed-time images matched byte for byte. Verify on a real device and revert this commit alone for a recovery regression.
 - 04:00 CET · Second checkpoint. The startup cleanup has passed 340 focused tests and a live shared-device check. Remaining checks are running. The last verified code commit is `7b202c80`.
+- 04:14 CET · `a2bc9550` releases the startup transition's five retired canvases and backends in a five-pass stress check. The intro retained its device and returned successfully in portrait. 34,369 full passes with one skip. Summer's earlier preload timeout passed in isolation.
 
 ## 30 December 2026 · Single-player and local modes
 
