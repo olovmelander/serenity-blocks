@@ -46,6 +46,7 @@ function createWindow(game) {
         receipts: new WeakMap(),
         level: 0,
         repairUntil: 0,
+        drainUntil: 0,
         recoveryUntil: 0,
         previousAge: 0,
         nextSample: 0,
@@ -67,19 +68,44 @@ function currentWindow(game) {
     return undefined;
 }
 
-/** @param {Record<string, any>} game */
-function preparingRepairs(game) {
+/**
+ * @param {Record<string, any>} game
+ * @param {number} required
+ */
+function preparingRepairs(game, required) {
     const barriers = game.hostResyncInputBarriers;
-    if (!barriers || barriers.size < REPAIR_PEERS) return false;
+    if (!barriers || barriers.size < required) return false;
     let count = 0;
     for (const [id, barrier] of barriers) {
         if (barrier.status !== 'prepare' || barrier.roundGeneration !== game.roundGeneration) continue;
         const seat = game.players.get(id);
         if (!seat || seat.isDisconnected) continue;
         count += 1;
-        if (count === REPAIR_PEERS) return true;
+        if (count === required) return true;
     }
     return false;
+}
+
+/**
+ * A repair can start between pings, before enough guests have advanced
+ * together to trigger regular pacing. Require five delayed guests out of
+ * seven, with three far behind in the last ping interval. Those three
+ * receipts cannot trigger a second pause without fresh feedback.
+ * @param {Record<string, any>} game
+ * @param {PressureWindow} state
+ * @param {number} now
+ */
+function needsRepairDrain(game, state, now) {
+    if (state.seats !== MAX_LOBBY_PLAYERS || !preparingRepairs(game, 1)) return false;
+    let delayed = 0;
+    let stalled = 0;
+    for (const seat of game.players.values()) {
+        const sample = state.receipts.get(seat);
+        if (!sample || seat.isDisconnected || now - sample.at >= FRESH_MS) continue;
+        if (sample.age >= 500) delayed += 1;
+        if (sample.age >= 750 && now - sample.at < REPAIR_WINDOW_MS) stalled += 1;
+    }
+    return delayed >= 5 && stalled >= 3;
 }
 
 /**
@@ -104,7 +130,7 @@ function adjust(game, state, ages, now) {
         // upload. Four fresh reports, three severe, can reserve space for
         // one ping interval without starting a sustained slowdown.
         if (!level && !state.level && state.seats === MAX_LOBBY_PLAYERS && now >= state.repairUntil
-            && age >= 750 && ages[REPAIR_PEERS - 1] >= SEVERE_DELAY_MS && preparingRepairs(game)) {
+            && age >= 750 && ages[REPAIR_PEERS - 1] >= SEVERE_DELAY_MS && preparingRepairs(game, REPAIR_PEERS)) {
             state.repairUntil = now + REPAIR_WINDOW_MS;
         }
         // Later replies in this pulse can reveal a sudden backlog. They
@@ -203,7 +229,13 @@ export function shouldHoldDelta(game) {
     // Keep the keyframe and one intermediate board per interval during
     // a repair burst. A stronger response still takes precedence.
     const level = now < state.repairUntil ? Math.max(2, state.level) : state.level;
+    // Reserve one ping for the first repair only while the stream is
+    // unpaced. Keep the keyframes and leave sustained pacing independent.
+    if (!level && now >= state.drainUntil && needsRepairDrain(game, state, now)) {
+        state.drainUntil = now + REPAIR_WINDOW_MS;
+    }
     if (lastKeyframeSnapshot && age < interval) {
+        if (now < state.drainUntil) return true;
         if (level) {
             const gap = level === 1 ? interval / 4 : interval / 2;
             if (level === 3 || Math.min(now - state.last, age) < gap) return true;

@@ -80,6 +80,106 @@ function room(seats = 8) {
 
 const unpaced = [34, 68, 102, 136, 170, 204, 238];
 
+// Eight seats, link 829900581. Only three of the six reporting guests
+// advance on the second pulse. The rolling majority still shows a backlog
+// when P6 needs recovery, before the next ping could confirm severe delay.
+function delayedRecovery(seats = 8, fastThird = false) {
+    const { game, offer, interval } = room(seats);
+    const at = (ms) => vi.advanceTimersByTime(ms - performance.now());
+    const board = (ms) => {
+        at(ms);
+        expect(offer()).toBe(true);
+        return game.snapshotSeq;
+    };
+    const receipt = (ms, id, seenSnapshot) => {
+        at(ms);
+        recordSnapshotReceipt(game, id, {
+            seenSnapshot, roundGeneration: game.roundGeneration, viewEpoch: game.migrationEpoch,
+        });
+    };
+    const early = board(6555);
+    const first = board(6587);
+    const second = board(6619);
+    const latest = board(6667);
+    board(6827);
+    board(7099);
+    receipt(7144, 'P4', first);
+    receipt(7144, 'P6', latest);
+    receipt(7160, 'P1', first);
+    receipt(7160, 'P3', second);
+    receipt(7176, seats === 8 ? 'P7' : 'P2', second);
+    receipt(7176, 'P5', early);
+
+    const older = board(7195);
+    const newer = board(7259);
+    const recent = board(7600);
+    board(7899);
+    board(8059);
+    receipt(8104, 'P1', newer);
+    receipt(8104, 'P4', newer);
+    receipt(8120, 'P5', fastThird ? recent : older);
+    at(8600);
+    game.hostResyncInputBarriers = new Map([['P6', { status: 'prepare', roundGeneration: 1 }]]);
+    return { game, offer, interval };
+}
+
+it('reserves one ping interval for a pending repair while every due keyframe still goes out', () => {
+    const { offer, interval } = delayedRecovery();
+    expect(offer(173)).toBe(false);
+    for (let n = 0; n < 4; n++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual(unpaced);
+});
+
+it('does not renew the pause from the same five receipts while the repair stays open', () => {
+    const { game, offer, interval } = room();
+    for (let seq = 1; seq <= 4; seq++) {
+        if (seq > 1) vi.advanceTimersByTime(250);
+        expect(offer()).toBe(true);
+    }
+    const report = () => {
+        for (let id = 1; id <= 5; id++) {
+            recordSnapshotReceipt(game, `P${id}`, {
+                seenSnapshot: id <= 3 ? 1 : 2, roundGeneration: 1, viewEpoch: 0,
+            });
+        }
+    };
+    report();
+    game.hostResyncInputBarriers = new Map([['P6', { status: 'prepare', roundGeneration: 1 }]]);
+    for (let n = 0; n < 4; n++) expect(interval()).toEqual([]);
+    report();
+    expect(interval()).toEqual(unpaced);
+});
+
+it.each(['none', 'ready', 'old round', 'gone', 'only four delayed', 'stale', 'two slow', 'smaller'])(
+    'does not reserve upload without both current repair and shared delay (%s)',
+    (reason) => {
+        const { game, interval } = delayedRecovery(reason === 'smaller' ? 7 : 8, reason === 'two slow');
+        const barriers = game.hostResyncInputBarriers;
+        if (reason === 'none') barriers.clear();
+        if (reason === 'ready') barriers.get('P6').status = 'requirement';
+        if (reason === 'old round') barriers.get('P6').roundGeneration -= 1;
+        if (reason === 'gone') game.players.get('P6').isDisconnected = true;
+        if (reason === 'only four delayed') game.players.get('P3').isDisconnected = true;
+        if (reason === 'stale') vi.advanceTimersByTime(100);
+        expect(interval()).toEqual(unpaced);
+    },
+);
+
+it.each(['round', 'migration', 'session', 'seats', 'fixed tick', 'missing baseline'])(
+    'does not carry a recovery reservation into a different context (%s)',
+    (reason) => {
+        const { game, offer, interval } = delayedRecovery();
+        expect(offer(173)).toBe(false);
+        if (reason === 'round') game.roundGeneration++;
+        if (reason === 'migration') game.migrationEpoch++;
+        if (reason === 'session') game.network.matchNonce = 'next';
+        if (reason === 'seats') game.players.delete('P7');
+        if (reason === 'fixed tick') game._fixedTickEnabled = true;
+        if (reason === 'missing baseline') game.network.lastKeyframeSnapshot = null;
+        expect(interval()).toEqual(unpaced);
+    },
+);
+
 it('restores five intermediate boards before resuming the full stream after sustained pressure', () => {
     const { recover, interval, pulse } = room();
     recover();
