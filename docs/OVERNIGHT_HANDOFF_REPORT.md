@@ -15,6 +15,8 @@
 - 23:50 CET · Baseline matched the previous 414 games exactly. Four timeout-sensitive files passed on a dedicated worker. During a long clear a lost heartbeat delayed a correction by 440 ms. A controlled test removed that delay. All 20 partitions and 458 protocol-specific migration, refresh and burst tests passed on the candidate.
 - 00:02 CET · Host heartbeat change 6da74f73 limited to overlapping recoveries. 1,296→944 ms on the recorded link, 864 ms with matched correction loss. 400 tests plus 20 partitions and 458 migration/refresh/burst checks passed. In 21 affected matches, long pauses 12→11. Check the two extra stale-board gaps against the full panel.
 - 00:07 CET · Production build and boot, IP and Pages checks passed. Rejected a keyframe timing experiment. The saved four-player pause fell 208 ms but remained above one second, and more late actions appeared on that link. New traces target why peers ask for corrections.
+- 00:30 CET · Committed f8603aba. Verified pending steering against a detached board and host score. A 1,232 ms freeze disappeared. First 96 games vs 6da74f73 had 28→26 pauses over 1 s, total down 11.76 s, but 5 extra late inputs. All 959 targeted checks and the build passed. Full suite and panels running.
+- 00:43 CET · The first six eight-player profiles showed a trade-off. An earlier input backup reduced late commands 514→492 but added eight board gaps. It stays out of the game pending broader checks. A ten-round test exposed a 1,376 ms recovery after two lost replies.
 
 ## 1 January 2027 · Three.js r188 across the game
 
