@@ -34,6 +34,25 @@ describe('all-theme capture orchestration', () => {
         expect(THEME_VALIDATION_CONCURRENCY).toBe(1);
     });
 
+    it.each(['webgpu', 'webgl2'])('can require %s on both visits in a lifecycle capture', (backend) => {
+        const options = parseThemeValidationArgs(['--theme=forest', '--backend', backend]);
+        expect(options.backend).toBe(backend);
+        const args = buildThemeWorkerArgs({
+            ...options,
+            entry: resolveThemeValidationEntries(options)[0],
+            baseUrl: 'http://127.0.0.1:4174',
+            runId: 'test',
+        });
+        expect(args.slice(args.indexOf('--backend'), args.indexOf('--backend') + 2))
+            .toEqual(['--backend', backend]);
+    });
+
+    it('keeps auto selection by default and rejects ambiguous or unmeasured lanes', () => {
+        expect(parseThemeValidationArgs([]).backend).toBeNull();
+        expect(() => parseThemeValidationArgs(['--backend=webgl'])).toThrow('--backend');
+        expect(() => parseThemeValidationArgs(['--backend=webgpu', '--perf'])).toThrow('--perf');
+    });
+
     it('supports targeted runs without allowing unknown registry ids', () => {
         const targeted = parseThemeValidationArgs([
             '--theme',
@@ -134,6 +153,8 @@ describe('all-theme capture orchestration', () => {
         expect(source).toContain("'unresponsive'");
         expect(source).toContain("'did-fail-load'");
         expect(source).toContain('outgoing-cleanup-complete');
+        expect(source).toMatch(/await waitFor\(\s*\(\) => firstTarget\?\.cleanupComplete === true,/);
+        expect(source.indexOf('outgoing-cleanup-complete')).toBeLessThan(source.indexOf('second-target-selection'));
         expect(source).toContain('no-mode-lifecycle-call-');
         expect(source).toContain("const validationModeId = 'single'");
         expect(source).toContain('gameStateReady');

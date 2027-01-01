@@ -24,6 +24,8 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { THEME_REGISTRY } from '../src/themes/theme-registry.js';
+import { parseCaptureBackend } from './lib/theme-capture-backend.mjs';
+
 // Electron is resolved when a worker is first spawned, never at import: the unit tests import
 // this module only for its pure argument/matrix helpers, and from Electron 42 resolving the
 // package downloads the binary (about 100 MB) when it is absent, as after
@@ -50,6 +52,7 @@ const BOOLEAN_OPTIONS = new Set([
     'skip-build',
 ]);
 const VALUE_OPTIONS = new Set([
+    'backend',
     'base-url',
     'build-timeout-ms',
     'cooldown-ms',
@@ -194,6 +197,7 @@ export function parseThemeValidationArgs(argv) {
         typeof raw.out === 'string' ? raw.out : DEFAULT_OUTPUT_DIR,
     );
 
+    const perf = parseBoolean(raw.perf, false);
     return Object.freeze({
         requestedThemeIds: [...new Set(raw.themes)],
         help: parseBoolean(raw.help, false),
@@ -206,7 +210,8 @@ export function parseThemeValidationArgs(argv) {
             : parseBoolean(raw['skip-build'], false),
         headed: parseBoolean(raw.headed, false),
         settleMs: parseNonNegativeInt(raw['settle-ms'], 2_000, '--settle-ms'),
-        perf: parseBoolean(raw.perf, false),
+        backend: parseCaptureBackend(raw.backend, perf),
+        perf,
         perfIdleMs: parseNonNegativeInt(
             raw['perf-idle-ms'],
             PERF_LANE_DEFAULTS.idleMs,
@@ -289,6 +294,7 @@ export function buildThemeWorkerArgs({
     runId,
     settleMs,
     headed,
+    backend,
     perf = false,
     perfIdleMs,
     perfSettleMs,
@@ -310,6 +316,7 @@ export function buildThemeWorkerArgs({
         runId,
         '--settle-ms',
         String(settleMs),
+        ...(backend ? ['--backend', backend] : []),
         ...(headed ? ['--headed', 'true'] : []),
         ...(perf
             ? [
@@ -530,6 +537,7 @@ async function runThemeWorker(config, entry, baseUrl, runId) {
         runId,
         settleMs: config.settleMs,
         headed: config.headed,
+        backend: config.backend,
         perf: config.perf,
         perfIdleMs: config.perfIdleMs,
         perfSettleMs: config.perfSettleMs,
@@ -619,6 +627,8 @@ async function readWorkerReport(config, entry, runId, outcome) {
         passed,
         screenshot: report?.screenshot?.path || null,
         report: path.relative(ROOT, reportPath),
+        firstRenderer: report?.lifecycle?.firstRenderProbe?.renderer ?? null,
+        secondRenderer: report?.lifecycle?.secondRenderProbe?.renderer ?? null,
         lifecycleFailureCount: report?.lifecycle?.checks
             ?.filter((check) => !check.passed).length ?? null,
         consoleErrorCount: report?.console?.errorCount ?? null,
@@ -666,6 +676,7 @@ async function writeAggregateReport(config, {
             externalServer: Boolean(config.externalBaseUrl),
             cooldownMs: config.cooldownMs,
             failureCooldownMs: config.failureCooldownMs,
+            requiredBackend: config.backend,
             perfLane: Boolean(config.perf),
             perfIdleMs: config.perf ? config.perfIdleMs : null,
             perfQuality: config.perf ? config.perfQuality : null,
@@ -711,6 +722,7 @@ Server and build:
   --server-timeout-ms <ms>      Preview/server readiness timeout (default: 120000)
 
 Worker execution:
+  --backend <webgpu|webgl2>     Require this backend and installed Three revision on both visits (no --perf)
   --out <directory>             Artifact directory (default: docs/theme-screenshots)
   --settle-ms <ms>              Pre-screenshot settle time (default: 2000)
   --cooldown-ms <ms>            Delay after a passing worker (default: 2000)
