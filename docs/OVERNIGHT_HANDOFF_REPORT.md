@@ -26,6 +26,7 @@
 - 05:02 CET · `b1e282c1` adds strict renderer and revision checks to desktop captures. 34,382 tests passed with one skip. All eight additional forced API-unavailability cases played through WebGL2 without an explicit renderer override. Extreme WebGPU and portrait WebGL2 checks are underway.
 - 06:02 CET · All 63 themes now have evidence of play on both software paths. Sunbraid passed Minimal on both, High on WebGL2 only. The offline shader fixtures produced 401 invalid WGSL modules and eight invalid GLSL programs despite passing their tests. The corrections are in verification. No change to shader formulas or graphics settings.
 - 06:18 CET · `900f8e91` fixes the device-free shader builds. All 3,276 WebGPU modules and 1,719 linked WebGL2 programs passed in Chromium, including Sunbraid shader cases at six tiers. The full suite passed 34,385 tests with one skip. A concurrent build hit the memory limit. The isolated build and artifact checks passed.
+- 06:38 CET · Five visits per theme and backend, 54 clean shutdowns and 18 recoveries. A strict hub switch found Wolfhour issuing requests on a destroyed GPU device on r187 and r188. Both isolated images were clean. Investigating the extra scene compiler. Last verified code `900f8e91`.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
