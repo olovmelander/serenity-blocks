@@ -173,7 +173,7 @@ Record provenance + license in a per-theme `ATTRIBUTION.md` next to the asset (t
   REFERENCE.md      # the API on one page
   gotchas/          # every hard-won lesson, one per line, in 15 topic files, each row with a
                     #   permanent number ("gotcha #94"); README.md says how to add one
-  docs/             # theme-foundation (how a theme is built here), three-r187 (what the pinned
+  docs/             # theme-foundation (how a theme is built here), three-r188 (what the pinned
                     #   version changed), core-concepts, materials, post-processing,
                     #   noise-and-utility-nodes, scene-techniques, performance, compute-shaders,
                     #   wgsl-integration, limits-and-features, device-loss
@@ -210,6 +210,6 @@ Updating the skill:
 
 Do **not** re-pull the upstream repo over it. This copy has diverged from upstream on
 purpose: it carries the repo-specific rules and the checks made against the pinned three
-(0.187.0 today), and an upstream copy would silently replace them. Its generic standalone
+(0.188.0 today), and an upstream copy would silently replace them. Its generic standalone
 examples were removed in 2026-11 (they contradicted the house rules and three of them had
 bugs on r187); real themes and the template are the examples now.

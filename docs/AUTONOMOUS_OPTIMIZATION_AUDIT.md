@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  expanded renderer compatibility audit
-- Current item  verify narrower Three.js imports, including the live scene passed to Parhelion
-- Last verified code commit  `b873ea52`
-- Next action  complete the full regression and production entry runs, then expand coverage across the registered themes
-- Remaining at startup  7 h 01 min
+- Current phase  production theme coverage on SwiftShader
+- Current item  isolated entries plus spare-device disposal failure handling
+- Last verified code commit  `e2428524`
+- Next action  run failure tests against the stock hand-off, address the rejected shutdown and keep testing all 63 themes
+- Remaining at 01:08 CET  6 h 51 min
 
 ### Scope and recovery
 
@@ -24,6 +24,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 ### Timeline
 
 - 00:58 CET · Prior verified commits `142e3a0a` (plan), `80c95946` (reflection warm-up), `82e32eed` (timestamp disposal) and `b873ea52` (switch). 34,334 tests passed, one existing skip at the switch. New import candidate built at 1,588,047 bytes against 1,758,370 immediately after the switch. Focused loading checks passed 746/746. Full suite and 11 production entries in progress.
+- 01:08 CET · R188-01 | loading | `e2428524` | 1,758,370 → 1,588,047 bytes in the lazy renderer, 89,336 fewer than r187. 11/11 fresh-profile production entries, one renderer request each, active controls. No visual or gameplay changes. 746 focused tests and 46 related tests passed. 34,335 passed across 1,768 files and one existing skip, plus the production build and static gates. [Detailed measurements](THREE_UPGRADE_R187_TO_R188.md). Four early input probes showed why a piece identity check is insufficient. The game pools pieces and advances `piecesPlaced` on spawn. The full matrix re-runs all four with a counter check.
+- R188-02 | device lifetime | `theme-device-spare.js#injectSpareThemeDevice` | Fault injection reproduced a second unhandled rejection even with a caller catch, zero releases after a sync throw and two releases on duplicate disposal. Tier A, low risk. Keep a single result and release the injected device on all outcomes. Verify with unit cases, Node rejection tracking and browser transitions.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
