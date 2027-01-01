@@ -82,10 +82,14 @@ function systemReducedMotion() {
  * every renderer made on it), as the board lets its own go.
  * @param {object | null | undefined} renderer
  */
-function releaseRenderer(renderer) {
-    if (!renderer) return Promise.resolve();
-    // r186: the device must not be released before disposal settles.
-    return Promise.resolve(renderer.dispose()).finally(() => releaseDisposedRenderer(renderer));
+async function releaseRenderer(renderer) {
+    if (!renderer) return;
+    try {
+        await renderer.dispose();
+    } finally {
+        // A shared device retains even a renderer that never made its first frame.
+        releaseDisposedRenderer(renderer);
+    }
 }
 
 /**
@@ -231,7 +235,7 @@ export class OdysseyCharmIconStage {
         if (typeof document === 'undefined') return false;
         const renderer = await this.createRenderer();
         if (this.disposed) {
-            if (renderer) Promise.resolve(renderer.dispose()).catch(() => {});
+            releaseRenderer(renderer).catch(() => {});
             return false;
         }
         if (!renderer) {
