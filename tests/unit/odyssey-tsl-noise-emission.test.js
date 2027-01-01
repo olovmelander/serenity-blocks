@@ -23,6 +23,7 @@ import {
     snoise3, simplex3, noise3, fbm3, hash31,
 } from '../../src/rendering/odyssey/chapter-environments/shared/odyssey-tsl-noise.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 function buildFragment(colorNode) {
     const material = new THREE.MeshBasicNodeMaterial();
@@ -52,7 +53,7 @@ function buildFragment(colorNode) {
         reverseDepth: false,
         highPrecision: false,
     };
-    const builder = new THREE.WGSLNodeBuilder(mesh, renderer);
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, renderer);
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;

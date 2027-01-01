@@ -4,7 +4,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { AetherTidesWorld } from '../../src/themes/aether-tides/aether-tides-world.js';
-import { stubRenderer } from './helpers/tsl-node-build.js';
+import { createTestBuilder, stubRenderer } from './helpers/tsl-node-build.js';
 
 // Vite serves public/ beside the HTML entry, including under a deployment subdirectory.
 // Electron loads the same relative path beside dist/index.html inside app.asar.
@@ -28,7 +28,7 @@ function serveAssets() {
 // Keep the actual compiled bindings alive while the asynchronous decode replaces the
 // placeholder. Rebuilding the material after decode would hide a merged binding.
 function fragmentBindings(mesh) {
-    const builder = new THREE.WGSLNodeBuilder(mesh, stubRenderer());
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, stubRenderer());
     builder.scene = world.scene;
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = mesh.material;
@@ -46,7 +46,7 @@ afterEach(() => {
 describe('Aether Tides cloud texture lifecycle', () => {
     it('compiles filtered shadow reads before the low-resolution light buffer is primed', () => {
         buildWorld('High', true);
-        const builder = new THREE.WGSLNodeBuilder(world.nebula.mesh, stubRenderer());
+        const builder = createTestBuilder(THREE.WGSLNodeBuilder, world.nebula.mesh, stubRenderer());
         const { light } = world;
         expect(light.tShade.value).toBe(light.blank);
         // A nearest-only placeholder emits textureLoad into the shader. Later replacing the

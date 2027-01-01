@@ -23,6 +23,7 @@ import { holdFlashing, REDUCED_FLASH_SCALE } from '../../src/utils/photosensitiv
 import {
     SHAPES, USUAL_BANDS, hexToHue, inBands,
 } from '../../scripts/palette-guideline-check.mjs';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 120000 });
 
@@ -383,7 +384,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = object.material;

@@ -31,6 +31,7 @@ import { createOdysseyIbex, parseOdysseyIbex } from '../../src/rendering/odyssey
 import { ODYSSEY_SEA_LEVEL, odysseyWorldHeight } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
 import { scatterZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-scatter.js';
 import { getOdysseyPathPointAt } from '../../src/rendering/odyssey/path-utils.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
 const GLB = new URL('../../src/rendering/odyssey/assets/chapter-04/ibex/alpine-ibex.glb', import.meta.url);
@@ -78,7 +79,7 @@ function build(Builder, mesh) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(listen);
     const error = vi.spyOn(console, 'error').mockImplementation(listen);
     try {
-        const builder = new Builder(mesh, stubRenderer());
+        const builder = createTestBuilder(Builder, mesh, stubRenderer());
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = mesh.material;

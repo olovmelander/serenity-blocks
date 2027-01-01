@@ -26,6 +26,7 @@ import {
     groundHeight, landDistance,
 } from '../../src/themes/winter/winter-tsl.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const DT = 1 / 60;
 const REST = Object.freeze({ power: 0, surge: 0, aurora: 0 });
@@ -343,7 +344,7 @@ function stubRenderer() {
 }
 
 function buildShaders(Builder, mesh) {
-    const builder = new Builder(mesh, stubRenderer());
+    const builder = createTestBuilder(Builder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = mesh.material;

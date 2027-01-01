@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { CH8_CITY_LAYOUT, createCityBlocksTSL } from './urban-dreams.tsl.js';
+import { createTestBuilder } from '../../../../tests/unit/helpers/tsl-node-build.js';
 
 function city(bankCount) {
     const part = createCityBlocksTSL(undefined, undefined, { bankCount });
@@ -57,7 +58,7 @@ describe('Urban city window stability', () => {
             highPrecision: false,
         };
         try {
-            const builder = new THREE.WGSLNodeBuilder(towers, renderer);
+            const builder = createTestBuilder(THREE.WGSLNodeBuilder, towers, renderer);
             builder.scene = new THREE.Scene();
             builder.camera = new THREE.PerspectiveCamera();
             builder.context.material = towers.material;

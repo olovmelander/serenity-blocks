@@ -23,6 +23,7 @@ import { planMassif } from '../../src/themes/himalayan-peak/himalayan-peak-asset
 import { createEagle } from '../../src/themes/himalayan-peak/himalayan-peak-eagle.js';
 import { QUALITY } from '../../src/themes/himalayan-peak/himalayan-peak-quality.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const TIERS = ['High', 'Minimal'];
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
@@ -63,7 +64,7 @@ function stubRenderer() {
 
 /** Both stages of a mesh's material as one backend would write them. */
 function buildShaders(Builder, mesh) {
-    const builder = new Builder(mesh, stubRenderer());
+    const builder = createTestBuilder(Builder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = mesh.material;

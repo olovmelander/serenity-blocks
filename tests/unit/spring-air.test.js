@@ -21,6 +21,7 @@ import { cardUnion } from '../../src/themes/spring/spring-composition.js';
 import {
     AIR_MOTION, REST_RIG, SpringWorld, fovForAspect, valleyGround,
 } from '../../src/themes/spring/spring-world.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
 
@@ -57,7 +58,7 @@ function stubRenderer() {
 }
 
 function buildShaders(Builder, mesh) {
-    const builder = new Builder(mesh, stubRenderer());
+    const builder = createTestBuilder(Builder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = mesh.material;

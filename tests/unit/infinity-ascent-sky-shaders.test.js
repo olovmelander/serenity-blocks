@@ -15,6 +15,7 @@ import {
 import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { AscentSkyWorld, SKY_TIERS } from '../../src/ui/infinity/ascent/ascent-sky-world.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
 const STAGE_BUDGET = 64 * 1024;
@@ -52,7 +53,7 @@ function stubRenderer() {
 }
 
 function buildShaders(Builder, mesh) {
-    const builder = new Builder(mesh, stubRenderer());
+    const builder = createTestBuilder(Builder, mesh, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.OrthographicCamera();
     builder.context.material = mesh.material;

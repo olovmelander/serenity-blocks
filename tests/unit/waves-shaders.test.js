@@ -19,6 +19,7 @@ import { WavesWorld } from '../../src/themes/waves/waves-world.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
 import { parseSeaLife } from '../../src/themes/waves/waves-cast.js';
 import { LIFE_MASK } from '../../src/themes/waves/waves-fauna.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 /** The sea life's bodies: with them the world builds its two sea-life materials too. */
 const PACK = parseSeaLife(readFileSync(new URL('../../src/themes/waves/assets/sea-life.glb', import.meta.url)));
@@ -71,7 +72,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object, material, scene, camera) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = scene;
     builder.camera = camera;
     builder.context.material = material;

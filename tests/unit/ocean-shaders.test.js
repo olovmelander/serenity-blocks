@@ -18,6 +18,7 @@ import { context } from 'three/tsl';
 import { OceanWorld } from '../../src/themes/ocean/ocean-world.js';
 import { parseCreatures, useCreatures } from '../../src/themes/ocean/ocean-creatures.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -67,7 +68,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object, material, scene, camera) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = scene;
     builder.camera = camera;
     builder.context.material = material;

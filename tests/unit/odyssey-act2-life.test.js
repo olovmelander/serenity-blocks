@@ -33,6 +33,7 @@ import { cloudShadowSchedule } from '../../src/rendering/odyssey/world/odyssey-w
 import { odysseyWorldHeight } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
 import { getOdysseyPathPointAt } from '../../src/rendering/odyssey/path-utils.js';
 import { deriveOdysseyChapterPositions } from '../../src/core/odyssey/data/odyssey-layout.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 const CP = deriveOdysseyChapterPositions();
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
@@ -76,7 +77,7 @@ function build(Builder, mesh) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(listen);
     const error = vi.spyOn(console, 'error').mockImplementation(listen);
     try {
-        const builder = new Builder(mesh, stubRenderer());
+        const builder = createTestBuilder(Builder, mesh, stubRenderer());
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = mesh.material;

@@ -19,6 +19,7 @@ import {
 } from '../../src/themes/verdant-hills/verdant-hills-sheep-rig.js';
 import { VerdantHillsSheep, parseVerdantHillsSheep } from '../../src/themes/verdant-hills/verdant-hills-sheep.js';
 import { seededRandom } from '../../src/utils/helpers.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -68,7 +69,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object, material) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;
