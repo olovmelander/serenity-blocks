@@ -11,6 +11,8 @@
 - 22:53 CET · Committed the offline npm run test:recovery tool in b740a976. All 738 checks passed, including 576 fixed schedules with both protocols. Build, static checks and prior 384 replay comparisons passed.
 - 23:12 CET · Pending hard drop fixed in 6558bc2c. Saved case 1,264→720 ms, 832 ms with the original correction draw. 384 fixed deliveries, 44 faster, none slower. 848 focused tests, both mixed directions, static gates and production build passed. Wider regressions in progress.
 - 23:27 CET · The eight-player pilot cut a 1,280 ms pause to 992 ms, or 1,056 ms under matched loss. Three optional broadcasts saved 21,931 B. Baseline and candidate reruns needed due to concurrent CPU load. CI is in progress.
+- 23:34 CET · Eight-player congestion change committed in 3eb9f977. All 207 targeted tests and offline static gates passed. First 17/17 archived lost-and-blocked events reproduced on the baseline.
+- 23:50 CET · Baseline matched the previous 414 games exactly. Four timeout-sensitive files passed on a dedicated worker. During a long clear a lost heartbeat delayed a correction by 440 ms. A controlled test removed that delay. All 20 partitions and 458 protocol-specific migration, refresh and burst tests passed on the candidate.
 
 ## 1 January 2027 · Three.js r188 across the game
 

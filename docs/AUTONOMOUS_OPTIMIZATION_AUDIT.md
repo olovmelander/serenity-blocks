@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  online host upload and ordered traffic
-- Current item  validate the eight-player host pressure guard and repeat timing-sensitive suite groups
-- Last verified code commit  `6558bc2c`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  finish CI and broader checks, then examine heartbeat ordering at 720 kbps
-- Remaining at 23:27 CET  8 h 33 min
+- Current phase  online ordering and liveness
+- Current item  validate the pulse change under delayed clears and mixed traffic
+- Last verified code commit  `3eb9f977`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  compare with and without matched losses, finish checking the scheduled panels and verify CI before committing
+- Remaining at 23:50 CET  8 h 09 min
 
 ### Recovery and decision log
 
@@ -37,6 +37,10 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - N03 | host upload | `ffa/snapshot-pressure.js`, `resync-coordinator.js` | BHStandard checkgamep07x525598308 rib_297s_4, P7 at 105928 waited 1,280 ms. Before the first 15,644 B correction, 486.85 of 606.062 ms queued behind boards. A P5 whole-world final ACK forced a second required keyframe 64 ms after the previous one | A hypothesis | stale boards, timing shifts | test only optional intermediate boards with fresh majority evidence | test pilot, schedule controls and matched replay | in progress.
 - 23:27 CET · N03 | pilot and control | P7's second request overlapped P5's full repair. Five recent reporters were ≥600 ms behind, four ≥750 ms. At 768 kbps the three omitted optional sends (21 copies, 21,931 B) account for 228.447 ms saved, queue 606.062→377.615 ms. All 28 required full updates in the measured interval survived. Delivery through the 15,644 B correction at 106184 had identical retained submissions, digest and checksum, input 656 and request. The control matched the original host loss, burst and latency draws for retained submissions through this send, keeping ordering live. Pause 1,280→1,056 ms, natural seed 992 ms. Across this 3-game pilot, >1 s 2→0, total 14.784→6.944 s, late 135→90. Treat later outcomes as seed-sensitive. 1 targeted red, now 207/207 tests across three files. ESLint one pre-existing max-len at test line 479. Await CI and wider panels.
 - QA under load | initial three disjoint Vitest groups finished 23:26. Source scan 1 pass, isolated heavy group 110 pass, remaining 34,492 pass, 3 failed, 6 skipped incl one failed hook. Initial failures at 6dfdff2c are odyssey-forest-wire hook (10 s), parhelion-shaders (30 s), session-geometry (60 s) and the 2,404.2 ms odyssey-cosmic-backdrop bake (2,000 ms threshold). Parallel candidate scan (30 s) and high-coast-prepared-session (120 s) timed out. Repeat when resource competition drops with unchanged limits. Recheck all failures, including incomplete files, and isolate heavy cases for clean final runs. No OOM kills.
+- 23:34 CET · N03 | committed `3eb9f977` after 207/207 targeted tests, separate typecheck, lint:ci at 31/2,770, lifecycle, architecture, TS ratchet, Three.js and dependency/budget gates. Code and 12 regressions only, verified clean. A guest may briefly receive fewer optional intermediate boards on an already congested v1 link. Retain all full boards and deadlines. N02 partial 150 matches, 37→36 over 1 s, total 856.864→857.552 s. Confirmed all 17 archived cases in the fresh baseline by request, commands, arrival and ACK history. `ebc47a02` saved the previous audit checkpoint.
+- N04 | keepalive ordering | `ffa/presence.js` pulseFfaSession | BGTight 720 kbps P2, t199440, rib_49ow_n, freeze 1,296 ms (1,408 elapsed, 112 busy). A heartbeat at +560 needed two retries, holding a reliable correction at +684 by another 440 ms | A hypothesis | must preserve crash detection and host migration | inspect the evidence available to the host before rescheduling anything | pending.
+- 23:50 CET · QA | 414-match baseline completed 23:44. All 131 profiles matched the previous record, 2,534 views agreed, 283 rematches, 3,675 windows, 57 >1 s, total 1,699.920 s, p95/99 800/1,072 ms and peak 1,296 ms. Late placements 7,549, late attack reports 828, average board age 329.843 ms, over 1 s old for 1,548.528 s, 531 gaps, 2,911.449 MB sent. The 96-match confirmation panel is sealed, excluded from development. Baseline 191/191 in the four affected files on rerun in 93.47 s with original test limits (34,611 unique passes and one skip overall). The scan and high-coast candidate timeouts also passed on rerun.
+- N04 | keepalive ordering | clearingPeer and SteamNetworking.broadcastToAll | reliable PREPARE heard in the previous 1,000 ms, late READY at +608, still clearing and caught up. Keep delivering the original pulse, using the existing ping lane for this guest only. If unavailable, fall back to reliable. A send outside the broadcast disturbed the fan-out. In the retained-order pilot, 1,296→944 ms and 864 ms when retaining the original draw on the following repair. Candidate changes still under test. 1 targeted red, now 12/12 including host exit, 397/397 related before the host-exit test, 20/20 partitions, 229/229 migration, refresh and burst per protocol. No changes to ping cadence or timeouts.
 
 ## 1 January 2027 · Three.js r188 across the game
 
