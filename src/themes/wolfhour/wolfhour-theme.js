@@ -1491,12 +1491,11 @@ export default class WolfhourTheme extends BaseTheme {
         this.setupPostProcessing();
         this.configureRendererColorPipeline();
         this.setupReactivePools();
-        this.runReactivePrewarm();
         // The compute pipelines (the stars' twinkle, the meteor trails, the debris) compile on Dawn's
-        // workers before their first dispatch (three r187 compileComputeAsync). Made by that dispatch
+        // workers before their first dispatch (compileComputeAsync). Made by that dispatch
         // they were synchronous compiles on the GPU process's main thread: the twinkle's in the first
         // frame, the trails' and the debris' at the session's first meteor, in play.
-        await this.compileComputeSystems();
+        await Promise.all([this.runReactivePrewarm(), this.compileComputeSystems()]);
         if (ownerGeneration !== this.lifecycleGeneration || !this.isActive || this.cleanupComplete) return;
         this.setupEventListeners();
         this.setupQualityListener();
@@ -3885,28 +3884,7 @@ export default class WolfhourTheme extends BaseTheme {
         ].filter(Boolean);
     }
 
-    async precompileSceneWithTimeout(timeoutMs = 3000) {
-        if (!this.renderer || !this.scene || !this.camera) return false;
-
-        const compilePromise = (async () => {
-            if (typeof this.renderer.compileAsync === 'function') {
-                await this.renderer.compileAsync(this.scene, this.camera);
-                return true;
-            }
-            if (typeof this.renderer.compile === 'function') {
-                this.renderer.compile(this.scene, this.camera);
-                return true;
-            }
-            return false;
-        })();
-
-        const timeoutPromise = new Promise((resolve) => {
-            setTimeout(() => resolve(false), timeoutMs);
-        });
-        return Promise.race([compilePromise, timeoutPromise]);
-    }
-
-    runReactivePrewarm() {
+    async runReactivePrewarm() {
         if (this.flags.noPrewarm === true) return;
         // Draw the pooled effects once through the shipped render path while the theme is still
         // masked. Showing them and hiding them again in the same tick drew nothing, so their
@@ -3914,9 +3892,18 @@ export default class WolfhourTheme extends BaseTheme {
         // In a task of its own, with only the parked effects past an in-play switch's build budget: under
         // the budget they were deferred and compiled on their first gameplay frame (bench --trace-gpu).
         this.warming = warmParkedSoon(this, () => this.getWarmupRoots(), () => this.renderPicture());
-        this.precompileSceneWithTimeout(3000).catch((error) => {
-            console.warn('[Wolfhour] Scene precompile failed; continuing without prewarm compile.', error);
-        });
+
+        // A bare scene sweep targets the canvas and keeps submitting even if startup
+        // retires that device. Only prepare the actual pass on a hidden WebGPU switch.
+        // Join it to scene creation so the switch owns the work until it settles.
+        const pass = this.postProcessing?.scenePass;
+        if (this._prewarmHidden && this.isWebGPU && pass) {
+            try {
+                await pass.compileAsync(this.renderer);
+            } catch (error) {
+                console.warn('[Wolfhour] Scene pass precompile failed. Continuing with the normal draw.', error);
+            }
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
