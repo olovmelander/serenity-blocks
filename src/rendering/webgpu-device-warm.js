@@ -18,14 +18,11 @@
  * A lost device drops out of the cache so the next caller requests a fresh one.
  */
 
+import { browserGPU } from './webgpu-access.js';
 import { threeFeatureList } from './webgpu-device-features.js';
 
 /** @type {?{promise: Promise<?GPUDevice>, device: ?GPUDevice, powerPreference: string, ms: number}} */
 let warmed = null;
-
-function hasWebGpu() {
-    return typeof navigator !== 'undefined' && !!navigator.gpu;
-}
 
 /**
  * Start (or join) a device request. Safe to call before anything else exists; resolves to null
@@ -35,7 +32,8 @@ function hasWebGpu() {
  * @returns {Promise<?GPUDevice>}
  */
 export function warmWebGpuDevice({ powerPreference = 'high-performance' } = {}) {
-    if (!hasWebGpu()) return Promise.resolve(null);
+    const gpu = browserGPU();
+    if (!gpu) return Promise.resolve(null);
     // A device is requested for ONE power preference; a caller that wants the other one gets its
     // own (the low-power lane is a diagnostic flag, not a shipping path).
     if (warmed && warmed.powerPreference !== powerPreference) return Promise.resolve(null);
@@ -46,7 +44,7 @@ export function warmWebGpuDevice({ powerPreference = 'high-performance' } = {}) 
         promise: null, device: null, powerPreference, ms: 0,
     };
     entry.promise = (async () => {
-        const adapter = await navigator.gpu.requestAdapter({
+        const adapter = await gpu.requestAdapter({
             powerPreference,
             featureLevel: 'compatibility',
             xrCompatible: false,

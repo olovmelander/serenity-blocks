@@ -515,6 +515,17 @@ describe('intro startup reliability', () => {
         expect(intro.threeRenderer).toBeTruthy();
     });
 
+    it('uses the original canvas for WebGL when browser GPU access is denied', async () => {
+        installDom();
+        vi.stubGlobal('navigator', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } });
+        const { IntroAnimation } = await import('../../src/ui/intro-animation.js');
+        const intro = new IntroAnimation();
+        const canvas = createElement('canvas');
+        await expect(intro.initRenderer(canvas)).resolves.toBe('webgl');
+        expect(rendererMocks.webgpuInit).not.toHaveBeenCalled();
+        expect(rendererMocks.webglCanvases).toEqual([canvas]);
+    });
+
     it('honors forceWebGL for the intro as well as the theme and boot reveal', async () => {
         installDom();
         vi.stubGlobal('window', { location: { search: '?forceWebGL=1' } });

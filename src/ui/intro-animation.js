@@ -5,6 +5,7 @@
  */
 
 import { INTRO_PHASES } from './intro-visual-config.js';
+import { browserGPU } from '../rendering/webgpu-access.js';
 import { readGamepads } from './gamepad-access.js';
 import { DEFAULT_MUSIC_TRACK } from '../core/progression/theme-music-catalog.js';
 import { ensurePreferredMenuMusic } from './startup-music.js';
@@ -824,7 +825,7 @@ export class IntroAnimation {
         const initStartedAt = typeof performance !== 'undefined' && performance.now
             ? performance.now()
             : Date.now();
-        const hasWebGPU = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
+        const hasWebGPU = Boolean(browserGPU());
         let rendererCanvas = canvas;
         let fallbackReason = 'none';
         performanceMonitor.recordEvent('startup_intro_renderer_init_started', {

@@ -286,6 +286,15 @@ describe('r188 device warm-up', () => {
         expect(devices[0].desc.requiredFeatures).not.toContain('not-a-three-feature');
     });
 
+    it.each(['shared', 'spare'])('can retry the %s request when browser access is restored', async (kind) => {
+        vi.stubGlobal('navigator', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } });
+        const request = kind === 'shared' ? warmWebGpuDevice : primeThemeDevice;
+        expect(await request()).toBeNull();
+        const { gpu, devices } = installFakeGpu();
+        expect(await request()).toBe(devices[0]);
+        expect(gpu.requestAdapter).toHaveBeenCalledOnce();
+    });
+
     it('retries an unavailable adapter on the next visit, with no background retries', async () => {
         const { gpu, devices } = installFakeGpu();
         gpu.requestAdapter.mockResolvedValueOnce(null);

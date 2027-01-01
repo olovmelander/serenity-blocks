@@ -38,6 +38,7 @@
  * Rollback: ?themeDeviceSpare=0 (or localStorage serenity.themeDeviceSpare=0).
  */
 import { readFlag } from '../core/flags.js';
+import { browserGPU } from './webgpu-access.js';
 import { threeFeatureList } from './webgpu-device-features.js';
 
 export { THREE_GPU_FEATURES } from './webgpu-device-features.js';
@@ -62,13 +63,8 @@ const stats = {
     requested: 0, handedOut: 0, missed: 0, lost: 0, destroyed: 0,
 };
 
-/** @returns {any} navigator.gpu, or undefined */
-function gpuOf() {
-    return typeof navigator === 'undefined' ? undefined : /** @type {any} */ (navigator).gpu;
-}
-
-function enabled() {
-    return typeof navigator !== 'undefined' && !!gpuOf() && readFlag('themeDeviceSpare', true);
+function enabled(gpu = browserGPU()) {
+    return !!gpu && readFlag('themeDeviceSpare', true);
 }
 
 /**
@@ -77,14 +73,15 @@ function enabled() {
  * @returns {?Promise<any>} the spare GPUDevice (or null)
  */
 export function primeThemeDevice({ powerPreference = lastPowerPreference } = {}) {
-    if (!enabled()) return null;
+    const gpu = browserGPU();
+    if (!enabled(gpu)) return null;
     if (spare) return spare.promise;
     stats.requested += 1;
     /** @type {Spare} */
     const entry = { promise: /** @type {any} */ (null), device: null, powerPreference };
     let lost = false;
     entry.promise = (async () => {
-        const adapter = await gpuOf().requestAdapter({
+        const adapter = await gpu.requestAdapter({
             powerPreference,
             featureLevel: 'compatibility',
             xrCompatible: false,
