@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  verification and a new cancellation reproduction
-- Current item  isolate the extra Wolfhour scene compile that outlives the startup device
+- Current phase  final candidate verification
+- Current item  Wolfhour startup and hidden-switch validation on r188
 - Last verified code commit  `900f8e91`
-- Next action  verify its normal warm-up and both images, run the full suite and the independent compiler checks
-- Remaining at 06:38 CET  1 h 21 min
+- Next action  finish the paired return checks, full suite, gates and physical-hardware handoff
+- Remaining at 06:58 CET  1 h 01 min
 
 ### Scope and recovery
 
@@ -67,6 +67,9 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - 06:38 CET · R188-17 | stability on `900f8e91` | High, 30 cap. Five visits including the first to each of Nimbus Veil, Neon Dusk and Synthwave Sunset on WebGPU and WebGL2 in six fresh profiles. All 30 parks returned to play. All 54 outgoing renderers disconnected and disposed exactly once. All 27 WebGPU devices reported deliberate destruction, including 19 injected devices. The game state survived every switch. With DPR 2, resized from 448×280 to 286×446 to 482×302, every profile then survived three deliberate losses, held the same game state and took further controls. Three synthetic WebGPU losses and 15 real WebGL2 extension losses across six runs resulted in 18 recoveries, with exactly the 18 expected loss errors. An earlier diagnostic used the wrong screenshot counter name. Inspected recovered frames. Sunbraid High WebGPU reached the memory guard again in a separate portrait run. Keep that case on physical hardware.
 - R188-17 | The new final fixed-frame captures again matched all five r187 Chiral Gold images exactly. All six isolated Odyssey compilation binding checks and both readbacks passed. Both concurrent requests for a compute pipeline shared a single creation, 4,096/4,096 results correct. Real timer samples present. The final tracked-source check verified 33,858 references in 1,217 files importing 23 Three.js modules, zero missing exports or dynamic namespace property names. Both guidance copies matched. The reference audit passed 416 names and 962 paths.
 - R188-18 | Wolfhour scene precompile | `src/themes/wolfhour/wolfhour-theme.js#runReactivePrewarm` | High WebGPU, 560×350, strict hub activation and return through Forest. Six of eight selected themes passed, Golden Forest showed no draw in the first observation and Wolfhour logged 19 distinct depthStencil errors despite two draws. Two r187 repeats issued 24 invalid requests each, two r188 repeats 23 each. A trace placed all 23 after the first device's destruction. The detached compileAsync sweep runs beyond teardown. Disabling prewarm for diagnosis stopped the errors, disabling post effects did not. The 3 s race gives no cancellation. Tier B, medium risk. Remove the bare sweep if the owned warm render and normal activation still work, compare sync and async calls, real switches and screenshots. Before images at t=8 with seed 11953 and both consoles clean in the isolated playground.
+- 06:58 CET · R188-18 in progress | First candidate removed the entire detached scene sweep. High fell from 76 to 52 requests (two synchronous in either case) and Minimal stayed at 24. Three real visits worked on both backends. Both isolated pictures matched exactly. No invalid requests remained but three of five strict WebGPU return visits missed the draw observation. The second candidate also prepares the configured scene pass on hidden WebGPU loads and joins it to the existing compute work. The old 3 s race only stopped waiting. Two initial red regressions and two more red hidden-pass tests now pass. 372 focused passes total. No new lint issues.
+- R188-18 diagnostics | Golden Forest repeated separately on the first candidate. One WebGPU initialization timeout after 5,500 ms used the configured WebGL2 fallback. Two other trials passed on WebGPU. Keep both that fallback and the earlier missed draw in the report. No timeout or driver setting changed.
+- Recovery | The environment went offline at about 06:50 and came back at 06:54. The branch, work in progress, durable baseline logs, shader summaries, registry measurements and initial screenshots survived. The temporary builds and detailed browser and compiler traces in shared memory did not. The 46 s pre-interruption build and its first clean Wolfhour case are documented in the saved logs. Rebuilt in 42 s, post-build checks passed. Five new strict Wolfhour runs had zero errors. Three passed both visits. Two return observations each spanned a single animation frame and missed the strict draw requirement. A matched pre-fix control is running. No change to the deadline or observation criteria. Working files pending commit are Wolfhour's startup logic and its new lifetime tests.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
