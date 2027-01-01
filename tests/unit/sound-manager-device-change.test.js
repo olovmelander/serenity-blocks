@@ -99,6 +99,38 @@ afterEach(() => {
 });
 
 describe('music after an audio device change', () => {
+    it('keeps focus recovery and cleanup working when device events are denied', () => {
+        const doc = new EventTarget();
+        vi.stubGlobal('document', Object.assign(doc, { getElementById: () => null }));
+        vi.stubGlobal('navigator', {
+            get mediaDevices() { throw new DOMException('Denied', 'SecurityError'); },
+        });
+        const manager = createManager();
+        const resume = vi.spyOn(manager, 'resumeAudioContext');
+        manager.bindRuntimeAudioHooks();
+        manager.bindRuntimeAudioHooks();
+        doc.dispatchEvent(new Event('visibilitychange'));
+        expect(resume).toHaveBeenCalledOnce();
+        manager.cleanup();
+        doc.dispatchEvent(new Event('visibilitychange'));
+        expect(resume).toHaveBeenCalledOnce();
+    });
+
+    it('detaches from the original media device list even if the browser replaces it', () => {
+        vi.stubGlobal('document', Object.assign(new EventTarget(), { getElementById: () => null }));
+        const list = new EventTarget();
+        vi.stubGlobal('navigator', { mediaDevices: list });
+        const manager = createManager();
+        const change = vi.spyOn(manager, 'handleAudioDeviceChange');
+        manager.bindRuntimeAudioHooks();
+        list.dispatchEvent(new Event('devicechange'));
+        expect(change).toHaveBeenCalledOnce();
+        vi.stubGlobal('navigator', { mediaDevices: new EventTarget() });
+        manager.cleanup();
+        list.dispatchEvent(new Event('devicechange'));
+        expect(change).toHaveBeenCalledOnce();
+    });
+
     it.each([0, 0.2, 0.5, 0.8, 1])('applies the level %s once when the analyser attaches', (volume) => {
         const manager = createManager();
         manager.audioElement = new MusicElement();
