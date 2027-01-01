@@ -22,7 +22,7 @@ import {
 import * as THREE from 'three/webgpu';
 import { VESPER_PARTS, VesperWorld } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-world.js';
 import { QUALITY } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-quality.js';
-import { stubRenderer, unassignedReads } from './helpers/tsl-node-build.js';
+import { createTestBuilder, stubRenderer, unassignedReads } from './helpers/tsl-node-build.js';
 import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
 
 // Each tier builds the whole world and some twenty materials twice over.
@@ -57,7 +57,7 @@ function build(Builder, mesh) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(listen);
     const error = vi.spyOn(console, 'error').mockImplementation(listen);
     try {
-        const builder = new Builder(mesh, renderer());
+        const builder = createTestBuilder(Builder, mesh, renderer());
         builder.scene = new THREE.Scene();
         builder.camera = new THREE.PerspectiveCamera();
         builder.context.material = mesh.material;

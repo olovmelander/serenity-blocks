@@ -19,7 +19,7 @@ import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { AstralWeaveWorld } from '../../src/themes/astral-weave/astral-weave-world.js';
 import { fallbackLayout } from '../../src/themes/astral-weave/astral-weave-composition.js';
-import { unassignedReads } from './helpers/tsl-node-build.js';
+import { createTestBuilder, unassignedReads } from './helpers/tsl-node-build.js';
 import { hasMaterialXNoise } from './helpers/materialx-noise.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -65,7 +65,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object, material, camera) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = camera;
     builder.context.material = material;

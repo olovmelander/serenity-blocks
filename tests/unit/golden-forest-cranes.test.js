@@ -27,6 +27,7 @@ import {
 import { GOLDEN_FOREST_VIEWS, goldenForestEye } from '../../src/themes/golden-forest/golden-forest-composition.js';
 import { GOLDEN_FOREST_SUN_DIRECTION, GoldenForestLight } from '../../src/themes/golden-forest/golden-forest-light.js';
 import { GOLDEN_FOREST_TIERS } from '../../src/themes/golden-forest/golden-forest-quality.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -450,7 +451,7 @@ describe('the cranes\' material', () => {
                 const error = vi.spyOn(console, 'error').mockImplementation(listen);
                 let shaders;
                 try {
-                    const builder = new Builder(mesh, stubRenderer());
+                    const builder = createTestBuilder(Builder, mesh, stubRenderer());
                     builder.scene = new THREE.Scene();
                     builder.camera = camera;
                     builder.context.material = mesh.material;

@@ -11,7 +11,8 @@ describe.each(['High', 'Minimal'])('Chiral Gold %s shaders', (quality) => {
     let world;
     beforeAll(() => {
         world = new ChiralGoldWorld({ quality, scene: new THREE.Scene(), capture: true }).build();
-        // Supply the prefilter output dimensions without rendering the six cube faces.
+        // Match the prefiltered cube's sampler type and size without drawing six faces.
+        world.textures.studio.isCubeTexture = true;
         world.textures.studio.mapping = THREE.CubeReflectionMapping;
         world.textures.studio.isPMREMTexture = true;
         world.textures.studio.mipmaps = [{ width: world.tier.studio / 4 }];
@@ -25,6 +26,7 @@ describe.each(['High', 'Minimal'])('Chiral Gold %s shaders', (quality) => {
         const renderer = stubRenderer();
         renderer.getDrawingBufferSize = (target) => target.set(1280, 720);
         const seen = new Set();
+        let cubeRead = false;
         world.root.traverse((mesh) => {
             if (!mesh.isMesh || seen.has(mesh.material)) return;
             seen.add(mesh.material);
@@ -32,6 +34,8 @@ describe.each(['High', 'Minimal'])('Chiral Gold %s shaders', (quality) => {
             const label = mesh.material.name || mesh.name;
             expect(shader.thrown, label).toBeUndefined();
             expect(shader.heard, label).toEqual([]);
+            const cube = backend === 'WGSL' ? /: texture_cube<f32>/ : /uniform samplerCube \w+/;
+            if (cube.test(shader.fragment)) cubeRead = true;
             for (const stage of ['vertex', 'fragment']) {
                 const code = shader[stage];
                 expect(code, label).toContain(backend === 'WGSL' ? `@${stage}` : 'void main()');
@@ -39,6 +43,7 @@ describe.each(['High', 'Minimal'])('Chiral Gold %s shaders', (quality) => {
                 if (backend === 'WGSL') expect(unassignedReads(code), label).toEqual([]);
             }
         });
+        expect(cubeRead).toBe(true);
         expect(seen.has(world.ring.dial.material)).toBe(true);
         expect(seen.has(world.tracery.material)).toBe(true);
     }, 30000);

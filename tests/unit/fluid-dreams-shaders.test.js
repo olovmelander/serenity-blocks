@@ -22,6 +22,7 @@ import { context } from 'three/tsl';
 import { FluidDreamsWorld, REST_RIG } from '../../src/themes/fluid-dreams/fluid-dreams-world.js';
 import { fallbackLayout } from '../../src/themes/fluid-dreams/fluid-dreams-composition.js';
 import { BUBBLE_SLOTS } from '../../src/themes/fluid-dreams/fluid-dreams-sky.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -62,7 +63,7 @@ function stubRenderer() {
 
 /** Both stages of one material on one object, as one backend would write them. */
 function build(Builder, object, material, camera) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = camera;
     builder.context.material = material;

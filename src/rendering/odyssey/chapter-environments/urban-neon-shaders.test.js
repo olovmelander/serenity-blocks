@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { createUrbanDreamsEnvironment } from './urban-dreams.js';
+import { createTestBuilder } from '../../../../tests/unit/helpers/tsl-node-build.js';
 
 const STAGE_BUDGET_KIB = 96;
 const MAX_UNIFORM_BUFFERS = 12;
@@ -46,7 +47,7 @@ function buildShaders(object) {
         reverseDepth: false,
         highPrecision: false,
     };
-    const builder = new THREE.WGSLNodeBuilder(object, renderer);
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, object, renderer);
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;

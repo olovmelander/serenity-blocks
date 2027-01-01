@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three/webgpu';
-import { stubRenderer } from './helpers/tsl-node-build.js';
+import { createTestBuilder, stubRenderer } from './helpers/tsl-node-build.js';
 import {
     createDomeMaterial,
     createFarStoneMaterial,
@@ -44,7 +44,7 @@ import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
 function buildShaders(material, object) {
     const mesh = object || new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
     const renderer = stubRenderer();
-    const builder = new THREE.WGSLNodeBuilder(mesh, renderer);
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, renderer);
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;

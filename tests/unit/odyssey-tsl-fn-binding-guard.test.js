@@ -30,6 +30,7 @@ import {
     Fn, context, texture3D, vec3, positionLocal,
 } from 'three/tsl';
 import { snoise3, fbm3 } from '../../src/rendering/odyssey/chapter-environments/shared/odyssey-tsl-noise.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 /**
  * A stub renderer whose `backend` identity is supplied by the caller — that object is the key of
@@ -68,7 +69,7 @@ function buildFragmentOn(backend, colorNode) {
     material.colorNode = colorNode;
     material.fog = false;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-    const builder = new THREE.WGSLNodeBuilder(mesh, makeRenderer(backend));
+    const builder = createTestBuilder(THREE.WGSLNodeBuilder, mesh, makeRenderer(backend));
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;

@@ -32,6 +32,7 @@ import { forestTier } from '../../src/themes/forest/forest-quality.js';
 import { ForestReactions } from '../../src/themes/forest/forest-reactions.js';
 import { forestGroundHeight } from '../../src/themes/forest/forest-terrain.js';
 import { seededRandom } from '../../src/utils/helpers.js';
+import { createTestBuilder } from './helpers/tsl-node-build.js';
 
 vi.setConfig({ testTimeout: 90_000 });
 
@@ -165,7 +166,7 @@ function stubRenderer() {
 }
 
 function build(Builder, object, material) {
-    const builder = new Builder(object, stubRenderer());
+    const builder = createTestBuilder(Builder, object, stubRenderer());
     builder.scene = new THREE.Scene();
     builder.camera = new THREE.PerspectiveCamera();
     builder.context.material = material;
