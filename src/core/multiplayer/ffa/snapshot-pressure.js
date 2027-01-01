@@ -1,0 +1,217 @@
+// @ts-check
+
+import { sessionTimeMs } from '../../network/session-time.js';
+import { MAX_LOBBY_PLAYERS } from './host-match-config.js';
+
+// The transport can accept every packet while the host's actual uplink is
+// falling seconds behind. Echo the last applied sequence on the existing
+// one-second pulse. Both ends of the age measurement use the host's clock.
+const HISTORY = 256; // Over eight seconds at 30 broadcasts/s.
+const FRESH_MS = 1500;
+const EXPIRE_MS = 3100;
+// A round trip plus a missed board can exceed 500 ms on a healthy
+// high-latency connection. Leave headroom before pacing the room.
+const BROAD_DELAY_MS = 600;
+const SEVERE_DELAY_MS = 1000;
+const REPAIR_PEERS = 3;
+const REPAIR_WINDOW_MS = 1000; // One guest ping interval.
+// Cadence levels allow all, three, one or zero intermediate updates per
+// keyframe interval. A short full pause drains the queue before easing off.
+const HOLD_MS = [0, 5000, 10000, 1500];
+// On the last step back to full speed, allow the keyframe and five
+// intermediate updates. Anchor the slots to the actual keyframe.
+const RECOVERY_SLOTS = 6;
+
+/** @param {Record<string, any>} game */
+function enabled(game) {
+    return game.gamePhase === 'playing' && game.players?.size >= 4
+        && game._peerLocalSimEnabled && !game._fixedTickEnabled;
+}
+
+/** @param {Record<string, any>} game */
+export function snapshotReceipt(game) {
+    if (!enabled(game) || game.isSpectator || !game.snapshotSeq) return undefined;
+    return { seenSnapshot: game.snapshotSeq, viewEpoch: game.migrationEpoch || 0 };
+}
+
+/** @param {Record<string, any>} game */
+function createWindow(game) {
+    return {
+        round: game.roundGeneration,
+        epoch: game.migrationEpoch || 0,
+        nonce: game.network.matchNonce,
+        seats: game.players.size,
+        history: new Float64Array(2 * HISTORY),
+        /** @type {WeakMap<object, {seq: number, at: number, age: number}>} */
+        receipts: new WeakMap(),
+        level: 0,
+        repairUntil: 0,
+        recoveryUntil: 0,
+        previousAge: 0,
+        nextSample: 0,
+        expire: 0,
+        release: 0,
+        last: -Infinity,
+    };
+}
+
+/** @typedef {ReturnType<typeof createWindow>} PressureWindow */
+/** @type {WeakMap<object, PressureWindow>} */
+const windows = new WeakMap();
+
+/** @param {Record<string, any>} game */
+function currentWindow(game) {
+    const state = windows.get(game);
+    if (state && state.round === game.roundGeneration && state.epoch === (game.migrationEpoch || 0)
+        && state.nonce === game.network.matchNonce && state.seats === game.players.size) return state;
+    return undefined;
+}
+
+/** @param {Record<string, any>} game */
+function preparingRepairs(game) {
+    const barriers = game.hostResyncInputBarriers;
+    if (!barriers || barriers.size < REPAIR_PEERS) return false;
+    let count = 0;
+    for (const [id, barrier] of barriers) {
+        if (barrier.status !== 'prepare' || barrier.roundGeneration !== game.roundGeneration) continue;
+        const seat = game.players.get(id);
+        if (!seat || seat.isDisconnected) continue;
+        count += 1;
+        if (count === REPAIR_PEERS) return true;
+    }
+    return false;
+}
+
+/**
+ * Always require a majority. Sustained pacing for moderate delays also
+ * needs an extra seat and, below 750 ms, a second elevated sample.
+ * @param {Record<string, any>} game
+ * @param {PressureWindow} state
+ * @param {number[]} ages
+ * @param {number} now
+ */
+function adjust(game, state, ages, now) {
+    const required = Math.floor((state.seats - 1) / 2) + 1;
+    if (ages.length < required) return;
+    ages.sort((a, b) => b - a);
+    const age = ages[required - 1];
+    let level = 0;
+    if (age >= SEVERE_DELAY_MS) level = 3;
+    else if (ages[required] >= BROAD_DELAY_MS && age >= 750) level = 2;
+    else if (ages[required] >= BROAD_DELAY_MS && state.previousAge >= 500) level = 1;
+    if (now < state.nextSample) {
+        // A fifth report can be missing just as several repairs need the
+        // upload. Four fresh reports, three severe, can reserve space for
+        // one ping interval without starting a sustained slowdown.
+        if (!level && !state.level && state.seats === MAX_LOBBY_PLAYERS && now >= state.repairUntil
+            && age >= 750 && ages[REPAIR_PEERS - 1] >= SEVERE_DELAY_MS && preparingRepairs(game)) {
+            state.repairUntil = now + REPAIR_WINDOW_MS;
+        }
+        // Later replies in this pulse can reveal a sudden backlog. They
+        // may escalate it but never count as a second moderate sample.
+        if (ages.length < 4 || level < 2 || level <= state.level) return;
+    } else {
+        state.previousAge = age;
+        state.nextSample = now + 750;
+    }
+    state.expire = now + EXPIRE_MS;
+
+    // Drain bursts quickly, then reopen gradually to avoid repeatedly
+    // saturating a link as soon as the first fresh boards arrive.
+    if (level && level >= state.level) {
+        state.level = level;
+        state.release = now + HOLD_MS[level];
+    } else if (state.level === 2 && level === 1) {
+        // Sustained moderate delay still needs the wider spacing.
+        state.release = now + HOLD_MS[2];
+    } else if (state.level && now > state.release && (age < 500 || (state.level === 3 && age < 750))) {
+        state.level -= 1;
+        state.release = now + HOLD_MS[state.level];
+        if (state.seats === MAX_LOBBY_PLAYERS) {
+            // With seven recipients, reopening too quickly can refill the
+            // queue before the next ping. After severe pressure allow a
+            // second settling period at one delta per keyframe. Ease out
+            // of moderate pressure for five seconds at the higher rate.
+            if (state.level === 2) state.release += HOLD_MS[2];
+            if (state.level === 0) state.recoveryUntil = now + HOLD_MS[1];
+        }
+    }
+}
+
+/**
+ * @param {Record<string, any>} game
+ * @param {string} id
+ * @param {Record<string, any>} data
+ */
+export function recordSnapshotReceipt(game, id, data) {
+    if (!enabled(game) || id === game.localPlayerId) return;
+    const state = currentWindow(game);
+    const seat = game.players.get(id);
+    const seq = data.seenSnapshot;
+    if (!state || !seat || seat.isDisconnected || data.roundGeneration !== state.round
+        || data.viewEpoch !== state.epoch || !Number.isSafeInteger(seq) || seq <= 0
+        || seq <= (state.receipts.get(seat)?.seq ?? 0)) return;
+    const slot = 2 * (seq % HISTORY);
+    if (state.history[slot] !== seq) return;
+    const now = sessionTimeMs();
+    // A quiet host can send just one board per pulse. The guest can be
+    // fully caught up when its ping crosses that update. Only count delay
+    // when at least two newer broadcasts have been offered.
+    const age = game.snapshotSeq - seq >= 2 ? now - state.history[slot + 1] : 0;
+    state.receipts.set(seat, { seq, at: now, age });
+    const withinPulse = now < state.nextSample;
+    if (withinPulse && (state.level === 3 || age < 750)) return;
+    const fresh = withinPulse ? 500 : FRESH_MS;
+
+    const ages = [];
+    for (const player of game.players.values()) {
+        const sample = state.receipts.get(player);
+        if (sample && !player.isDisconnected && now - sample.at < fresh) ages.push(sample.age);
+    }
+    adjust(game, state, ages, now);
+}
+
+/**
+ * Only intermediate deltas may be held. The encoder still decides whether
+ * a reliable keyframe is required, including roster changes and repairs.
+ * @param {Record<string, any>} game
+ */
+export function shouldHoldDelta(game) {
+    if (!enabled(game)) {
+        windows.delete(game);
+        return false;
+    }
+    let state = currentWindow(game);
+    if (!state) {
+        state = createWindow(game);
+        windows.set(game, state);
+    }
+    const now = sessionTimeMs();
+    if (now > state.expire) {
+        state.level = 0;
+        state.recoveryUntil = 0;
+        state.previousAge = 0;
+    }
+    const { lastFullSnapshotAt, fullSnapshotIntervalMs: interval, lastKeyframeSnapshot } = game.network;
+    const age = now - lastFullSnapshotAt;
+    // Keep the keyframe and one intermediate board per interval during
+    // a repair burst. A stronger response still takes precedence.
+    const level = now < state.repairUntil ? Math.max(2, state.level) : state.level;
+    if (lastKeyframeSnapshot && age < interval) {
+        if (level) {
+            const gap = level === 1 ? interval / 4 : interval / 2;
+            if (level === 3 || Math.min(now - state.last, age) < gap) return true;
+        } else if (now < state.recoveryUntil) {
+            // At 30 Hz a fixed minimum gap would round up to two ticks,
+            // still allowing only three deltas. Send once per slot instead.
+            const slot = interval / RECOVERY_SLOTS;
+            const lastAge = Math.max(0, state.last - lastFullSnapshotAt);
+            if (Math.floor(age / slot) === Math.floor(lastAge / slot)) return true;
+        }
+    }
+    state.last = now;
+    const slot = 2 * (game.snapshotSeq % HISTORY);
+    state.history[slot] = game.snapshotSeq;
+    state.history[slot + 1] = now;
+    return false;
+}

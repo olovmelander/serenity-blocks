@@ -52,7 +52,9 @@ export function create({ scene }) {
         return m;
     }
 
-    const TREE_H = 4.6, FLOWER_H = 1.3, GRASS_H = 0.7;
+    const TREE_H = 4.6;
+    const FLOWER_H = 1.3;
+    const GRASS_H = 0.7;
     const tiers = [0x2f6b34, 0x3a7d3f, 0x6f7d2f].map((c) => makeWindMat({
         color: c, height: TREE_H, amp: 0.42, stiff: 1.7, flutter: 0.05,
     }));
@@ -84,7 +86,11 @@ export function create({ scene }) {
     ground.rotation.x = -Math.PI / 2; scene.add(ground); roots.push(ground);
 
     // pseudo-random but deterministic
-    let s = 1234; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    let s = 1234;
+    const rnd = () => {
+        s = (s * 1103515245 + 12345) & 0x7fffffff;
+        return s / 0x7fffffff;
+    };
 
     // spruce = trunk + 3 stacked cones (one Group; local Y carries true height for the mask)
     function spruce(x, z, h, rad, tierMat) {
@@ -92,16 +98,16 @@ export function create({ scene }) {
         const tg = G(new THREE.CylinderGeometry(0.10, 0.16, 0.9, 6)); tg.translate(0, 0.45, 0);
         g.add(new THREE.Mesh(tg, matTrunk));
         for (let i = 0; i < 3; i++) {
-            const z0 = 0.5 + i * (h - 0.8) / 3 * 0.85;
+            const z0 = 0.5 + ((i * (h - 0.8)) / 3) * 0.85;
             const th = (h - z0) * 0.92;
-            const r = rad * (1 - i / 3 * 0.66);
+            const r = rad * (1 - (i / 3) * 0.66);
             const cg = G(new THREE.ConeGeometry(r, th, 7)); cg.translate(0, z0 + th / 2, 0);
             g.add(new THREE.Mesh(cg, tierMat));
         }
         scene.add(g); roots.push(g);
     }
     for (let i = 0; i < 6; i++) {
-        const a = i / 6 * Math.PI * 2;
+        const a = (i / 6) * Math.PI * 2;
         spruce(
             Math.cos(a) * (5 + rnd() * 3),
             -3 - rnd() * 4 + Math.sin(a) * 2,
@@ -129,7 +135,8 @@ export function create({ scene }) {
 
     // grass tufts — several short thin blades each, slightly splayed
     for (let t = 0; t < 46; t++) {
-        const cx = (rnd() - 0.5) * 18, cz = 0.5 + rnd() * 6.5;
+        const cx = (rnd() - 0.5) * 18;
+        const cz = 0.5 + rnd() * 6.5;
         const n = 3 + Math.floor(rnd() * 3);
         for (let b = 0; b < n; b++) {
             const bg = G(new THREE.ConeGeometry(0.045, 0.32 + rnd() * 0.28, 3));

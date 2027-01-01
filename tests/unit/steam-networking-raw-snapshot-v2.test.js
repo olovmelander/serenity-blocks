@@ -169,6 +169,51 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
         expect(host.packetStats.deltasSent).toBe(1);
     });
 
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('paces only dispensable deltas on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, version);
+        const send = (tick, holdDelta = true, rosterChange = false) => {
+            const snapshot = makeSnapshot({ tick, hostScore: tick });
+            if (rosterChange) snapshot.players.reverse();
+            host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, snapshot, { holdDelta });
+        };
+        send(10);
+        vi.advanceTimersByTime(60);
+        send(11, false);
+        send(12, false);
+        expect(vi.getTimerCount()).toBe(1);
+        const encode = vi.spyOn(host.binaryEncoder, 'encodeDeltaSnapshot');
+        send(13);
+        expect(vi.getTimerCount()).toBe(0);
+        vi.advanceTimersByTime(60);
+        send(14);
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(2);
+        expect(host.lastKeyframeSnapshot.tick).toBe(10);
+        expect(encode).not.toHaveBeenCalled();
+        send(15, false);
+        expect(encode).toHaveBeenCalledTimes(1);
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(3);
+        expect(host.outgoingSnapshotState.get(PEER_ID).totalSent).toBe(2);
+        vi.advanceTimersByTime(130);
+        send(16);
+        expect(host.lastKeyframeSnapshot.tick).toBe(16);
+        send(17, true, true);
+        expect(host.lastKeyframeSnapshot.tick).toBe(17);
+        host.forceNextSnapshotKeyframe(PEER_ID);
+        send(18, true, true);
+        expect(host.lastKeyframeSnapshot.tick).toBe(18);
+        expect(host.packetStats.keyframesSent).toBe(4);
+        expect(host.packetStats.sendFailures).toBe(0);
+    });
+
+    it('never applies binary pacing to JSON broadcasts', () => {
+        const host = makeHost(HOST_ID, PROTOCOL_V1);
+        host.useBinaryEncoding = false;
+        host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick: 10 }), { holdDelta: true });
+        expect(host.broadcastChannel.postMessage).toHaveBeenCalledTimes(1);
+        expect(host.packetStats.sendFailures).toBe(0);
+    });
+
     it.each([PROTOCOL_V1, PROTOCOL_V2])('drops a queued delta superseded by a keyframe on %s', (version) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         const host = makeHost(HOST_ID, version);

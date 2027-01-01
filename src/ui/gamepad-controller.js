@@ -297,6 +297,7 @@ export class GamepadController {
 
         // Menu navigation state
         this.menuNavigationEnabled = false;
+        this.menuFocusTimer = null;
         // A direction held in a menu repeats: once on the press, then after this delay at
         // this rate (menuDirectionFires), as on the Odyssey map and the Stillfall atlas.
         // Without it a long list took one press per row.
@@ -384,6 +385,8 @@ export class GamepadController {
             const current = gamepads[previous.index];
             if (!current || current.connected === false || current.id !== previous.id) {
                 this.handleSlotDisconnect(slot);
+            } else if (previous.connected === false) {
+                this.rearmReplacement(slot, current);
             }
         }
         for (const gamepad of gamepads) {
@@ -443,18 +446,7 @@ export class GamepadController {
         return slot;
     }
 
-    /**
-     * Cleanup when a gamepad slot disconnects
-     * @param {number} slot - Slot index
-     */
-    handleSlotDisconnect(slot) {
-        const gamepad = this.gamepads[slot];
-        if (gamepad) {
-            console.log(`[Gamepad] Controller ${slot + 1} disconnected:`, gamepad.id);
-        }
-
-        this.gamepads[slot] = null;
-        this.connected[slot] = false;
+    resetSlotInput(slot) {
         this.previousStates[slot] = {};
         this.odysseySheetElements[slot] = null;
         this.odysseyHeldInputs[slot] = null;
@@ -468,6 +460,29 @@ export class GamepadController {
         }
         this.clearFixedTickInput({ dropPhysicalLatches: true, slot });
         this.clearDasTimers(slot);
+    }
+
+    // Gamepad.id identifies a model. A replacement can have the same ID and
+    // browser index. Keep its local seat but never inherit repeats or presses.
+    rearmReplacement(slot, gamepad) {
+        this.resetSlotInput(slot);
+        this.gamepads[slot] = gamepad;
+        this.latchAllHeld(gamepad, slot);
+    }
+
+    /**
+     * Cleanup when a gamepad slot disconnects
+     * @param {number} slot - Slot index
+     */
+    handleSlotDisconnect(slot) {
+        const gamepad = this.gamepads[slot];
+        if (gamepad) {
+            console.log(`[Gamepad] Controller ${slot + 1} disconnected:`, gamepad.id);
+        }
+
+        this.gamepads[slot] = null;
+        this.connected[slot] = false;
+        this.resetSlotInput(slot);
 
         window.dispatchEvent(new CustomEvent('gamepadStatusChanged', {
             detail: {
@@ -518,6 +533,11 @@ export class GamepadController {
         const slot = this.gamepads.findIndex((existing) => existing
             && existing.index === gamepad.index && existing.id === gamepad.id);
         if (slot !== -1) {
+            const live = readGamepads()?.[gamepad.index];
+            if (live?.connected === true && live !== gamepad && live.id === gamepad.id) {
+                if (this.gamepads[slot] !== live) this.rearmReplacement(slot, live);
+                return;
+            }
             this.handleSlotDisconnect(slot);
         }
     }
@@ -826,7 +846,8 @@ export class GamepadController {
 
             // Get fresh gamepad state
             const freshGamepad = gamepads[gamepad.index];
-            if (!freshGamepad || freshGamepad.connected === false || freshGamepad.id !== gamepad.id) {
+            if (gamepad.connected === false || !freshGamepad
+                || freshGamepad.connected === false || freshGamepad.id !== gamepad.id) {
                 // A missing event must still stop both repeat clocks.
                 this.checkConnectedGamepads(gamepads);
                 continue;
@@ -1725,8 +1746,11 @@ export class GamepadController {
         this.forgetHeldInput();
         console.log('[Gamepad] Cleared previous button states');
 
-        // Focus first element after a short delay to ensure modal is rendered
-        setTimeout(() => {
+        // A second sheet can open while the first is still rendering. Only
+        // the latest opening owns the delayed focus.
+        clearTimeout(this.menuFocusTimer);
+        this.menuFocusTimer = setTimeout(() => {
+            this.menuFocusTimer = null;
             // Only focus if we're still in menu navigation mode
             if (!this.menuNavigationEnabled) {
                 console.log('[Gamepad] Menu navigation disabled before focus, skipping');
@@ -1760,6 +1784,8 @@ export class GamepadController {
      * Disable menu navigation mode
      */
     disableMenuNavigation() {
+        clearTimeout(this.menuFocusTimer);
+        this.menuFocusTimer = null;
         this.menuNavigationEnabled = false;
         console.log('[Gamepad] Menu navigation disabled');
 
@@ -3201,6 +3227,12 @@ export class GamepadController {
      * Cleanup
      */
     destroy() {
+        clearTimeout(this.menuFocusTimer);
+        this.menuFocusTimer = null;
+        this.menuNavigationEnabled = false;
+        clearTimeout(this._toggleCooldownTimer);
+        this._toggleCooldownTimer = null;
+        this._toggleCooldown = false;
         this.disable();
         this.clearFixedTickInput({ dropPhysicalLatches: true });
         this.fixedTickInputAdapter = null;

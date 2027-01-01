@@ -8,11 +8,22 @@ import { outgoingResyncFor } from './join-syncpoint.js';
 // Two ordinary snapshot intervals plus a little slack. A prompt ACK or a
 // synchronous move and drop needs no extra packet. Never delay the input.
 const PENDING_MS = 80;
-const MAX_COMMANDS = 6;
+export const MAX_DROP_HINT_COMMANDS = 6;
 
 // The wire timestamp belongs to the wall clock. Keep elapsed time local,
 // with the same lifetime as the command and no extra network fields.
 const sentTimes = new WeakMap();
+const issuedTimes = new WeakMap();
+
+/**
+ * Compare command ages at input time, independent of delayed transport
+ * flushes and system clock corrections. Do not change wire timestamps.
+ * @param {object} input
+ * @param {number} now
+ */
+export function rememberInputTime(input, now) {
+    issuedTimes.set(input, Math.floor(now));
+}
 
 /** @param {any} game */
 function playing(game) {
@@ -43,8 +54,10 @@ export function onReliableInputBatch(game, inputs, queued) {
     if (drop?.type !== 'drop' || drop.data?.type !== 'hard') return;
     const history = game.inputHistory;
     const { placement } = drop.data;
-    if (!Number.isSafeInteger(placement) || history?.at(-1) !== drop
-        || drop.timestamp - history[0].timestamp < PENDING_MS) return;
+    if (!Number.isSafeInteger(placement) || history?.at(-1) !== drop) return;
+    const first = issuedTimes.get(history[0]);
+    const last = issuedTimes.get(drop);
+    if (first === undefined || last === undefined || last - first < PENDING_MS) return;
 
     const { network } = game;
     try {
@@ -62,7 +75,7 @@ function buildHint(game, last, recovery = false) {
     // Keep the envelope below Steam's 1200-byte unreliable limit. Only
     // these scalar fields belong on the wire, never arbitrary options.
     const dropHint = [];
-    for (let i = history.length - 1; i >= 0 && dropHint.length < MAX_COMMANDS; i--) {
+    for (let i = history.length - 1; i >= 0 && dropHint.length < MAX_DROP_HINT_COMMANDS; i--) {
         if (recovery && !sentTimes.has(history[i])) break;
         const {
             seq, type, data, timestamp, tick, simTick,
@@ -145,7 +158,7 @@ export function readDropHint(game, steamId, player, packet, ready) {
         || packet.migrationEpoch !== game.migrationEpoch
         || packet.life !== (player._respawnSeq ?? 0)
         || !Number.isSafeInteger(placement) || placement !== inputPlacement(state)
-        || !Array.isArray(dropHint) || !dropHint.length || dropHint.length > MAX_COMMANDS) return null;
+        || !Array.isArray(dropHint) || !dropHint.length || dropHint.length > MAX_DROP_HINT_COMMANDS) return null;
 
     if (barrier !== ready && !preparing && (ready || !followsCapture(game, steamId, barrier, dropHint[0]?.[0]))) {
         return null;

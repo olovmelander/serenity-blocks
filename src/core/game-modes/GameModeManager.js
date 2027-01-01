@@ -1,5 +1,9 @@
 import { GAME_MODES } from '../constants.js';
 
+// These modes mark themselves inactive before their stop promise drains.
+// They still own the shared board, input bindings and layout until onDeactivate returns.
+const SHARED_BOARD_EXITS = new Set([GAME_MODES.SINGLE_PLAYER, GAME_MODES.STILLFALL, GAME_MODES.INFINITY]);
+
 /**
  * GameModeManager - Central orchestrator for all game modes
  *
@@ -248,6 +252,13 @@ export class GameModeManager {
         if (selection !== this.selection) return;
         const mode = this.getMode(modeId) || await this._ensureMode(modeId);
         if (!selection.isCurrent()) return;
+
+        // A fast re-selection can reuse the same instance while its old exit
+        // is about to clear isActive. Join that exit before touching the board.
+        if (this.departure && SHARED_BOARD_EXITS.has(this.currentModeId)) {
+            await this.departure.done;
+            if (!selection.isCurrent()) return;
+        }
 
         // If this mode is already active, do nothing
         if (this.currentModeId === modeId && this.currentMode?.isActive && this.departure?.mode !== mode) {

@@ -1018,7 +1018,7 @@ export class WarpTransitionRenderer {
         this.updateStarTrails(time, progress, phase3);
         this.updateEnergySpiral(time, rawProgress);
         this.updateCentralGlow(time, progress, phase3);
-        this.updateCamera(rawProgress, progress);
+        this.updateCamera(rawProgress);
 
         // ── Container opacity (Entrance + Dispersion Exit) ──
         let opacity;
@@ -1100,7 +1100,7 @@ export class WarpTransitionRenderer {
             : 0;
 
         // Start with a massive exposure blowout to seamlessly emerge from the bright orb
-        mat.uniforms.uExposure.value = rawProgress < 0.15 ? Math.pow(1.0 - (rawProgress / 0.15), 3.0) : 0.0;
+        mat.uniforms.uExposure.value = rawProgress < 0.15 ? (1.0 - (rawProgress / 0.15)) ** 3.0 : 0.0;
     }
 
     updatePortalRing(time, rawProgress, phase2) {
@@ -1154,7 +1154,7 @@ export class WarpTransitionRenderer {
         this.centralGlow.position.z = -50 + phase3 * 48;
     }
 
-    updateCamera(rawProgress, progress) {
+    updateCamera(rawProgress) {
         // Continuous Cinematic Shot
         // Phase 1: Ignition flash hands over to max speed (0 -> 0.18 is hidden by flash)
         // Phase 2: Frictionless high velocity glide

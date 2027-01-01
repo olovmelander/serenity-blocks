@@ -25,6 +25,20 @@ const DEFAULT_GARBAGE_COLOR = COLORS.GARBAGE || '#808080';
 const snapshotCapacity = (playerCount) => 64 + playerCount * 8192;
 
 /**
+ * Deltas address seats by index. Any change of membership or order needs
+ * a reliable full snapshot, even when the sender is pacing updates.
+ * @param {BinaryStateSnapshotV7} current
+ * @param {BinaryStateSnapshotV7} baseline
+ */
+export function canEncodeDeltaSnapshot(current, baseline) {
+    if (!baseline || !current || current.players.length !== baseline.players.length) return false;
+    for (let i = 0; i < current.players.length; i++) {
+        if (current.players[i].steamId !== baseline.players[i].steamId) return false;
+    }
+    return true;
+}
+
+/**
  * Binary Encoder for game state snapshots
  */
 export class BinaryEncoder {
@@ -109,19 +123,7 @@ export class BinaryEncoder {
      * @returns {ArrayBuffer|null}
      */
     encodeDeltaSnapshot(current, baseline) {
-        if (!baseline || !current) return null;
-
-        // 1. Validation: Player list must be identical for index-based delta
-        if (current.players.length !== baseline.players.length) return null;
-
-        // Sort both to ensure order matches (deterministic)
-        // Note: Assuming input arrays are already sorted or consistently ordered by steamId
-        // We do a quick check of SteamIDs to verify match
-        for (let i = 0; i < current.players.length; i++) {
-            if (current.players[i].steamId !== baseline.players[i].steamId) {
-                return null; // Player mismatch, force full snapshot
-            }
-        }
+        if (!canEncodeDeltaSnapshot(current, baseline)) return null;
 
         const playerCount = current.players.length;
         const view = this._takeWriter(playerCount);
@@ -202,15 +204,8 @@ export class BinaryEncoder {
             mask |= DELTA_FLAGS.NEXT;
         }
 
-        // Garbage check
-        // Check counts primarily, usually sufficient for sync
-        if (current.garbageEntries?.length !== baseline.garbageEntries?.length) {
+        if (this._garbageChanged(current.garbageEntries, baseline.garbageEntries)) {
             mask |= DELTA_FLAGS.GARBAGE;
-        } else if (current.garbageEntries?.length > 0) {
-            // Deep check needed if lengths same
-            if (JSON.stringify(current.garbageEntries) !== JSON.stringify(baseline.garbageEntries)) {
-                mask |= DELTA_FLAGS.GARBAGE;
-            }
         }
 
         // Grid check
@@ -299,6 +294,30 @@ export class BinaryEncoder {
         if (p1 === p2) return false;
         if (!p1 || !p2) return true; // One is null
         return p1.x !== p2.x || p1.y !== p2.y || p1.rotation !== p2.rotation || p1.type !== p2.type;
+    }
+
+    /**
+     * Match the fields written by _encodeGarbageEntry. Queue order matters,
+     * but local metadata such as clearSummary never travels in this packet.
+     * @param {GarbageEntrySnapshot[]} entries
+     * @param {GarbageEntrySnapshot[]} base
+     */
+    _garbageChanged(entries, base) {
+        if (entries === base) return false;
+        if (entries?.length !== base?.length) return true;
+        if (!entries?.length) return false;
+        for (let i = 0; i < entries.length; i++) {
+            const a = entries[i];
+            const b = base[i];
+            if (a === b) continue;
+            if (!a || !b || a.type !== b.type || a.attackerId !== b.attackerId
+                || a.attackSeq !== b.attackSeq || a.attackId !== b.attackId || a.lineIndex !== b.lineIndex
+                || a.holeMask !== b.holeMask || a.variant !== b.variant || a.isLastInBurst !== b.isLastInBurst
+                || a.ticks !== b.ticks || a.color !== b.color || a.createdSimTick !== b.createdSimTick
+                || a.sourceSimTick !== b.sourceSimTick || a.sourceLockSeq !== b.sourceLockSeq
+                || a.applyAfterLockSeq !== b.applyAfterLockSeq) return true;
+        }
+        return false;
     }
 
     _nextPiecesChanged(n1, n2) {

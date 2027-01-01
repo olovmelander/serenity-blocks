@@ -218,6 +218,77 @@ describe('the peer-owns-board backstop', () => {
         expect(history.compare({ ...board(1, 50), grid: [[null, { color: 'red' }]] })).toBe('agree');
     });
 
+    it('does not rewrite unchanged history during a fall or a cosmetic change', () => {
+        const history = new PeerBoardHistory();
+        const grid = [[null, null], [null, { color: 'blue' }]];
+        const piece = { ...board(1, 50), boardGrid: grid, piecesPlaced: 5 };
+        const write = vi.spyOn(history.byPiece, 'set');
+        history.record(piece);
+        for (let y = 0; y < 15; y++) {
+            piece.currentPiece.y = y;
+            grid[1][1] = { color: 'red', id: y };
+            history.record(piece);
+            expect(history.compare({ ...piece, grid })).toBe('agree');
+        }
+        expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it('finds an in-place hole change after a matching prefix and the same board version', () => {
+        const history = new PeerBoardHistory();
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(null));
+        grid[0][9] = { type: 'I' };
+        grid[23][2] = { type: 'Z' };
+        const state = {
+            ...board(1, 50), boardGrid: grid, piecesPlaced: 5, boardVersion: 1,
+        };
+        const original = structuredClone(grid);
+        history.record(state);
+        grid[23].reverse();
+        history.record(state);
+        expect(history.compare({ ...state, grid: original })).toBe('differ');
+        expect(history.compare({ ...state, grid })).toBe('agree');
+        grid[0][9] = null;
+        expect(history.compare({ ...state, grid })).toBe('differ');
+        history.record(state);
+        expect(history.compare({ ...state, grid })).toBe('agree');
+    });
+
+    it('refreshes score, lines, blind and missing grids for the same piece', () => {
+        const history = new PeerBoardHistory();
+        const live = {
+            ...board(1, 50), piecesPlaced: 5, boardGrid: [[null]], blind: { pieceTicks: 1 },
+        };
+        history.record(live);
+        for (const change of [{ score: 100 }, { lines: 1 }, { blind: { pieceTicks: 0 } }]) {
+            const previous = { ...live };
+            Object.assign(live, change);
+            history.record(live);
+            expect(history.compare(previous)).toBe('differ');
+            expect(history.compare(live)).toBe('agree');
+        }
+        history.record({ ...live, boardGrid: null });
+        expect(history.compare({ ...live, grid: [[1]] })).toBe('agree');
+        history.record(live);
+        expect(history.compare({ ...live, grid: [[1]] })).toBe('differ');
+    });
+
+    it('refreshes an older placement before eviction and forgets the newest on clear', () => {
+        const history = new PeerBoardHistory(2);
+        const first = { ...board(0, 0), piecesPlaced: 1 };
+        const second = { ...first, piecesPlaced: 2 };
+        const third = { ...first, piecesPlaced: 3 };
+        for (const state of [first, second, first, first, third]) history.record(state);
+        expect(history.compare(first)).toBe('agree');
+        expect(history.compare(second)).toBeNull();
+        expect(history.compare(third)).toBe('agree');
+        expect(history.compare(board(0, 0))).toBeNull();
+        history.clear();
+        history.record(third);
+        expect(history.compare(board(0, 0))).toBe('agree');
+        history.record(third, 2);
+        expect(history.compare(third)).toBe('agree');
+    });
+
     it('compares the blind on the next lock independently of animation clocks', () => {
         const history = new PeerBoardHistory();
         history.record({ ...board(0, 0), blind: { pieceTicks: 30, clockMs: 42 } });

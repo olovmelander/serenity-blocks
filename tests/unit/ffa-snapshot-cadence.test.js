@@ -1,7 +1,11 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
+import { PROTOCOL_V1, PROTOCOL_V2 } from '../../src/core/network/protocol-version.js';
+import { BinaryEncoder } from '../../src/core/network/binary-encoding.js';
+import { SteamNetworking } from '../../src/core/steam/steam-networking.js';
 import { FFAGameStateP2P } from '../../src/core/multiplayer/ffa-p2p-game-state.js';
+import { answerPing, pulseFfaSession } from '../../src/core/multiplayer/ffa/presence.js';
 
 function hostWithStationaryBoard() {
     const player = {
@@ -129,5 +133,330 @@ describe('gravity clock traffic on a quiet link', () => {
         expect(slot()).toBe(5);
         expect(slot()).toBe(6);
         expect(slot()).toBe(6);
+    });
+});
+
+describe('host broadcast representations', () => {
+    function populatedHost() {
+        const { game, player } = hostWithStationaryBoard();
+        const piece = { x: 2, y: 23, shape: [[1]], color: '#123456', shapeKey: 'garbage' };
+        const grid = Array.from({ length: 24 }, () => Array(10).fill(null));
+        grid[23][2] = { id: 11, type: piece.shapeKey, color: piece.color };
+        Object.assign(player.gameState, { boardGrid: grid, lockedPieces: [piece], nextPieces: ['L', 'T'] });
+        const network = Object.assign(new SteamNetworking(), {
+            sessionProtocolVersion: PROTOCOL_V2, binaryEncoder: new BinaryEncoder(), broadcastSnapshot: vi.fn(),
+        });
+        game.network = network;
+        const emit = () => {
+            game.broadcastGameState();
+            return network.broadcastSnapshot.mock.lastCall[1];
+        };
+        return { game, player, network, emit, piece };
+    }
+
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('keeps full and delta bytes without projecting pieces for %s', (version) => {
+        const { game, player, network, emit, piece } = populatedHost();
+        network.sessionProtocolVersion = version;
+        const { binaryEncoder } = network;
+        const projection = vi.spyOn(player.gameState.lockedPieces, 'map');
+        const baseline = emit();
+        expect(projection).not.toHaveBeenCalled();
+        const reference = game.getFullState();
+        expect(reference.players[0].lockedPieces).toEqual([piece]);
+        expect(reference.players[0].lockedPieces[0]).not.toBe(piece);
+        expect(new Uint8Array(binaryEncoder.encodeSnapshot(baseline)))
+            .toStrictEqual(new Uint8Array(binaryEncoder.encodeSnapshot(reference)));
+
+        player.gameState.boardGrid = player.gameState.boardGrid.map((row) => row.slice());
+        player.gameState.boardGrid[23][2] = { id: 12, type: 'T' };
+        player.gameState.lockedPieces = [{ ...piece, shapeKey: 'T' }];
+        const delta = binaryEncoder.encodeDeltaSnapshot(emit(), baseline);
+        expect(delta).toBeInstanceOf(ArrayBuffer);
+        expect(new Uint8Array(delta))
+            .toStrictEqual(new Uint8Array(binaryEncoder.encodeDeltaSnapshot(game.buildStateSnapshot(), reference)));
+    });
+
+    it('keeps projected pieces for JSON, debug and uninitialized transports', () => {
+        const { network, emit, piece } = populatedHost();
+        const encoder = network.binaryEncoder;
+        network.binaryEncoder = null;
+        expect(emit().players[0].lockedPieces).toEqual([piece]);
+        network.binaryEncoder = encoder;
+        encoder.debugMode = true;
+        expect(emit().players[0].lockedPieces).toEqual([piece]);
+        encoder.debugMode = false;
+        network.sessionProtocolVersion = PROTOCOL_V1;
+        network.useBinaryEncoding = false;
+        expect(emit().players[0].lockedPieces).toEqual([piece]);
+    });
+
+    it('projects pieces for a failed protocol 1 encode before queuing the JSON fallback', () => {
+        const { game, network, piece } = populatedHost();
+        Object.assign(network, {
+            isHost: true, sessionProtocolVersion: PROTOCOL_V1,
+            broadcastSnapshot: SteamNetworking.prototype.broadcastSnapshot,
+            _queueSnapshot: vi.fn(),
+        });
+        network.connectedPeers.set('peer', {});
+        network.acceptedProtocolPeers.add('peer');
+        const failure = new Error('forced binary failure');
+        vi.spyOn(network.binaryEncoder, 'encodeSnapshot').mockImplementation(() => { throw failure; });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            game.broadcastGameState();
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('falling back to JSON'), failure);
+            const [, , payload, options] = network._queueSnapshot.mock.lastCall;
+            expect(options.isBinary).toBe(false);
+            expect(payload.players[0].lockedPieces).toEqual([piece]);
+            piece.x = 7;
+            expect(payload.players[0].lockedPieces[0].x).toBe(2);
+            expect(network.lastKeyframeSnapshot).toBeNull();
+        } finally {
+            warn.mockRestore();
+        }
+    });
+});
+
+describe('shared snapshot pressure', () => {
+    afterEach(() => vi.useRealTimers());
+
+    function session(count = 4) {
+        vi.useFakeTimers();
+        const { game, player } = hostWithStationaryBoard();
+        Object.assign(game, {
+            players: new Map(Array.from({ length: count }, (_, i) => [`P${i}`, { ...player }])),
+            localPlayerId: 'P0',
+            roundGeneration: 3,
+            migrationEpoch: 1,
+            _peerLocalSimEnabled: true,
+        });
+        Object.assign(game.network, {
+            sendUnreliable: vi.fn(),
+            lastKeyframeSnapshot: {},
+            fullSnapshotIntervalMs: 250,
+            lastFullSnapshotAt: 0,
+        });
+        game.broadcastGameState();
+        const initial = game.snapshotSeq;
+        const report = (from, data = {}) => answerPing(game, {
+            from,
+            data: {
+                sentAt: 1, roundGeneration: 3, resultStage: 0, viewEpoch: 1, seenSnapshot: initial, ...data,
+            },
+        });
+        const held = (age = 35) => {
+            game.network.lastFullSnapshotAt = performance.now() - age;
+            game.broadcastGameState();
+            return game.network.broadcastSnapshot.mock.lastCall[2].holdDelta === true;
+        };
+        return { game, report, held };
+    }
+
+    function advanceBoards(game, ms) {
+        const seen = game.snapshotSeq;
+        for (let n = 0; n < 2; n++) {
+            vi.advanceTimersByTime(35);
+            game.broadcastGameState();
+        }
+        vi.advanceTimersByTime(ms - 70);
+        return seen;
+    }
+
+    it.each([0, 1])('keeps the first attack after a quiet second with %i newer boards', (count) => {
+        const { game, report, held } = session();
+        vi.advanceTimersByTime(1000);
+        if (count) game.broadcastGameState();
+        for (const id of ['P1', 'P2', 'P3']) report(id);
+        expect(held()).toBe(false);
+    });
+
+    it('uses the existing guest ping and omits feedback outside active peer simulation', () => {
+        const { game } = session();
+        game.isHost = false;
+        Object.assign(game.network, { hostSteamId: 'H', sessionProtocolVersion: PROTOCOL_V1 });
+        const pulse = (sessionGame = game) => {
+            pulseFfaSession(sessionGame, 0);
+            return game.network.sendUnreliable.mock.lastCall[2];
+        };
+        expect(pulse()).toMatchObject({ seenSnapshot: game.snapshotSeq, viewEpoch: 1, roundGeneration: 3 });
+        expect(game.network.sendUnreliable).toHaveBeenCalledTimes(1);
+        for (const patch of [
+            { isSpectator: true }, { _fixedTickEnabled: true }, { _peerLocalSimEnabled: false },
+            { gamePhase: 'finished' }, { snapshotSeq: 0 }, { players: new Map() },
+        ]) {
+            expect(pulse({ ...game, ...patch })).not.toHaveProperty('seenSnapshot');
+        }
+    });
+
+    it('requires a current majority of distinct guests and expires without fresh progress', () => {
+        const { game, report, held } = session(8);
+        advanceBoards(game, 1100);
+        report('P1');
+        report('P1');
+        report('P0');
+        report('watch');
+        report('P2', { viewEpoch: 0 });
+        report('P3', { roundGeneration: 4 });
+        report('P4', { seenSnapshot: game.snapshotSeq + 1 });
+        report('P5', { seenSnapshot: 1 });
+        game.players.get('P6').isDisconnected = true;
+        report('P6');
+        report('P7', { seenSnapshot: undefined });
+        report('P2');
+        report('P3');
+        expect(held()).toBe(false);
+        report('P4');
+        expect(held()).toBe(true);
+        vi.advanceTimersByTime(2000);
+        for (const id of ['P1', 'P2', 'P3', 'P4']) report(id);
+        vi.advanceTimersByTime(1200);
+        expect(held()).toBe(false);
+    });
+
+    it('does not turn moderate round-trip jitter into shared upload pressure', () => {
+        const { game, report, held } = session();
+        const previous = game.snapshotSeq;
+        advanceBoards(game, 810);
+        report('P2', { seenSnapshot: previous });
+        report('P3', { seenSnapshot: previous });
+        vi.advanceTimersByTime(270);
+        expect(held(250)).toBe(false);
+        report('P1', { seenSnapshot: advanceBoards(game, 540) });
+        vi.advanceTimersByTime(35);
+        expect(held()).toBe(false);
+    });
+
+    it('can react to a late majority in the same pulse after the first guests looked current', () => {
+        const { game, report, held } = session(8);
+        advanceBoards(game, 1100);
+        expect(held(250)).toBe(false);
+        for (const id of ['P1', 'P2', 'P3']) report(id, { seenSnapshot: game.snapshotSeq });
+        for (const id of ['P4', 'P5', 'P6']) report(id);
+        expect(held()).toBe(false);
+        report('P7');
+        expect(held()).toBe(true);
+    });
+
+    // Eight players, link 576490285. Three older replies let the first
+    // delayed ping open a sampling window. Only four guests then report
+    // together, while the host is preparing repairs for three peers.
+    function overlappingRepairs(seats = 8) {
+        const { game, report, held } = session(seats);
+        const first = game.snapshotSeq;
+        vi.advanceTimersByTime(300);
+        game.broadcastGameState();
+        const later = advanceBoards(game, 100);
+        for (const id of ['P5', 'P6', 'P7']) report(id);
+        vi.advanceTimersByTime(800);
+        game.hostResyncInputBarriers = new Map(['P1', 'P2', 'P3'].map((id) => [
+            id, { status: 'prepare', roundGeneration: game.roundGeneration },
+        ]));
+        expect(held(250)).toBe(false);
+        report('P1');
+        report('P2');
+        return {
+            game, report, held, first, later,
+        };
+    }
+
+    it('briefly spaces intermediate boards when late replies confirm overlapping repairs', () => {
+        const { report, held, later } = overlappingRepairs();
+        report('P3');
+        expect(held(35)).toBe(false);
+        report('P4', { seenSnapshot: later });
+        expect(held(35)).toBe(true);
+        vi.advanceTimersByTime(124);
+        expect(held(124)).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(held(125)).toBe(false);
+        expect(held(250)).toBe(false);
+        vi.advanceTimersByTime(874);
+        expect(held(35)).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(held(35)).toBe(false);
+    });
+
+    it('never relaxes severe pacing when a fourth delayed guest reports during repairs', () => {
+        const { report, held } = overlappingRepairs();
+        report('P3');
+        report('P4');
+        vi.advanceTimersByTime(150);
+        expect(held(150)).toBe(true);
+        expect(held(250)).toBe(false);
+    });
+
+    it.each(['missing', 'ready', 'old round', 'duplicate', 'moderate', 'stale', 'disconnected', 'smaller'])(
+        'leaves intermediate updates alone when evidence of shared repair pressure is %s',
+        (kind) => {
+            const {
+                game, report, held, first, later,
+            } = overlappingRepairs(kind === 'smaller' ? 7 : 8);
+            const barriers = game.hostResyncInputBarriers;
+            if (kind === 'missing') barriers.delete('P3');
+            if (kind === 'ready') barriers.get('P3').status = 'requirement';
+            if (kind === 'disconnected') {
+                barriers.set('P5', barriers.get('P3'));
+                barriers.delete('P3');
+                game.players.get('P5').isDisconnected = true;
+            }
+            if (kind === 'old round') barriers.get('P3').roundGeneration -= 1;
+            report('P3', { seenSnapshot: kind === 'moderate' ? later : first });
+            if (kind === 'stale') vi.advanceTimersByTime(500);
+            report(kind === 'duplicate' ? 'P3' : 'P4', { seenSnapshot: later });
+            expect(held()).toBe(false);
+        },
+    );
+
+    it.each(['roundGeneration', 'migrationEpoch'])('drops the brief spacing on a new %s', (key) => {
+        const {
+            game, report, held, later,
+        } = overlappingRepairs();
+        report('P3');
+        report('P4', { seenSnapshot: later });
+        expect(held()).toBe(true);
+        game[key] += 1;
+        expect(held()).toBe(false);
+    });
+
+    it('does not count staggered replies from one moderate pulse as sustained delay', () => {
+        const { game, report, held } = session(8);
+        advanceBoards(game, 550);
+        for (const id of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']) {
+            report(id);
+            vi.advanceTimersByTime(15);
+        }
+        expect(held()).toBe(false);
+    });
+
+    it.each(['roundGeneration', 'migrationEpoch'])('forgets pressure on a new %s', (key) => {
+        const { game, report, held } = session();
+        advanceBoards(game, 1200);
+        report('P1');
+        report('P2');
+        expect(held()).toBe(true);
+        game[key] += 1;
+        expect(held()).toBe(false);
+    });
+
+    it('requires sustained moderate delay, keeps intermediate updates and restores full cadence', () => {
+        const { game, report, held } = session();
+        const all = (seenSnapshot) => {
+            for (const id of ['P1', 'P2', 'P3']) report(id, { seenSnapshot });
+        };
+        all(advanceBoards(game, 600));
+        expect(held()).toBe(false);
+        vi.advanceTimersByTime(200);
+        expect(held()).toBe(false);
+        all(advanceBoards(game, 600));
+        expect(held()).toBe(true);
+        vi.advanceTimersByTime(40);
+        expect(held(75)).toBe(false);
+        for (let i = 0; i < 6; i++) {
+            vi.advanceTimersByTime(1000);
+            expect(held(250)).toBe(false);
+            all(game.snapshotSeq);
+        }
+        vi.advanceTimersByTime(35);
+        expect(held()).toBe(false);
     });
 });

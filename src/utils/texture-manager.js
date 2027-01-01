@@ -18,6 +18,8 @@
  * texManager.cleanup();
  */
 
+export { BufferManager } from './buffer-manager.js';
+
 /**
  * Texture Manager - Manages WebGL texture lifecycle and GPU memory
  */
@@ -27,6 +29,7 @@ export class TextureManager {
         this.textures = new Map(); // url -> { texture, width, height, timestamp }
         this.maxTextures = options.maxTextures || 20;
         this.textureOrder = []; // LRU tracking
+        this.pendingLoads = null;
 
         // Statistics
         this.stats = {
@@ -55,6 +58,25 @@ export class TextureManager {
             return this.textures.get(url).texture;
         }
 
+        // The cache key is the URL. Share the upload as well as the result.
+        // Cleanup retires the whole map so an old completion can never remove
+        // a request belonging to the restored context.
+        this.pendingLoads ??= new Map();
+        const pending = this.pendingLoads;
+        if (pending.has(url)) {
+            this.stats.cacheHits++;
+            return pending.get(url);
+        }
+        const request = this._uploadUrl(url, options, pending);
+        pending.set(url, request);
+        try {
+            return await request;
+        } finally {
+            pending.delete(url);
+        }
+    }
+
+    async _uploadUrl(url, options, pending) {
         this.stats.cacheMisses++;
         console.log(`[TextureManager] Loading texture: ${url}`);
 
@@ -63,6 +85,9 @@ export class TextureManager {
 
             // Load image
             const image = await this.loadImage(url);
+            if (this.pendingLoads !== pending) {
+                throw new DOMException('Texture load cancelled by renderer cleanup', 'AbortError');
+            }
 
             // Create WebGL texture
             const texture = this.createTexture(image, options);
@@ -91,7 +116,7 @@ export class TextureManager {
 
             return texture;
         } catch (error) {
-            console.error(`[TextureManager] Failed to load texture: ${url}`, error);
+            if (error?.name !== 'AbortError') console.error(`[TextureManager] Failed to load texture: ${url}`, error);
             throw error;
         }
     }
@@ -118,31 +143,38 @@ export class TextureManager {
         const { gl } = this;
         const texture = gl.createTexture();
 
-        gl.bindTexture(gl.TEXTURE_2D, texture);
+        if (!texture) throw new Error('Cannot create a WebGL texture.');
+        try {
+            gl.bindTexture(gl.TEXTURE_2D, texture);
 
-        // Set texture parameters
-        const {
-            wrapS = gl.CLAMP_TO_EDGE,
-            wrapT = gl.CLAMP_TO_EDGE,
-            minFilter = gl.LINEAR,
-            magFilter = gl.LINEAR,
-            generateMipmaps = false,
-        } = options;
+            // Set texture parameters
+            const {
+                wrapS = gl.CLAMP_TO_EDGE,
+                wrapT = gl.CLAMP_TO_EDGE,
+                minFilter = gl.LINEAR,
+                magFilter = gl.LINEAR,
+                generateMipmaps = false,
+            } = options;
 
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapT);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, magFilter);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapT);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, magFilter);
 
-        // Upload image data
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            // Upload image data
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
 
-        // Generate mipmaps if requested
-        if (generateMipmaps) {
-            gl.generateMipmap(gl.TEXTURE_2D);
+            // Generate mipmaps if requested
+            if (generateMipmaps) {
+                gl.generateMipmap(gl.TEXTURE_2D);
+            }
+
+            gl.bindTexture(gl.TEXTURE_2D, null);
+        } catch (error) {
+            // The handle is not yet registered with the manager.
+            gl.deleteTexture(texture);
+            throw error;
         }
-
-        gl.bindTexture(gl.TEXTURE_2D, null);
 
         return texture;
     }
@@ -230,6 +262,8 @@ export class TextureManager {
 
             // Remove from cache
             this.textures.delete(url);
+            const index = this.textureOrder.indexOf(url);
+            if (index >= 0) this.textureOrder.splice(index, 1);
 
             console.log(`[TextureManager] Texture deleted: ${url} (${this.textures.size} remaining)`);
         }
@@ -319,9 +353,13 @@ export class TextureManager {
     cleanup() {
         console.log(`[TextureManager] Cleaning up ${this.textures.size} textures...`);
 
+        this.pendingLoads?.clear();
+        this.pendingLoads = null;
+
         // Delete all textures
-        for (const [url, entry] of this.textures.entries()) {
+        for (const entry of this.textures.values()) {
             this.gl.deleteTexture(entry.texture);
+            this.stats.texturesDeleted++;
         }
 
         // Clear tracking
@@ -330,98 +368,5 @@ export class TextureManager {
         this.stats.totalGPUMemory = 0;
 
         console.log('✅ [TextureManager] All textures cleaned up');
-    }
-}
-
-/**
- * Buffer Manager - Manages WebGL buffer lifecycle
- */
-export class BufferManager {
-    constructor(gl) {
-        this.gl = gl;
-        this.buffers = new Set(); // Track all created buffers
-
-        this.stats = {
-            buffersCreated: 0,
-            buffersDeleted: 0,
-        };
-
-        console.log('[BufferManager] Initialized');
-    }
-
-    /**
-     * Create and track a buffer
-     * @param {number} target - gl.ARRAY_BUFFER or gl.ELEMENT_ARRAY_BUFFER
-     * @param {ArrayBuffer|TypedArray} data - Buffer data
-     * @param {number} usage - gl.STATIC_DRAW, gl.DYNAMIC_DRAW, etc.
-     * @returns {WebGLBuffer}
-     */
-    createBuffer(target, data, usage = this.gl.STATIC_DRAW) {
-        const { gl } = this;
-        const buffer = gl.createBuffer();
-
-        gl.bindBuffer(target, buffer);
-        gl.bufferData(target, data, usage);
-        gl.bindBuffer(target, null);
-
-        // Track buffer
-        this.buffers.add(buffer);
-        this.stats.buffersCreated++;
-
-        console.log(`[BufferManager] Buffer created (${this.buffers.size} active)`);
-
-        return buffer;
-    }
-
-    /**
-     * Delete specific buffer
-     * @param {WebGLBuffer} buffer - Buffer to delete
-     */
-    deleteBuffer(buffer) {
-        if (this.buffers.has(buffer)) {
-            this.gl.deleteBuffer(buffer);
-            this.buffers.delete(buffer);
-            this.stats.buffersDeleted++;
-
-            console.log(`[BufferManager] Buffer deleted (${this.buffers.size} remaining)`);
-        }
-    }
-
-    /**
-     * Get statistics
-     * @returns {Object}
-     */
-    getStats() {
-        return {
-            ...this.stats,
-            activeBuffers: this.buffers.size,
-        };
-    }
-
-    /**
-     * Log status
-     */
-    logStatus() {
-        const stats = this.getStats();
-
-        console.group('[BufferManager] Status');
-        console.log(`Active Buffers: ${stats.activeBuffers}`);
-        console.log(`Created: ${stats.buffersCreated}, Deleted: ${stats.buffersDeleted}`);
-        console.groupEnd();
-    }
-
-    /**
-     * Clean up all buffers
-     */
-    cleanup() {
-        console.log(`[BufferManager] Cleaning up ${this.buffers.size} buffers...`);
-
-        for (const buffer of this.buffers) {
-            this.gl.deleteBuffer(buffer);
-        }
-
-        this.buffers.clear();
-
-        console.log('✅ [BufferManager] All buffers cleaned up');
     }
 }

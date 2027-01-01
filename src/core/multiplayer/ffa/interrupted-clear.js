@@ -37,6 +37,15 @@ export function rememberFirstWave(board, count, prediction = false) {
     });
 }
 
+/**
+ * Also check singles locally without sending extra data on the wire.
+ * @param {Record<string, any>} board
+ */
+export function isPredictedFirstWave(board) {
+    const digest = predictedDigests.get(board.comboState);
+    return digest !== undefined && digest === computeBoardDigest(board.boardGrid);
+}
+
 /** @param {any} board @param {any} summary */
 export function predictedWaveDigest(board, summary) {
     // Singles already await confirmation, so spend no wire bytes on them.
@@ -98,7 +107,7 @@ export function captureInterruptedClear(player, round) {
 }
 
 /** @param {InterruptedClear} turn @param {any} state */
-function resolveTurn(turn, state) {
+export function resolveInterruptedClear(turn, state) {
     const pieces = findConnectedComponents(turn.grid);
     restoreBlindSnapshot({ lockedPieces: pieces }, turn.blind);
     const lockFootprint = turn.footprint.map((index) => ({ x: index % 10, y: Math.floor(index / 10) }));
@@ -178,7 +187,7 @@ export function resumeInterruptedClear(game, player, previousHostId) {
     if (!local && (board.currentPiece || board.piecesPlaced !== pending.placement)) return;
     player._interruptedClear = null;
     const { turn } = pending;
-    const result = resolveTurn(turn, board);
+    const result = resolveInterruptedClear(turn, board);
     if (!result.waves.length) return;
     if (!local) {
         restoreBoardState(board, {

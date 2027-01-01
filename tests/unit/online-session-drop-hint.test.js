@@ -544,6 +544,97 @@ it.each(['partial', 'unrelated', 'overlap', 'gap', 'move'])(
     },
 );
 
+// Both drops are in flight. A clear queues an attack while PREPARE is
+// waiting for physics. Lose the fast READY and delay the ordered lane.
+async function delayedAttack({ moves = 5, attack = true, wait = 61 } = {}) {
+    const { pending } = session.wire;
+    const take = () => pending.splice(0).map(({ serialized }) => JSON.parse(serialized));
+    function play(count) {
+        for (let i = 0; i < count; i++) peer.sendInput('move', { direction: i % 2 ? 1 : -1 });
+        hard();
+        peer.flushInputBatch();
+        return take().filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH && msg.channel === 0);
+    }
+    const first = play(moves);
+    await vi.advanceTimersByTimeAsync(32);
+    const second = play(3);
+    await vi.advanceTimersByTimeAsync(112);
+    expect(routeFfaResync(host, 'P1', 'desync_detected')).toBe(true);
+    const board = peer.getLocalPlayer().gameState;
+    board.isProcessingPhysics = true;
+    peer.network.handleMockP2PMessage(take().find((msg) => msg.msgType === MessageTypes.GAME_STATE_RESYNC_PREPARE));
+    const replay = take().filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH && msg.channel === 0);
+    if (attack) peer.sendGarbageAttack({ depth: 2, complexity: 1, holeMask: [[2], [4]] });
+    board.isProcessingPhysics = false;
+    peer._processPendingResyncInputBarrier();
+    const packets = take();
+    const ready = packets.find((msg) => msg.msgType === MessageTypes.GAME_STATE_RESYNC_READY && msg.channel === 1);
+    expect(ready.payload.inputFence).toBe(moves + 5);
+    expect(ready.payload).not.toHaveProperty('dropHint');
+    const ordered = packets.filter((msg) => msg.channel === 0);
+    if (attack) {
+        expect(ordered.map((msg) => msg.msgType)).toEqual([
+            MessageTypes.GAME_ATTACK_REQUEST, MessageTypes.GAME_STATE_RESYNC_READY,
+        ]);
+    }
+    for (const msg of first) host.network.handleMockP2PMessage(msg);
+    await vi.advanceTimersByTimeAsync(wait);
+    expect(seat.lastInputSeq).toBe(moves + 1);
+    take();
+    return { take, ready, delayed: [...second, ...replay, ...ordered] };
+}
+
+it('repeats only the full fence when a prior drop is acknowledged behind a queued attack', async () => {
+    const { take, ready, delayed } = await delayedAttack();
+    peer.syncFromHost(host.buildStateSnapshot());
+    peer.syncFromHost(host.buildStateSnapshot());
+    const copies = take().filter((msg) => msg.from === 'P1');
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatchObject({ channel: 1, msgType: ready.msgType, payload: ready.payload });
+    host.network.handleMockP2PMessage(copies[0]);
+    await advance(32);
+    expect(seat.lastInputSeq).toBe(6);
+    expect(peer.resyncInputFrozen).toBe(true);
+    expect(host.resyncTransfers.size).toBe(0);
+    for (const msg of delayed) host.network.handleMockP2PMessage(msg);
+    await advance(192);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.lastInputSeq).toBe(10);
+    expect(seat.gameState.lockedPieces).toHaveLength(2);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(host.resyncTransfers.size).toBe(0);
+});
+
+it.each([
+    ['no attack', { attack: false }], ['short backlog', { moves: 2 }],
+    ['too soon', { wait: 49 }], ['expired', { wait: 250 }],
+    ['partial move', {}], ['incoming repair', {}], ['host changed', {}], ['another PREPARE', {}],
+])('does not repeat a queued READY with %s', async (scenario, options) => {
+    await delayedAttack(options);
+    if (scenario === 'partial move') seat.lastInputSeq -= 1;
+    if (scenario === 'another PREPARE') peer.peerResyncInputBarrier.readyRetryPending = true;
+    if (scenario === 'incoming repair') peer.resyncBuffers.set('receiving', {});
+    if (scenario === 'host changed') peer.network.hostSteamId = 'new-host';
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(send).not.toHaveBeenCalled();
+});
+
+it('still finishes on the ordered lane if the attack recovery copy fails', async () => {
+    const { delayed } = await delayedAttack();
+    const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay')
+        .mockImplementationOnce(() => { throw new Error('unavailable'); });
+    peer.syncFromHost(host.buildStateSnapshot());
+    peer.syncFromHost(host.buildStateSnapshot());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(peer.resyncInputFrozen).toBe(true);
+    for (const msg of delayed) host.network.handleMockP2PMessage(msg);
+    await advance(192);
+    expect(peer.resyncInputFrozen).toBe(false);
+    expect(seat.lastInputSeq).toBe(10);
+    expect(seat.gameState.lockedPieces).toHaveLength(2);
+});
+
 async function delayedReceipt({ first = hard, wait = 320, delay = 16 } = {}) {
     const { ready, reliable } = await recoverBatch({ first, last: left, delay });
     const batches = reliable.filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH);
@@ -607,3 +698,55 @@ it('keeps reliable recovery working if a delayed confirmation fails to send', as
     expect(peer.resyncInputFrozen).toBe(false);
     expect(seat.gameState.lockedPieces).toHaveLength(1);
 });
+
+it('still races an old move and drop if the system clock steps backwards', async () => {
+    const record = vi.spyOn(host, '_recordNetEvent');
+    peer.network.setNetworkImpairment({
+        enabled: true, minDelayMs: 160, maxDelayMs: 160, reliableDelayMs: 370,
+    });
+    left();
+    await advance(96);
+    vi.setSystemTime(Date.now() - 60000);
+    hard();
+    await advance(176);
+    expect(seat.lastInputSeq).toBe(2);
+    await advance(960);
+    expect(seat.gameState.boardGrid).toEqual(peer.getLocalPlayer().gameState.boardGrid);
+    expect(seat.gameState.lockedPieces).toHaveLength(1);
+    expect(seat.gameState.lockedPieces[0].x).toBe(3);
+    expect(record.mock.calls.filter(([name]) => name === 'input_rejected')).toHaveLength(0);
+});
+
+it.each([[79, 60000, 0], [80, -60000, 1], [79, 0, 0], [80, 0, 1]])(
+    'uses %i ms of local input age after a wall clock change of %i ms',
+    async (age, shift, copies) => {
+        const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+        left();
+        peer.flushInputBatch();
+        await vi.advanceTimersByTimeAsync(age);
+        vi.setSystemTime(Date.now() + shift);
+        const wireTime = Date.now();
+        hard();
+        peer.flushInputBatch();
+        const hints = send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_INPUT_BATCH);
+        expect(hints).toHaveLength(copies);
+        expect(peer.inputHistory.at(-1).timestamp).toBe(wireTime);
+        if (copies) expect(hints[0][2].dropHint.at(-1)[3]).toBe(wireTime);
+    },
+);
+
+it.each([[79, 96, 0], [80, 0, 1]])(
+    'preserves a %i ms issue gap across a delayed input flush',
+    async (age, delay, copies) => {
+        const send = vi.spyOn(peer.network, 'sendUnreliableNoDelay');
+        const flush = vi.spyOn(peer, 'flushInputBatch').mockImplementation(() => {});
+        left();
+        await vi.advanceTimersByTimeAsync(age);
+        hard();
+        await vi.advanceTimersByTimeAsync(delay);
+        expect(peer.pendingInputs).toHaveLength(2);
+        flush.mockRestore();
+        peer.flushInputBatch();
+        expect(send.mock.calls.filter(([, type]) => type === MessageTypes.GAME_INPUT_BATCH)).toHaveLength(copies);
+    },
+);

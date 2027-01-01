@@ -12,7 +12,7 @@ import { SteamConfig } from './config.js';
 import { decodeBytes, encodeBytes } from '../network/byte-base64.js';
 import { readFlag } from '../flags.js';
 import { LOBBY_TYPE_KEY, createdLobbyType } from '../multiplayer/lobby-type.js';
-import { getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.js';
+import { canEncodeDeltaSnapshot, getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.js';
 import { NetworkImpairmentHarness, resolveImpairmentBootConfig } from '../network/network-impairment.js';
 import { PeerLiveness } from '../network/peer-liveness.js';
 import { MAX_HOST_PACKET_BYTES, MAX_PEER_PACKET_BYTES, PeerIntake } from '../network/peer-intake.js';
@@ -874,12 +874,19 @@ export class SteamNetworking {
         });
     }
 
+    // Both binary protocols reconstruct the settled pieces from the grid.
+    // The first frame, JSON debugging and nonbinary transports stay complete.
+    canDeferLockedPieces() {
+        return this.useBinaryEncoding && this.binaryEncoder?.debugMode === false;
+    }
+
     /**
      * @param {string} messageType
      * @param {StateSnapshot} data
-    * @param {{skipPeers?: Set<string>|string[]}} [options]
+     * @param {{skipPeers?: Set<string>|string[], preferDelta?: boolean, holdDelta?: boolean}} [options]
+     * @param {(() => StateSnapshot)|null} [prepareJson] Complete the JSON snapshot synchronously before queuing.
      */
-    broadcastSnapshot(messageType, data, options = {}) {
+    broadcastSnapshot(messageType, data, options = {}, prepareJson = null) {
         if (!this._isLocalSenderAllowedForMessage(
             messageType,
             data,
@@ -919,9 +926,19 @@ export class SteamNetworking {
                 let binaryBuffer;
                 let usedDelta = false;
                 const now = sessionTimeMs();
-                const forceFullSnapshot = now - this.lastFullSnapshotAt >= this.fullSnapshotIntervalMs;
+                // A recovery reply can briefly delay a periodic refresh. Never
+                // postpone a forced full, a roster change or the hard deadline.
+                const age = now - this.lastFullSnapshotAt;
+                const forceFullSnapshot = age >= this.fullSnapshotIntervalMs
+                    && (!options.preferDelta || age >= this.fullSnapshotIntervalMs * 1.5);
 
                 if (this.lastKeyframeSnapshot && !forceFullSnapshot) {
+                    if (options.holdDelta && canEncodeDeltaSnapshot(data, this.lastKeyframeSnapshot)) {
+                        // A newer delta needs only the keyframe. Don't encode
+                        // this one or let a stale timer send an even older one.
+                        for (const id of this.outgoingSnapshotState.keys()) this._cancelQueuedSnapshot(id);
+                        return;
+                    }
                     // Delta relative to the last KEYFRAME (not the previous broadcast).
                     binaryBuffer = this.binaryEncoder.encodeDeltaSnapshot(data, this.lastKeyframeSnapshot);
                     if (binaryBuffer) {
@@ -1014,6 +1031,10 @@ export class SteamNetworking {
                 encodedData = data;
             }
         }
+
+        // Never enqueue the callback or let it read a later board. Protocol 2
+        // rejects an encoding failure above and cannot fall back to JSON.
+        if (!isBinary && prepareJson) encodedData = prepareJson();
 
         // A full snapshot (keyframe) is the recovery point for the delta stream, so
         // it MUST arrive: send it RELIABLE + immediately, bypassing backpressure.

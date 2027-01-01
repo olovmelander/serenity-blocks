@@ -288,6 +288,68 @@ describe('audio cancellation, cache ownership and transient graphs', () => {
         expect(context.createBuffer.mock.calls[0]).toEqual([2, Math.round(3.2 * 24000), 24000]);
     });
 
+    it('does not retain a one-shot when the device rejects start, and retries on a fresh source', async () => {
+        const { manager, context, sources, nodes } = createManager();
+        const failed = context.createBufferSource();
+        failed.start.mockImplementation(() => { throw new Error('device lost'); });
+        context.createBufferSource.mockReturnValueOnce(failed);
+        const first = manager.playOneShotFile('clip.ogg');
+        requests[0].onload();
+        await first;
+        expect(manager.activeAudioVoices.size).toBe(0);
+        expect(failed.onended).toBeNull();
+        expect(failed.disconnect).toHaveBeenCalledOnce();
+        expect(nodes.at(-1).disconnect).toHaveBeenCalledOnce();
+        await manager.playOneShotFile('clip.ogg');
+        expect(requests).toHaveLength(1);
+        expect(sources[1].start).toHaveBeenCalledOnce();
+        sources[1].onended();
+        expect(manager.activeAudioVoices.size).toBe(0);
+    });
+
+    it('releases a simple voice if scheduling its stop fails without firing completion', () => {
+        const { manager, context, nodes } = createManager();
+        const oscillator = context.createOscillator();
+        oscillator.stop.mockImplementationOnce(() => { throw new Error('cannot schedule'); });
+        context.createOscillator.mockReturnValueOnce(oscillator);
+        const complete = vi.fn();
+        expect(() => manager.createTone(440, 0.1, 'sine', 0.3, complete)).not.toThrow();
+        expect(oscillator.stop).toHaveBeenLastCalledWith();
+        expect(oscillator.disconnect).toHaveBeenCalledOnce();
+        expect(nodes.at(-1).disconnect).toHaveBeenCalledOnce();
+        expect(complete).not.toHaveBeenCalled();
+        expect(manager.activeAudioVoices.size).toBe(0);
+    });
+
+    it('tears down a partial layered effect without disturbing a different voice or the bus', () => {
+        const { manager, context, nodes, sources } = createManager();
+        manager.createTone(440);
+        const existing = nodes.length;
+        const noise = context.createBufferSource();
+        noise.start.mockImplementation(() => { throw new Error('interrupted'); });
+        context.createBufferSource.mockReturnValueOnce(noise);
+        expect(() => manager.createRichTone({
+            oscillators: [{ freq: 330 }], filter: { frequency: 800 }, noise: { type: 'white' },
+        })).not.toThrow();
+        for (const node of nodes.slice(existing)) expect(node.disconnect).toHaveBeenCalledOnce();
+        for (const node of nodes.slice(0, existing)) expect(node.disconnect).not.toHaveBeenCalled();
+        expect(sources.at(-1).stop).toHaveBeenLastCalledWith();
+        expect(manager.activeAudioVoices.size).toBe(1);
+        sources[0].onended();
+        expect(manager.activeAudioVoices.size).toBe(0);
+    });
+
+    it('releases the partial filter and master gain when routing a layered sound fails', () => {
+        const { manager, context, nodes } = createManager();
+        const filter = context.createBiquadFilter();
+        filter.connect.mockImplementation(() => { throw new Error('routing unavailable'); });
+        context.createBiquadFilter.mockReturnValueOnce(filter);
+        expect(() => manager.createRichTone({ filter: { frequency: 800 } })).not.toThrow();
+        expect(filter.disconnect).toHaveBeenCalledOnce();
+        expect(nodes.at(-1).disconnect).toHaveBeenCalledOnce();
+        expect(manager.activeAudioVoices.size).toBe(0);
+    });
+
     it('concurrent cold one-shots share fetch/decode but retain independent playback sources', async () => {
         const { manager, context, sources } = createManager();
         const first = manager.playOneShotFile('clip.ogg');

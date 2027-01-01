@@ -33,26 +33,38 @@ export function pieceSequenceKey(board) {
     const type = piece?.type ?? piece?.shapeKey;
     const queue = board?.nextPieces;
     if (!type || !Array.isArray(queue) || queue.length < QUEUE_DEPTH) return null;
-    return `${type}|${queue.slice(0, QUEUE_DEPTH).join('')}`;
+    let key = `${type}|`;
+    for (let i = 0; i < QUEUE_DEPTH; i++) key += `${queue[i] ?? ''}`;
+    return key;
 }
 
 /**
  * Ten occupied/empty bits per row of the versus board. Capture values, since
  * the live grid is reused and packed snapshots omit local piece identities.
+ * Verify every cell even on an unchanged placement. A garbage insertion
+ * can modify the grid in place between snapshots of the same piece.
  * @param {unknown} grid
+ * @param {string|null} [previous]
  */
-function occupiedRows(grid) {
+function occupiedRows(grid, previous = null) {
     if (!Array.isArray(grid)) return null;
+    let prefix = previous?.length === grid.length ? previous : null;
     let rows = '';
-    for (const row of grid) {
+    for (let y = 0; y < grid.length; y++) {
+        const row = grid[y];
         if (!Array.isArray(row)) return null;
         let mask = 0;
         for (let x = 0; x < row.length; x++) {
             if (row[x]) mask |= 1 << x;
         }
+        if (prefix !== null) {
+            if (prefix.charCodeAt(y) === mask) continue;
+            rows = prefix.slice(0, y);
+            prefix = null;
+        }
         rows += String.fromCharCode(mask);
     }
-    return rows;
+    return prefix ?? rows;
 }
 
 /**
@@ -108,6 +120,8 @@ export class PeerBoardHistory {
         this.roundGeneration = null;
         /** @type {Map<string, PieceRecord>} */
         this.byPiece = new Map();
+        /** @type {string|null} */
+        this.newestKey = null;
         /** @type {{placement: number, count: number}|null} */
         this.lastLift = null;
     }
@@ -136,14 +150,19 @@ export class PeerBoardHistory {
         const preview = pieceSequenceKey(gameState);
         if (!preview) return;
         const key = historyKey(preview, gameState.piecesPlaced);
-        this.byPiece.delete(key);
+        const previous = this.byPiece.get(key);
+        const rows = occupiedRows(gameState.boardGrid, previous?.rows);
+        const { score, lines } = gameState;
+        const pieceTicks = gameState.blind?.pieceTicks;
+        // Only the newest entry can skip the recency update. Revisiting
+        // an older placement must still move it to the back of the map.
+        if (previous && this.newestKey === key && rows === previous.rows
+            && score === previous.score && lines === previous.lines && pieceTicks === previous.pieceTicks) return;
+        if (previous) this.byPiece.delete(key);
         this.byPiece.set(key, {
-            preview,
-            score: gameState.score,
-            lines: gameState.lines,
-            rows: occupiedRows(gameState.boardGrid),
-            pieceTicks: gameState.blind?.pieceTicks,
+            preview, score, lines, rows, pieceTicks,
         });
+        this.newestKey = key;
         if (this.byPiece.size > this.limit) this.byPiece.delete(this.byPiece.keys().next().value);
     }
 
@@ -174,7 +193,7 @@ export class PeerBoardHistory {
         // countdowns and falling-piece positions legitimately vary with latency.
         const ticks = hostView.blind?.pieceTicks;
         if (ticks != null && mine.pieceTicks != null && ticks !== mine.pieceTicks) return 'differ';
-        const rows = occupiedRows(hostView.grid);
+        const rows = occupiedRows(hostView.grid, mine.rows);
         if (rows !== null && mine.rows !== null && rows !== mine.rows) {
             const lift = this.lastLift;
             if (lift && lift.placement === hostView.piecesPlaced && own && own.piecesPlaced === lift.placement + 1
@@ -186,6 +205,7 @@ export class PeerBoardHistory {
 
     clear() {
         this.byPiece.clear();
+        this.newestKey = null;
         this.lastLift = null;
     }
 }
@@ -231,7 +251,9 @@ export function checkPeerBoardAgreement(game, state, now) {
         && !hostView.awaitingSpawn && hostView.currentPiece && !hostView.interruptedClear
         && hostView.piecesPlaced >= own.piecesPlaced && hostView.lastInputSeq >= (game.inputSequence || 0);
     let verdict = falseTopOut ? 'differ' : history.compare(hostView, own);
-    if (verdict === 'differ' && tryPeerBoardRepair(game, state, hostView)) {
+    const missedSpawn = hostView?.interruptedClear && !hostView.currentPiece
+        && hostView.piecesPlaced + 1 === own?.piecesPlaced && hostView.garbageEntries?.length;
+    if ((verdict === 'differ' || missedSpawn) && tryPeerBoardRepair(game, state, hostView)) {
         history.record(own, generation);
         verdict = history.compare(hostView);
     }

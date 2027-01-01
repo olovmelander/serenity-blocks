@@ -168,6 +168,32 @@ describe('blind on the wire', () => {
         expect(target.blind).toEqual({ clockMs: 20, pieceTicks: 30, version: 1 });
     });
 
+    it('removes stale markers on a sparse board without reading hidden-cell values', () => {
+        const locked = piece(1, 1, 9, [[1]], { blindTicks: 0 });
+        const stale = { color: '#333', blind: undefined };
+        const visible = Object.freeze({ color: '#111' });
+        const outside = Object.defineProperty({}, 'blind', {
+            get() { throw new Error('old blind time must not be read'); },
+            configurable: true,
+        });
+        const grid = new Array(10);
+        grid[0] = [outside, null];
+        grid[9] = [visible, stale];
+        const state = { lockedPieces: [locked], boardGrid: grid };
+
+        restoreBlindSnapshot(state, { cells: [] });
+        expect(Object.hasOwn(locked, 'blindTicks')).toBe(false);
+        expect(Object.hasOwn(stale, 'blind')).toBe(false);
+        expect(Object.hasOwn(outside, 'blind')).toBe(false);
+        expect(grid[9][0]).toBe(visible);
+        expect(state.blind.version).toBe(1);
+
+        restoreBlindSnapshot(state, { cells: [[91, 12]] });
+        expect(stale.blind).toBe(12);
+        expect(locked.blindTicks).toBe(12);
+        expect(state.blind.version).toBe(2);
+    });
+
     it('also clears pieces in a partial restore without a grid', () => {
         const locked = piece(1, 0, 0, [[1]], { blindTicks: 19 });
         const state = { lockedPieces: [locked] };

@@ -16,6 +16,9 @@
 
 import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
+import { preferDeltaDuringReplay } from './resync-input-barrier.js';
+import { shouldHoldDelta } from './snapshot-pressure.js';
+import { MessageTypes } from '../../network/message-types.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { captureBlindSnapshot } from '../../blind.js';
 
@@ -45,12 +48,23 @@ function captureSeat(player, round) {
     };
 }
 
+/** @param {LockedPieceSnapshot} piece */
+function captureLockedPiece(piece) {
+    const {
+        x, y, shape, color, shapeKey,
+    } = piece;
+    return {
+        x, y, shape, color, shapeKey,
+    };
+}
+
 /**
  * Build the authoritative multi-player snapshot broadcast by the host.
  * @param {any} game - the FFAGameStateP2P instance
+ * @param {boolean} [gridOnly] - Binary broadcasts reconstruct locked pieces from the grid.
  * @returns {AuthoritativeStateSnapshot}
  */
-export function buildStateSnapshot(game) {
+export function buildStateSnapshot(game, gridOnly = false) {
     const players = Array.from(game.players.entries()).map(([steamId, player]) => ({
         steamId,
         name: player.name,
@@ -96,13 +110,9 @@ export function buildStateSnapshot(game) {
             rulesHash: entry.rulesHash,
             clearSummary: entry.clearSummary,
         })),
-        lockedPieces: player.gameState.lockedPieces.map((piece) => ({
-            x: piece.x,
-            y: piece.y,
-            shape: piece.shape,
-            color: piece.color,
-            shapeKey: piece.shapeKey,
-        })),
+        // The binary encoder reads the grid and blind cells. Only the JSON and
+        // standalone forms need a second, per-piece copy of the settled board.
+        lockedPieces: gridOnly ? [] : player.gameState.lockedPieces.map(captureLockedPiece),
         // Hidden cells (blind.js): the board's blind clock, the blind waiting for its piece in
         // play and every hidden cell with its time.
         blind: captureBlindSnapshot(player.gameState),
@@ -198,6 +208,37 @@ export function rememberBroadcastState(game, state) {
         last.awaitingSpawn = player.awaitingSpawn;
         last.hotPotatoGeneration = state.hotPotatoState?.generation || 0;
     }
+}
+
+/**
+ * Defer the second board representation only for binary broadcasts.
+ * Capture it once if the transport falls back to JSON, before fan-out.
+ * Standalone snapshots, repairs and migration still capture everything.
+ * @param {import('../ffa-p2p-game-state.js').FFAGameStateP2P} game
+ */
+export function broadcastStateSnapshot(game) {
+    const gridOnly = game.network.canDeferLockedPieces?.() === true;
+    /** @type {AuthoritativeStateSnapshot} */
+    const state = gridOnly ? buildStateSnapshot(game, true) : game.buildStateSnapshot();
+    rememberBroadcastState(game, state);
+    const skipPeers = game._getDownloadJoinBlockedPeers();
+    const options = {};
+    if (shouldHoldDelta(game)) options.holdDelta = true;
+    if (skipPeers.size) options.skipPeers = skipPeers;
+    if (preferDeltaDuringReplay(game)) options.preferDelta = true;
+    const prepareJson = gridOnly ? () => ({
+        ...state,
+        players: state.players.map((player) => ({
+            ...player,
+            lockedPieces: game.players.get(player.steamId).gameState.lockedPieces.map(captureLockedPiece),
+        })),
+    }) : null;
+    game.network.broadcastSnapshot(
+        MessageTypes.GAME_STATE_FULL,
+        state,
+        options,
+        prepareJson,
+    );
 }
 
 /**

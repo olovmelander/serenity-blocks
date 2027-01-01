@@ -1,0 +1,163 @@
+import {
+    afterEach, beforeEach, expect, it, vi,
+} from 'vitest';
+import { recordSnapshotReceipt, shouldHoldDelta } from '../../src/core/multiplayer/ffa/snapshot-pressure.js';
+
+beforeEach(() => vi.useFakeTimers({ toFake: ['performance'] }));
+afterEach(() => vi.useRealTimers());
+
+function room(seats = 8) {
+    const ids = Array.from({ length: seats }, (_, i) => `P${i}`);
+    const game = {
+        gamePhase: 'playing',
+        players: new Map(ids.map((id) => [id, {}])),
+        localPlayerId: 'P0',
+        roundGeneration: 1,
+        migrationEpoch: 0,
+        snapshotSeq: 0,
+        _peerLocalSimEnabled: true,
+        network: {
+            matchNonce: 'first',
+            lastKeyframeSnapshot: {},
+            fullSnapshotIntervalMs: 250,
+            lastFullSnapshotAt: 0,
+        },
+    };
+
+    function offer(age = 250) {
+        game.snapshotSeq += 1;
+        game.network.lastFullSnapshotAt = performance.now() - age;
+        return !shouldHoldDelta(game);
+    }
+
+    // Only report boards offered by the host. A delayed pulse crosses
+    // at least two subsequent full boards. A current one names the latest.
+    function pulse(age, elapsed = 1000, count = seats - 1) {
+        vi.advanceTimersByTime(elapsed - age);
+        expect(offer()).toBe(true);
+        const seenSnapshot = game.snapshotSeq;
+        for (let ms = 250; ms <= age; ms += 250) {
+            vi.advanceTimersByTime(250);
+            expect(offer()).toBe(true);
+        }
+        vi.advanceTimersByTime(age % 250);
+        for (const id of ids.slice(1, count + 1)) {
+            recordSnapshotReceipt(game, id, {
+                seenSnapshot, roundGeneration: game.roundGeneration, viewEpoch: game.migrationEpoch,
+            });
+        }
+    }
+
+    function interval() {
+        const sent = [];
+        expect(offer()).toBe(true);
+        for (let age = 34; age < 250; age += 34) {
+            vi.advanceTimersByTime(34);
+            if (offer(age)) sent.push(age);
+        }
+        vi.advanceTimersByTime(12);
+        expect(offer()).toBe(true);
+        return sent;
+    }
+
+    function recover() {
+        pulse(600);
+        pulse(600);
+        for (let n = 0; n < 3; n++) pulse(0, 2000);
+    }
+    return {
+        game, pulse, offer, interval, recover,
+    };
+}
+
+const unpaced = [34, 68, 102, 136, 170, 204, 238];
+
+it('restores five intermediate boards before resuming the full stream after sustained pressure', () => {
+    const { recover, interval, pulse } = room();
+    recover();
+    expect(interval()).toEqual([68, 102, 136, 170, 238]);
+    pulse(0, 2000);
+    pulse(0, 2000);
+    expect(interval()).toHaveLength(5);
+    pulse(0);
+    expect(interval()).toEqual(unpaced);
+});
+
+it.each(['round', 'migration', 'session', 'seats', 'expiry', 'fixed tick', 'missing baseline'])(
+    'retires the final spacing step on %s',
+    (reason) => {
+        const { game, recover, interval } = room();
+        recover();
+        if (reason === 'round') game.roundGeneration++;
+        if (reason === 'migration') game.migrationEpoch++;
+        if (reason === 'session') game.network.matchNonce = 'next';
+        if (reason === 'seats') game.players.delete('P7');
+        if (reason === 'expiry') vi.advanceTimersByTime(3101);
+        if (reason === 'fixed tick') game._fixedTickEnabled = true;
+        if (reason === 'missing baseline') game.network.lastKeyframeSnapshot = null;
+        expect(interval()).toEqual(unpaced);
+    },
+);
+
+it('keeps healthy or smaller rooms at the original rate', () => {
+    const healthy = room();
+    healthy.pulse(600);
+    expect(healthy.interval()).toEqual(unpaced);
+    const smaller = room(7);
+    smaller.recover();
+    expect(smaller.interval()).toEqual(unpaced);
+});
+
+it('lets renewed severe pressure override the final spacing step and still sends the keyframe', () => {
+    const { recover, pulse, interval } = room();
+    recover();
+    pulse(1100, 2000);
+    expect(interval()).toEqual([]);
+});
+
+it('restores intermediate boards cautiously following a severe backlog in a full room', () => {
+    const { pulse, interval } = room();
+    pulse(1100, 2000);
+    expect(interval()).toEqual([]);
+    pulse(0, 2000);
+    expect(interval()).toEqual([136]);
+    for (let n = 0; n < 6; n++) pulse(0, 2000);
+    expect(interval()).toEqual([136]);
+    for (let n = 0; n < 4; n++) pulse(0, 2000);
+    expect(interval()).toEqual([68, 136, 204]);
+});
+
+it('uses the configured interval, skips missed slots and starts over with a replacement keyframe', () => {
+    const { game, offer, recover } = room();
+    recover();
+    game.network.fullSnapshotIntervalMs = 300;
+    expect(offer(300)).toBe(true);
+    function at(elapsed, age) {
+        vi.advanceTimersByTime(elapsed);
+        return offer(age);
+    }
+    expect(at(49, 49)).toBe(false);
+    expect(at(1, 50)).toBe(true);
+    expect(at(101, 151)).toBe(true);
+    expect(at(12, 163)).toBe(false);
+    game.network.lastKeyframeSnapshot = null;
+    expect(at(1, 164)).toBe(true);
+    game.network.lastKeyframeSnapshot = {};
+    expect(at(10, 10)).toBe(false);
+    expect(at(40, 50)).toBe(true);
+    expect(at(250, 300)).toBe(true);
+});
+
+it.each(['quiet', 'same session with seven seats'])('does not renew severe spacing when %s', (scenario) => {
+    const { pulse, interval } = room(scenario === 'quiet' ? 8 : 7);
+    pulse(1100, 2000);
+    pulse(0, 2000);
+    expect(interval()).toEqual([136]);
+    if (scenario === 'quiet') {
+        vi.advanceTimersByTime(3101);
+        expect(interval()).toEqual(unpaced);
+    } else {
+        for (let n = 0; n < 6; n++) pulse(0, 2000);
+        expect(interval()).toEqual([68, 136, 204]);
+    }
+});

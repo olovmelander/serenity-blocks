@@ -92,13 +92,13 @@ export function stillfallRecords({
 }
 
 export async function loadStillfallRecords() {
-    const [{ STILLFALL_PUZZLES, TIERS, openPuzzleIds }, { readSolvedStillfall }] = await Promise.all([
-        import('../../core/stillfall/puzzle-bank.js'),
+    const [{ STILLFALL_CATALOG, TIERS, openPuzzleIds }, { readSolvedStillfall }] = await Promise.all([
+        import('../../core/stillfall/puzzle-catalog.js'),
         import('../stillfall/stillfall-hud.js'),
     ]);
     const solved = readSolvedStillfall();
     return stillfallRecords({
-        puzzles: STILLFALL_PUZZLES, tiers: TIERS, solved, open: openPuzzleIds(solved),
+        puzzles: STILLFALL_CATALOG, tiers: TIERS, solved, open: openPuzzleIds(solved),
     });
 }
 

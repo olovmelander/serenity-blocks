@@ -57,6 +57,20 @@ rejecting the transfer.
   contiguous acknowledgement through that sequence and the simulation is idle. The reliable payload
   echoes the exact request/fence/ack tuple, which the peer preflights against the sidecar before applying,
   pruning acknowledged history, and unfreezing.
+- A predicting FFA peer can flush an entire input group the host already applied. During
+  `PREPARE`, a contiguous duplicate through that player's applied sequence in the same round
+  is a one-time scheduling hint. It remains a duplicate. It cannot declare the fence, change
+  an acknowledgement, authorize capture or renew a timeout. The affected board must have
+  an active piece and no clear in progress when the replay arrives. Otherwise the player
+  could have flushed early while still waiting for an idle point to send `READY`.
+  Once a reliable keyframe has already been sent during this preparation, the next periodic
+  full can otherwise occupy the ordered queue just ahead of the repair. For less than 100 ms
+  after the hint, only before the first 500 ms retry and only while awaiting `READY`, prefer
+  a live delta against the existing full-roster keyframe. If two players are recovering,
+  keep the normal cadence so neither can delay the other's first full. A broadcast at or
+  beyond 1.5 times the normal interval (375 ms at the default) must refresh regardless
+  of hints. Missing baselines, roster changes and forced keyframes take precedence.
+  The wire format, reliable transport order and repair checks are unchanged.
 - Each reliable `READY` may also send the same fence on the no-delay lane. When a predicting FFA
   player sent a hard drop, move or rotation within 80 ms before freezing, the fast reply can
   include up to six same-placement commands using the existing `dropHint` fields. Only commands
@@ -69,6 +83,21 @@ rejecting the transfer.
   first acknowledges the exact fence 250–499 ms after READY, the peer may repeat the
   bare reply once before the ordinary PREPARE retry. A host change, a retry or an
   inbound repair suppresses it. Reliable delivery and all capture checks still apply.
+  If a clear instead queues a reliable attack while frozen before the first READY,
+  an unhinted board-repair reply can take an earlier opportunity. This requires two
+  outstanding hard drops on distinct placements, the last at the fence and at least
+  six pending commands through the earlier drop. The first live acknowledgement
+  of exactly that earlier drop at age 50–249 ms can pace one bare copy. It carries
+  the original full fence. The host still waits for all inputs and an idle capture.
+  No attack or command is resent. The same cancellation conditions apply.
+  If the first PREPARE stages a full hint window of commands or more, the replay
+  and READY share a busy ordered lane. Only then, if the host repeats PREPARE after
+  acknowledging the exact fence, a predicting player may echo the bare READY twice
+  more on the no-delay lane. Only the first repeated reliable reply can open this
+  window. Each copy needs an exact live acknowledgement at
+  least 500 ms after the original READY and 125 to under 250 ms after the repeat. Copies
+  must be at least 50 ms apart. A later repeat closes the window. No timer, input hint
+  or new message type is involved. The original READY and its reliable retries remain valid.
   After the host sends the entire matching capture, a new hard drop can overtake
   the final ACK. Its whole suffix must follow the captured input sequence. This
   neither changes the fence nor retires the transfer. The final ACK is still required.
@@ -86,6 +115,15 @@ rejecting the transfer.
 - After a slow handshake a single compressed chunk has a longer first wait for its ACK.
   Moving one retry interval from the fourth wait to the first keeps the five attempts
   and the default 3600 ms limit on unanswered sends.
+  In a full eight-player room, repeating several large payloads together can congest
+  the host upload. At the default 900 ms first retry of a full-state repair, check
+  whether two other such peers have each waited at least 300 ms since their most
+  recent send without a chunk receipt. In that case the transfer switches
+  once to waits of 1500, 500, 500, 500 and 600 ms, measured from each send. This
+  still allows five sends in 3600 ms. Other peers finishing cannot restart the wait.
+  A received chunk awaiting final apply, a passive join or a multi-chunk transfer
+  cannot trigger this change. A one-board repair can contribute to the count but keeps
+  its own faster retry. Smaller rooms and custom retry settings retain their schedules.
 - A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
   for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
   if it is at least 4 KiB and shrinks. Even one chunk can span multiple transport packets after
@@ -98,10 +136,15 @@ rejecting the transfer.
   the current request ID in a binary-v1 payload with a sidecar. All existing validation follows.
   Malformed compressed transfers use the same terminal rejection and bounded retry policy.
 - The barrier has separate bounded phases: five seconds to reach `READY`, then twenty seconds to transfer
-  and apply. Until `READY`, the host owns a request-fenced timer that retransmits the identical `PREPARE`
-  every 500 ms and retires it exactly at the deadline. Duplicate `PREPARE` retransmits the identical `READY`
-  without reflushing or changing the fence; cleared callbacks cannot own a replacement request, and timeout,
-  restart, disconnect, and request-specific cancellation retire queued captures and transfers.
+  and apply. Until `READY`, the host normally retries the same `PREPARE` token every 500 ms. Each
+  attempt carries the latest applied sequence. All retries stop at the original deadline.
+  For a live predicted FFA board mismatch, if the host applied more of this peer's inputs and the
+  transport accepted the first timed retry, give its reply 100 ms longer to arrive. This can keep
+  a redundant reliable request from blocking the repair.
+  Only the second retry moves, from 1000 to 1100 ms. The third stays at 1500 ms. Sequence progress
+  is a scheduling hint only. The peer must still declare its fence. Duplicate `PREPARE` retransmits the
+  identical `READY` without reflushing or changing the fence. Cleared callbacks cannot own a replacement
+  request. Timeout, restart, disconnect and request-specific cancellation retire queued captures and transfers.
 - Terminal assembly, payload, sidecar, application-fence, application, and idle-apply failures return a
   closed-reason negative acknowledgement. ACK envelopes are default-denied unless they are exactly one of
   request, chunk ACK, final ACK, or rejection; a rejection is accepted only from the active transfer's bound

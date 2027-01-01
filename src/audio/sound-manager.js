@@ -40,6 +40,18 @@ function clampUnitVolume(value, fallback = 1.0) {
     return Math.max(0, Math.min(1, numeric));
 }
 
+// A failed start may never fire "ended". Stop earlier layers immediately and
+// release only this voice's nodes, leaving the shared output and other voices alone.
+function discardFailedVoice(sources, nodes, error) {
+    for (const source of sources) {
+        try { source?.stop(); } catch { /* Not started or already stopped. */ }
+    }
+    for (const node of nodes) {
+        try { node?.disconnect(); } catch { /* No longer connected. */ }
+    }
+    console.warn('[SoundManager] Could not start sound effect:', error);
+}
+
 /**
  * Main sound manager class
  * Handles both procedural music generation and MP3 file playback
@@ -390,14 +402,21 @@ export class SoundManager {
     /** Start a decoded or rendered one-shot through the SFX bus at the SFX volume. */
     startOneShotBuffer(buffer, options = {}) {
         const { audioContext } = this;
-        const source = audioContext.createBufferSource();
-        source.buffer = buffer;
-        const gain = audioContext.createGain();
-        gain.gain.value = clampUnitVolume(options.volume ?? 1, 1) * this.getSfxVolume();
-        source.connect(gain);
-        gain.connect(this.getToneDestination(false) || audioContext.destination);
+        let source;
+        let gain;
+        try {
+            source = audioContext.createBufferSource();
+            source.buffer = buffer;
+            gain = audioContext.createGain();
+            gain.gain.value = clampUnitVolume(options.volume ?? 1, 1) * this.getSfxVolume();
+            source.connect(gain);
+            gain.connect(this.getToneDestination(false) || audioContext.destination);
+            source.start();
+        } catch (error) {
+            discardFailedVoice([source], [source, gain], error);
+            return;
+        }
         this.trackAudioVoice([source], [source, gain]);
-        source.start();
     }
 
     /** Share cold fetch/decode work; late results cannot repopulate a torn-down context. */
@@ -763,22 +782,28 @@ export class SoundManager {
         const adjustedVolume = volume * volumeMultiplier;
         if (adjustedVolume <= 0) return;
 
-        const osc = this.audioContext.createOscillator();
-        const gain = this.audioContext.createGain();
-        const destination = this.getToneDestination(isMusic);
+        let osc;
+        let gain;
+        try {
+            osc = this.audioContext.createOscillator();
+            gain = this.audioContext.createGain();
+            const destination = this.getToneDestination(isMusic);
 
-        osc.connect(gain);
-        gain.connect(destination);
+            osc.connect(gain);
+            gain.connect(destination);
 
-        osc.type = type;
-        osc.frequency.setValueAtTime(frequency, this.audioContext.currentTime);
+            osc.type = type;
+            osc.frequency.setValueAtTime(frequency, this.audioContext.currentTime);
 
-        gain.gain.setValueAtTime(adjustedVolume, this.audioContext.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
+            gain.gain.setValueAtTime(adjustedVolume, this.audioContext.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
 
-        osc.start();
-        osc.stop(this.audioContext.currentTime + duration);
-
+            osc.start();
+            osc.stop(this.audioContext.currentTime + duration);
+        } catch (error) {
+            discardFailedVoice([osc], [osc, gain], error);
+            return;
+        }
         this.trackAudioVoice([osc], [osc, gain], onended);
     }
 
@@ -846,89 +871,97 @@ export class SoundManager {
         const masterGainValue = volume * volumeMultiplier;
         if (masterGainValue <= 0) return;
 
-        const now = this.audioContext.currentTime;
-        const masterGain = this.audioContext.createGain();
-        masterGain.connect(this.getToneDestination(isMusic));
-        const nodes = [masterGain];
+        const nodes = [];
         const sources = [];
+        try {
+            const now = this.audioContext.currentTime;
+            const masterGain = this.audioContext.createGain();
+            nodes.push(masterGain);
+            masterGain.connect(this.getToneDestination(isMusic));
 
-        // Master Envelope
-        masterGain.gain.setValueAtTime(0, now);
-        masterGain.gain.linearRampToValueAtTime(masterGainValue, now + envelope.attack);
-        masterGain.gain.exponentialRampToValueAtTime(
-            Math.max(0.001, masterGainValue * (envelope.sustain || 0)),
-            now + envelope.attack + envelope.decay,
-        );
+            // Master Envelope
+            masterGain.gain.setValueAtTime(0, now);
+            masterGain.gain.linearRampToValueAtTime(masterGainValue, now + envelope.attack);
+            masterGain.gain.exponentialRampToValueAtTime(
+                Math.max(0.001, masterGainValue * (envelope.sustain || 0)),
+                now + envelope.attack + envelope.decay,
+            );
 
-        const releaseStart = now + duration;
-        if (envelope.release) {
-            masterGain.gain.exponentialRampToValueAtTime(0.001, releaseStart + envelope.release);
-        } else {
-            masterGain.gain.exponentialRampToValueAtTime(0.001, releaseStart + 0.01);
-        }
-
-        // Filter
-        let destination = masterGain;
-        if (filter) {
-            const biquadFilter = this.audioContext.createBiquadFilter();
-            biquadFilter.type = filter.type || 'lowpass';
-            biquadFilter.Q.value = filter.Q || 1;
-            biquadFilter.frequency.setValueAtTime(filter.frequency || 1000, now);
-
-            if (filter.envAmount) {
-                biquadFilter.frequency.linearRampToValueAtTime(
-                    (filter.frequency || 1000) + filter.envAmount,
-                    now + envelope.attack,
-                );
-                biquadFilter.frequency.exponentialRampToValueAtTime(
-                    filter.frequency || 1000,
-                    now + envelope.attack + envelope.decay,
-                );
+            const releaseStart = now + duration;
+            if (envelope.release) {
+                masterGain.gain.exponentialRampToValueAtTime(0.001, releaseStart + envelope.release);
+            } else {
+                masterGain.gain.exponentialRampToValueAtTime(0.001, releaseStart + 0.01);
             }
 
-            biquadFilter.connect(masterGain);
-            destination = biquadFilter;
-            nodes.push(biquadFilter);
-        }
+            // Filter
+            let destination = masterGain;
+            if (filter) {
+                const biquadFilter = this.audioContext.createBiquadFilter();
+                nodes.push(biquadFilter);
+                biquadFilter.type = filter.type || 'lowpass';
+                biquadFilter.Q.value = filter.Q || 1;
+                biquadFilter.frequency.setValueAtTime(filter.frequency || 1000, now);
 
-        // Oscillators
-        oscillators.forEach((oscDef) => {
-            const osc = this.audioContext.createOscillator();
-            const oscGain = this.audioContext.createGain();
+                if (filter.envAmount) {
+                    biquadFilter.frequency.linearRampToValueAtTime(
+                        (filter.frequency || 1000) + filter.envAmount,
+                        now + envelope.attack,
+                    );
+                    biquadFilter.frequency.exponentialRampToValueAtTime(
+                        filter.frequency || 1000,
+                        now + envelope.attack + envelope.decay,
+                    );
+                }
 
-            osc.type = oscDef.type || 'sine';
-            osc.frequency.value = oscDef.freq || 440;
-            if (oscDef.detune) osc.detune.value = oscDef.detune;
+                biquadFilter.connect(masterGain);
+                destination = biquadFilter;
+            }
 
-            oscGain.gain.value = oscDef.gain !== undefined ? oscDef.gain : 1;
+            // Oscillators
+            oscillators.forEach((oscDef) => {
+                const osc = this.audioContext.createOscillator();
+                nodes.push(osc);
+                sources.push(osc);
+                const oscGain = this.audioContext.createGain();
 
-            osc.connect(oscGain);
-            oscGain.connect(destination);
-            nodes.push(osc, oscGain);
-            sources.push(osc);
+                nodes.push(oscGain);
+                osc.type = oscDef.type || 'sine';
+                osc.frequency.value = oscDef.freq || 440;
+                if (oscDef.detune) osc.detune.value = oscDef.detune;
 
-            const startTime = now + (oscDef.delay || 0);
-            osc.start(startTime);
-            osc.stop(releaseStart + (envelope.release || 0));
-        });
+                oscGain.gain.value = oscDef.gain !== undefined ? oscDef.gain : 1;
 
-        // Noise
-        if (noise) {
-            const totalDuration = duration + (envelope.release || 0);
-            const buffer = this.getNoiseBuffer(noise.type, totalDuration);
+                osc.connect(oscGain);
+                oscGain.connect(destination);
 
-            const noiseSource = this.audioContext.createBufferSource();
-            noiseSource.buffer = buffer;
-            const noiseGain = this.audioContext.createGain();
-            noiseGain.gain.value = noise.gain || 0.1;
+                const startTime = now + (oscDef.delay || 0);
+                osc.start(startTime);
+                osc.stop(releaseStart + (envelope.release || 0));
+            });
 
-            noiseSource.connect(noiseGain);
-            noiseGain.connect(destination);
-            nodes.push(noiseSource, noiseGain);
-            sources.push(noiseSource);
-            const offset = Math.random() * Math.max(0, buffer.duration - totalDuration);
-            noiseSource.start(now, offset);
-            noiseSource.stop(now + totalDuration);
+            // Noise
+            if (noise) {
+                const totalDuration = duration + (envelope.release || 0);
+                const buffer = this.getNoiseBuffer(noise.type, totalDuration);
+
+                const noiseSource = this.audioContext.createBufferSource();
+                nodes.push(noiseSource);
+                sources.push(noiseSource);
+                noiseSource.buffer = buffer;
+                const noiseGain = this.audioContext.createGain();
+                nodes.push(noiseGain);
+                noiseGain.gain.value = noise.gain || 0.1;
+
+                noiseSource.connect(noiseGain);
+                noiseGain.connect(destination);
+                const offset = Math.random() * Math.max(0, buffer.duration - totalDuration);
+                noiseSource.start(now, offset);
+                noiseSource.stop(now + totalDuration);
+            }
+        } catch (error) {
+            discardFailedVoice(sources, nodes, error);
+            return;
         }
         this.trackAudioVoice(sources, nodes);
     }

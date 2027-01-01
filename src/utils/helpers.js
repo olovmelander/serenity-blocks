@@ -16,7 +16,7 @@ export function random(min, max) {
  * Seeded random number generator for deterministic randomness
  * Used for theme generation to ensure consistent visual output
  * @param {number} seed - Seed value for random generator
- * @returns {Function} Function that returns pseudo-random numbers
+ * @returns {(() => number) & { getState(): number, setState(next: number): void, seed: number }}
  */
 export function seededRandom(seed) {
     let state = Number.isFinite(Number(seed)) ? Number(seed) : 1;
@@ -89,7 +89,7 @@ export function hexToRgb(hex) {
  * @returns {string} Formatted time string
  */
 export function formatTime(ms) {
-    if (!ms || isNaN(ms)) return '00:00';
+    if (!ms || Number.isNaN(Number(ms))) return '00:00';
     const totalSeconds = Math.floor(ms / 1000);
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;

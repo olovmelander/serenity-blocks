@@ -29,21 +29,9 @@
 
 /** @typedef {import('./stillfall-puzzle.js').StillfallDefinition & { tier: number }} BankPuzzle */
 
-/** The tiers, in order, as the player sees them. */
-export const TIERS = Object.freeze([
-    { tier: 1, name: 'First light' },
-    { tier: 2, name: 'Undertow' },
-    { tier: 3, name: 'Deep fault' },
-    { tier: 4, name: 'Rift' },
-    { tier: 5, name: 'Bedrock' },
-    { tier: 6, name: 'Epicentre' },
-    { tier: 7, name: 'Aftershock' },
-    { tier: 8, name: 'Cross fault' },
-    { tier: 9, name: 'Mantle' },
-    { tier: 10, name: 'Core' },
-    { tier: 11, name: 'Uplift' },
-    { tier: 12, name: 'Pinnacle' },
-]);
+export {
+    TIERS, SOLVES_TO_OPEN_NEXT_TIER, openPuzzleIds, tierName,
+} from './puzzle-catalog.js';
 
 /** @type {readonly BankPuzzle[]} */
 export const STILLFALL_PUZZLES = Object.freeze([
@@ -2879,38 +2867,10 @@ export const STILLFALL_PUZZLES = Object.freeze([
     },
 ]);
 
-/** Puzzles solved in a tier before the next one opens. */
-export const SOLVES_TO_OPEN_NEXT_TIER = 3;
-
-/**
- * Ids of the puzzles a player can choose, given the ones they've solved.
- * @param {Iterable<string>} solvedIds
- * @param {readonly BankPuzzle[]} [bank]
- * @returns {Set<string>}
- */
-export function openPuzzleIds(solvedIds, bank = STILLFALL_PUZZLES) {
-    const solved = new Set(solvedIds);
-    const open = new Set();
-    const tiers = [...new Set(bank.map((puzzle) => puzzle.tier))].sort((a, b) => a - b);
-    for (const [index, tier] of tiers.entries()) {
-        if (index > 0) {
-            const below = bank.filter((puzzle) => puzzle.tier === tiers[index - 1]);
-            if (below.filter((puzzle) => solved.has(puzzle.id)).length < SOLVES_TO_OPEN_NEXT_TIER) break;
-        }
-        bank.filter((puzzle) => puzzle.tier === tier).forEach((puzzle) => open.add(puzzle.id));
-    }
-    return open;
-}
-
 /**
  * @param {string} id
  * @returns {BankPuzzle | null}
  */
 export function bankPuzzle(id) {
     return STILLFALL_PUZZLES.find((puzzle) => puzzle.id === id) || null;
-}
-
-/** @param {number} tier */
-export function tierName(tier) {
-    return TIERS.find((entry) => entry.tier === tier)?.name || `Tier ${tier}`;
 }

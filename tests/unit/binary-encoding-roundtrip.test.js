@@ -71,6 +71,65 @@ function appendTrailingByte(buffer, value = 0xa5) {
     return tailed.buffer;
 }
 
+describe('garbage queue deltas', () => {
+    const row = {
+        type: 'line',
+        attackerId: '1000',
+        attackSeq: 37,
+        attackId: 'r1-a37',
+        lineIndex: 1,
+        holeMask: 512,
+        variant: 'normal',
+        isLastInBurst: true,
+        ticks: 0,
+        color: '#ff1744',
+        createdSimTick: 150,
+        sourceSimTick: 140,
+        sourceLockSeq: 9,
+        applyAfterLockSeq: 11,
+    };
+
+    function snapshot(last) {
+        return makeSnapshot([makePlayer({
+            garbageEntries: [{ ...row, lineIndex: 0, isLastInBurst: false }, last],
+        })]);
+    }
+
+    it('compares the packed fields without serializing unchanged queues or their local metadata', () => {
+        const encoder = new BinaryEncoder();
+        const base = snapshot({ ...row, clearSummary: { depth: 2 } });
+        const next = snapshot({ ...row, clearSummary: { depth: 2 } });
+        const stringify = vi.spyOn(JSON, 'stringify');
+        const write = vi.spyOn(encoder, '_encodeGarbageEntry');
+        let calls;
+        try {
+            encoder.encodeDeltaSnapshot(next, base);
+            calls = stringify.mock.calls.length;
+        } finally {
+            stringify.mockRestore();
+        }
+        expect(write).not.toHaveBeenCalled();
+        expect(calls).toBe(0);
+    });
+
+    it.each([
+        ['type', 'blind'], ['attackerId', '2000'], ['attackSeq', 38], ['attackId', 'r2-a37'],
+        ['lineIndex', 2], ['holeMask', 256], ['variant', 'clean'], ['isLastInBurst', false],
+        ['ticks', 4], ['color', '#00e676'], ['createdSimTick', 151], ['sourceSimTick', 141],
+        ['sourceLockSeq', 10], ['applyAfterLockSeq', 12],
+    ])('transmits a change to only %s in the second row', (field, value) => {
+        const encoder = new BinaryEncoder();
+        const decoder = new BinaryDecoder();
+        const base = snapshot(row);
+        const next = snapshot({ ...row, [field]: value });
+        const before = decoder.decodeSnapshot(encoder.encodeSnapshot(base));
+        const full = decoder.decodeSnapshot(encoder.encodeSnapshot(next));
+        const delta = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(next, base), before);
+        expect(full.players[0].garbageEntries).not.toEqual(before.players[0].garbageEntries);
+        expect(delta.players[0].garbageEntries).toEqual(full.players[0].garbageEntries);
+    });
+});
+
 describe('snapshot packet ownership', () => {
     it('reuses one scratch buffer across full and delta packets without exposing its contents', () => {
         const encoder = new BinaryEncoder();

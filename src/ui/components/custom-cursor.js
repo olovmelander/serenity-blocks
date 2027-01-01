@@ -298,6 +298,13 @@ export class CustomCursor {
         this.mediaListeners = [];
         this.animationFrame = null;
         this.idleAnimationTimeout = null;
+        this.onAnimationFrame = (timestamp) => this.animate(timestamp);
+        this.onIdleWake = () => {
+            this.idleAnimationTimeout = null;
+            if (this.mounted && this.animationFrame === null) {
+                this.animationFrame = requestAnimationFrame(this.onAnimationFrame);
+            }
+        };
 
         this.mounted = false;
         this.pointerInsideWindow = false;
@@ -371,11 +378,11 @@ export class CustomCursor {
         if (!this.mounted && !this.container) return;
 
         this.mounted = false;
-        if (this.animationFrame) {
+        if (this.animationFrame !== null) {
             cancelAnimationFrame(this.animationFrame);
             this.animationFrame = null;
         }
-        if (this.idleAnimationTimeout) {
+        if (this.idleAnimationTimeout !== null) {
             clearTimeout(this.idleAnimationTimeout);
             this.idleAnimationTimeout = null;
         }
@@ -738,14 +745,14 @@ export class CustomCursor {
 
     scheduleAnimationFrame(forceImmediate = false) {
         if (!this.mounted) return;
-        if (this.animationFrame) return;
+        if (this.animationFrame !== null) return;
 
-        if (forceImmediate && this.idleAnimationTimeout) {
+        if (forceImmediate && this.idleAnimationTimeout !== null) {
             clearTimeout(this.idleAnimationTimeout);
             this.idleAnimationTimeout = null;
         }
 
-        if (this.idleAnimationTimeout) {
+        if (this.idleAnimationTimeout !== null) {
             return;
         }
 
@@ -755,19 +762,11 @@ export class CustomCursor {
             && (this.renderState === CURSOR_STATES.HIDDEN
                 || (this.container?.dataset.pointerActivity === 'inactive' && this.isMotionSettled()))) return;
 
-        const requestTick = () => {
-            this.animationFrame = requestAnimationFrame((nextTimestamp) => this.animate(nextTimestamp));
-        };
-
         if (forceImmediate || this.shouldUseHighFrequencyAnimation()) {
-            requestTick();
-            return;
+            this.animationFrame = requestAnimationFrame(this.onAnimationFrame);
+        } else {
+            this.idleAnimationTimeout = setTimeout(this.onIdleWake, 120);
         }
-
-        this.idleAnimationTimeout = setTimeout(() => {
-            this.idleAnimationTimeout = null;
-            requestTick();
-        }, 120);
     }
 
     resolveRenderState() {

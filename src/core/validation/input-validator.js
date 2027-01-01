@@ -1,3 +1,5 @@
+import { InputArrivalWindow } from './input-arrival-window.js';
+
 /**
  * Input Validator - Anti-Cheat System
  *
@@ -61,8 +63,7 @@ export class InputValidator {
      * Check if player is exceeding input rate limits
      */
     checkInputRate(steamId, inputType, timestamp) {
-        const now = Date.now();
-        const inputTime = timestamp || now;
+        const inputTime = timestamp || Date.now();
 
         // Get last input time
         const lastKey = `${steamId}:${inputType}`;
@@ -82,28 +83,19 @@ export class InputValidator {
             }
         }
 
-        // Track inputs in rolling window (SERVER ARRIVAL TIME)
-        // This is the true anti-spam protection
-        if (!this.inputCounts.has(steamId)) {
-            this.inputCounts.set(steamId, []);
+        // Measure arrivals on the host's monotonic clock. Clock corrections
+        // on either machine must neither extend nor reset the rate limit.
+        let arrivals = this.inputCounts.get(steamId);
+        if (!arrivals) {
+            arrivals = new InputArrivalWindow(this.RATE_LIMIT_WINDOW);
+            this.inputCounts.set(steamId, arrivals);
         }
-
-        const inputs = this.inputCounts.get(steamId);
-
-        // Remove old inputs outside the window
-        const cutoff = now - this.RATE_LIMIT_WINDOW;
-        const recentInputs = inputs.filter((t) => t > cutoff);
-
-        // Add current input arrival
-        recentInputs.push(now);
-        this.inputCounts.set(steamId, recentInputs);
-
-        // Check if too many inputs in window
-        if (recentInputs.length > this.MAX_INPUTS_PER_SECOND) {
-            console.warn(`⚠️ Player ${steamId} sent ${recentInputs.length} inputs in 1 second`);
+        const count = arrivals.record();
+        if (count > this.MAX_INPUTS_PER_SECOND) {
+            console.warn(`⚠️ Player ${steamId} sent ${count} inputs in 1 second`);
             return {
                 valid: false,
-                reason: `Too many inputs (${recentInputs.length} in 1s)`,
+                reason: `Too many inputs (${count} in 1s)`,
             };
         }
 
@@ -188,12 +180,12 @@ export class InputValidator {
    */
     getPlayerStats(steamId) {
         const history = this.inputHistory.get(steamId) || [];
-        const recentInputs = this.inputCounts.get(steamId) || [];
+        const recentInputs = this.inputCounts.get(steamId)?.recent ?? 0;
 
         return {
             totalInputs: history.length,
-            recentInputs: recentInputs.length,
-            avgInputRate: recentInputs.length, // per second
+            recentInputs,
+            avgInputRate: recentInputs, // per second
             lastInputTime: this.lastInputTime.get(steamId),
         };
     }

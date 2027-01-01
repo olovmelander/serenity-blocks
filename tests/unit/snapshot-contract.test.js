@@ -1,7 +1,8 @@
 import {
     describe, expect, it, vi,
 } from 'vitest';
-import { hydrateBinarySnapshot } from '../../src/core/network/snapshot-contract.js';
+import { BinaryDecoder, BinaryEncoder } from '../../src/core/network/binary-encoding.js';
+import { consumeBinaryDelta, hydrateBinarySnapshot } from '../../src/core/network/snapshot-contract.js';
 
 function emptyGrid() {
     return Array.from({ length: 24 }, () => Array.from({ length: 10 }, () => null));
@@ -45,6 +46,60 @@ function makePackedSnapshot() {
 }
 
 describe('binary snapshot hydration contract', () => {
+    it.each([true, false])('hands off fresh delta data and protects the keyframe (new queue %s)', (replace) => {
+        const encoder = new BinaryEncoder();
+        const decoder = new BinaryDecoder();
+        const start = makePackedSnapshot();
+        start.attackSeq = 1;
+        const [initial] = start.players;
+        const grid = emptyGrid();
+        grid[23] = Array.from({ length: 10 }, (_, x) => ({ type: x < 4 ? 'I' : 'J' }));
+        initial.interruptedClear = {
+            grid,
+            blind: structuredClone(initial.blind),
+            actions: [{ type: 'move', dir: -1 }],
+            footprint: [230, 231, 232, 233],
+            sourcePiece: 'I',
+            sequence: 9,
+            score: 200,
+            level: 3,
+            linesUntilNextLevel: 12,
+            firstLines: 1,
+        };
+        const key = decoder.decodeSnapshot(encoder.encodeSnapshot(start));
+        const saved = structuredClone(key);
+        const next = structuredClone(start);
+        const [current] = next.players;
+        if (replace) {
+            current.garbageEntries[0].holeMask = 513;
+            current.nextPieces[0] = 'Z';
+        }
+        const packet = encoder.encodeDeltaSnapshot(next, start);
+        const delta = decoder.decodeDeltaSnapshot(packet, key);
+        const [raw] = delta.players;
+        const [live] = consumeBinaryDelta(delta, key).players;
+        expect(raw.grid).toBe(key.players[0].grid);
+        expect(live.grid).not.toBe(raw.grid);
+        expect(raw.interruptedClear).toBeDefined();
+        expect(raw.interruptedClear).not.toBe(key.players[0].interruptedClear);
+        expect(live.interruptedClear).toBe(raw.interruptedClear);
+        expect(live.garbageEntries === raw.garbageEntries).toBe(replace);
+        expect(live.nextPieces === raw.nextPieces).toBe(replace);
+        const original = structuredClone(live);
+        live.garbageEntries[0].holeMask = 0;
+        live.nextPieces.pop();
+        live.interruptedClear.grid[23][0].id = 'overwritten';
+        live.interruptedClear.footprint.length = 0;
+        live.interruptedClear.actions[0].dir = 1;
+        live.interruptedClear.blind.cells[0][1] = 0;
+        expect(key).toEqual(saved);
+        const later = decoder.decodeDeltaSnapshot(packet, key);
+        expect(consumeBinaryDelta(later, key).players[0]).toEqual(original);
+        delete current.interruptedClear;
+        const finished = decoder.decodeDeltaSnapshot(encoder.encodeDeltaSnapshot(next, start), key);
+        expect(consumeBinaryDelta(finished, key).players[0].interruptedClear).toBeUndefined();
+    });
+
     it('gives empty queues independent storage without invoking the deep cloner', () => {
         const packed = makePackedSnapshot();
         packed.players[0].garbageEntries = [];
