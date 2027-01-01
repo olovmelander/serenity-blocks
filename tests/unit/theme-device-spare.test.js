@@ -12,6 +12,9 @@ import {
     primeThemeDevice,
     resetThemeDeviceSpareForTests,
 } from '../../src/rendering/theme-device-spare.js';
+import {
+    getWarmWebGpuDevice, resetWarmWebGpuDeviceForTests, warmWebGpuDevice,
+} from '../../src/rendering/webgpu-device-warm.js';
 
 /** A fake adapter/device pair: requestDevice records its descriptor; destroy() marks the device. */
 function installFakeGpu() {
@@ -261,5 +264,75 @@ describe('theme device spare', () => {
         await Promise.resolve();
         expect(getThemeDeviceSpareStats().held).toBe(false);
         expect(await injectSpareThemeDevice(fakeRenderer())).toBe(false);
+    });
+});
+
+describe('r188 device warm-up', () => {
+    afterEach(() => {
+        resetThemeDeviceSpareForTests();
+        resetWarmWebGpuDeviceForTests();
+        vi.unstubAllGlobals();
+    });
+
+    it('matches the backend feature list for both the shared device and the theme spare', async () => {
+        const { gpu, devices } = installFakeGpu();
+        const ready = warmWebGpuDevice();
+        expect(warmWebGpuDevice()).toBe(ready);
+        expect(await ready).toBe(devices[0]);
+        expect(getWarmWebGpuDevice()).toBe(devices[0]);
+        expect(gpu.requestAdapter).toHaveBeenCalledOnce();
+        expect(await primeThemeDevice()).toBe(devices[1]);
+        expect(devices[0].desc.requiredFeatures).toEqual(devices[1].desc.requiredFeatures);
+        expect(devices[0].desc.requiredFeatures).not.toContain('not-a-three-feature');
+    });
+
+    it('retries an unavailable adapter on the next visit, with no background retries', async () => {
+        const { gpu, devices } = installFakeGpu();
+        gpu.requestAdapter.mockResolvedValueOnce(null);
+        expect(await warmWebGpuDevice()).toBeNull();
+        expect(getWarmWebGpuDevice()).toBeNull();
+        expect(gpu.requestAdapter).toHaveBeenCalledOnce();
+        const retried = await warmWebGpuDevice();
+        expect(gpu.requestAdapter).toHaveBeenCalledTimes(2);
+        expect(retried).toBe(devices[0]);
+        expect(getWarmWebGpuDevice()).toBe(retried);
+    });
+
+    it('evicts the shared device even if it is lost before publication', async () => {
+        const { adapter, gpu, devices } = installFakeGpu();
+        adapter.requestDevice.mockResolvedValueOnce({ lost: Promise.resolve({ reason: 'unknown' }) });
+        expect(await warmWebGpuDevice()).toBeNull();
+        expect(getWarmWebGpuDevice()).toBeNull();
+        const retried = await warmWebGpuDevice();
+        expect(gpu.requestAdapter).toHaveBeenCalledTimes(2);
+        expect(retried).toBe(devices[0]);
+        expect(getWarmWebGpuDevice()).toBe(retried);
+    });
+
+    it('does not inject an already lost spare and primes a healthy replacement', async () => {
+        const { adapter, devices } = installFakeGpu();
+        adapter.requestDevice.mockResolvedValueOnce({ lost: Promise.resolve({ reason: 'unknown' }) });
+        expect(await primeThemeDevice()).toBeNull();
+        expect(getThemeDeviceSpareStats()).toMatchObject({ held: false, pending: false, lost: 1 });
+        const renderer = fakeRenderer();
+        expect(await primeThemeDevice()).toBe(devices[0]);
+        expect(await injectSpareThemeDevice(renderer)).toBe(true);
+        expect(renderer.backend.parameters.device).toBe(devices[0]);
+        await renderer.dispose();
+        expect(getThemeDeviceSpareStats()).toMatchObject({ lost: 1, handedOut: 1, destroyed: 1 });
+    });
+
+    it('forgets a subsequently lost shared device without mixing power preferences', async () => {
+        const { gpu } = installFakeGpu();
+        const first = await warmWebGpuDevice();
+        expect(await warmWebGpuDevice({ powerPreference: 'low-power' })).toBeNull();
+        expect(getWarmWebGpuDevice()).toBe(first);
+        first.destroy();
+        await first.lost;
+        expect(getWarmWebGpuDevice()).toBeNull();
+        const next = await warmWebGpuDevice({ powerPreference: 'low-power' });
+        expect(next).not.toBe(first);
+        expect(getWarmWebGpuDevice({ powerPreference: 'low-power' })).toBe(next);
+        expect(gpu.requestAdapter).toHaveBeenCalledTimes(2);
     });
 });

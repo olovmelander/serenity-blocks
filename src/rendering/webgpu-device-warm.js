@@ -4,19 +4,21 @@
  * WHY. `WebGPURenderer.init()` is ~97 % `navigator.gpu.requestAdapter()` +
  * `adapter.requestDevice()` — 300–430 ms of the Odyssey startup's `renderer` bucket, and the same
  * wait before any WebGPU theme's first frame. None of it depends on the mode, the scene or the
- * settings, so it can happen while the player is still looking at the menu. r185 takes an injected
+ * settings, so it can happen while the player is still looking at the menu. r188 takes an injected
  * device (`WebGPUBackend.init`: `if (parameters.device === undefined) { …requestAdapter… } else
  * { device = parameters.device }`), and only destroys the device it created itself
  * (`dispose()` guards on `parameters.device === undefined`) — so the caller owns an injected one,
  * which is exactly what lets it outlive a board and be reused on re-entry.
  *
  * The descriptor MUST match what three would have asked for, or the renderer gets a different
- * device than the code expects: `featureLevel: 'compatibility'`, every feature the adapter
- * supports (three passes all of them, and `core-features-and-limits` is what decides
+ * device than the code expects: `featureLevel: 'compatibility'`, the backend features the
+ * adapter supports (`core-features-and-limits` is what decides
  * `compatibilityMode`, i.e. whether MSAA is available), and the same `powerPreference`.
  *
  * A lost device drops out of the cache so the next caller requests a fresh one.
  */
+
+import { threeFeatureList } from './webgpu-device-features.js';
 
 /** @type {?{promise: Promise<?GPUDevice>, device: ?GPUDevice, powerPreference: string, ms: number}} */
 let warmed = null;
@@ -40,36 +42,39 @@ export function warmWebGpuDevice({ powerPreference = 'high-performance' } = {}) 
     if (warmed) return warmed.promise;
 
     const startedAt = typeof performance !== 'undefined' ? performance.now() : 0;
-    const promise = (async () => {
+    const entry = {
+        promise: null, device: null, powerPreference, ms: 0,
+    };
+    entry.promise = (async () => {
         const adapter = await navigator.gpu.requestAdapter({
             powerPreference,
             featureLevel: 'compatibility',
             xrCompatible: false,
         });
         if (!adapter) return null;
-        const requiredFeatures = [];
-        adapter.features.forEach((name) => requiredFeatures.push(name));
-        const device = await adapter.requestDevice({ requiredFeatures });
+        const device = await adapter.requestDevice({ requiredFeatures: threeFeatureList(adapter) });
         device.lost?.then(() => {
-            if (warmed?.device === device) warmed = null; // next caller requests a fresh one
+            // The loss promise may settle before we publish the device.
+            if (warmed === entry) warmed = null;
         });
         return device;
     })().then((device) => {
-        if (warmed) {
-            warmed.device = device;
-            warmed.ms = Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - startedAt);
+        if (warmed !== entry) return null;
+        if (!device) {
+            warmed = null; // no adapter this time, let a later visit try again
+            return null;
         }
+        entry.device = device;
+        entry.ms = Math.round((typeof performance !== 'undefined' ? performance.now() : 0) - startedAt);
         return device;
     }).catch((error) => {
         console.warn('[gpu] device warm failed; the renderer will request its own:', error?.message || error);
-        warmed = null;
+        if (warmed === entry) warmed = null;
         return null;
     });
 
-    warmed = {
-        promise, device: null, powerPreference, ms: 0,
-    };
-    return promise;
+    warmed = entry;
+    return entry.promise;
 }
 
 /**

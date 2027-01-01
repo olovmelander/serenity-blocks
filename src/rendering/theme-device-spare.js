@@ -38,6 +38,9 @@
  * Rollback: ?themeDeviceSpare=0 (or localStorage serenity.themeDeviceSpare=0).
  */
 import { readFlag } from '../core/flags.js';
+import { threeFeatureList } from './webgpu-device-features.js';
+
+export { THREE_GPU_FEATURES } from './webgpu-device-features.js';
 
 /** Wait after a hand-over before requesting the next spare (the incoming theme compiles meanwhile). */
 const REFILL_DELAY_MS = 4000;
@@ -69,28 +72,6 @@ function enabled() {
 }
 
 /**
- * three r188's GPUFeatureName values (src/renderers/webgpu/utils/WebGPUConstants.js, not exported
- * from 'three/webgpu'). WebGPUBackend.init requests exactly those the adapter supports; the spare
- * asks for the same set, so a theme gets the device its own init would have made.
- * tests/unit/theme-device-spare.test.js keeps this list equal to three's.
- */
-export const THREE_GPU_FEATURES = Object.freeze([
-    'core-features-and-limits', 'depth-clip-control', 'depth32float-stencil8', 'texture-compression-bc',
-    'texture-compression-bc-sliced-3d', 'texture-compression-etc2', 'texture-compression-astc',
-    'texture-compression-astc-sliced-3d', 'timestamp-query', 'indirect-first-instance', 'shader-f16',
-    'rg11b10ufloat-renderable', 'bgra8unorm-storage', 'float32-filterable', 'float32-blendable',
-    'clip-distances', 'dual-source-blending', 'subgroups', 'texture-formats-tier1', 'texture-formats-tier2',
-]);
-
-/**
- * @param {any} adapter a GPUAdapter
- * @returns {string[]} the features three would request on this adapter
- */
-function threeFeatureList(adapter) {
-    return THREE_GPU_FEATURES.filter((name) => adapter.features.has(name));
-}
-
-/**
  * Request a spare now, unless one is held or on its way.
  * @param {{ powerPreference?: string }} [options] defaults to the last theme start's
  * @returns {?Promise<any>} the spare GPUDevice (or null)
@@ -101,6 +82,7 @@ export function primeThemeDevice({ powerPreference = lastPowerPreference } = {})
     stats.requested += 1;
     /** @type {Spare} */
     const entry = { promise: /** @type {any} */ (null), device: null, powerPreference };
+    let lost = false;
     entry.promise = (async () => {
         const adapter = await gpuOf().requestAdapter({
             powerPreference,
@@ -108,15 +90,18 @@ export function primeThemeDevice({ powerPreference = lastPowerPreference } = {})
             xrCompatible: false,
         });
         if (!adapter) return null;
-        const device = await adapter.requestDevice({ requiredFeatures: /** @type {any} */ (threeFeatureList(adapter)) });
+        const device = await adapter.requestDevice({ requiredFeatures: threeFeatureList(adapter) });
         device.lost?.then(() => {
-            if (spare?.device === device) {
+            // A device can arrive already lost, before the next reaction publishes it.
+            lost = true;
+            if (spare === entry) {
                 spare = null;
                 stats.lost += 1;
             }
         });
         return device;
     })().then((device) => {
+        if (lost) return null;
         if (spare === entry) entry.device = device;
         else if (device) device.destroy(); // superseded while in flight: nobody will take it
         if (!device && spare === entry) spare = null;
