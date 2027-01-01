@@ -68,6 +68,91 @@ it('lands the last move before gravity locks, then consumes the reliable origina
     expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
 });
 
+function fastMoves(count = 3, interval = 120) {
+    seat.gameState.dropInterval = interval;
+    peer.getLocalPlayer().gameState.dropInterval = interval;
+    for (let i = 0; i < count; i++) {
+        left();
+        peer.flushInputBatch();
+    }
+    const packets = session.wire.pending.map(({ serialized }) => JSON.parse(serialized))
+        .filter((msg) => msg.msgType === MessageTypes.GAME_INPUT_BATCH);
+    return {
+        hints: packets.filter((msg) => msg.channel === 1),
+        originals: packets.filter((msg) => msg.channel === 0),
+    };
+}
+
+it('delivers three movements before a delayed reliable stream at fast gravity', () => {
+    const { hints, originals } = fastMoves();
+    expect(originals).toHaveLength(3);
+    expect(hints).toHaveLength(1);
+    const [hint] = hints;
+    expect(hint.payload.moveRun).toBe(true);
+    expect(hint.payload.inputs).toBeUndefined();
+    expect(hint.payload.dropHint.map(([seq]) => seq)).toEqual([1, 2, 3]);
+    const apply = vi.spyOn(host, 'processPlayerInput');
+    host.network.handleMockP2PMessage(originals[0]);
+    host.network.handleMockP2PMessage(hint);
+    expect(seat.lastInputSeq).toBe(3);
+    expect(seat.gameState.currentPiece.x).toBe(1);
+    host.processInputBatch('P1', hint.payload, Date.now());
+    session.wire.drain();
+    expect(apply).toHaveBeenCalledTimes(3);
+    expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+});
+
+it.each([[2, 120], [3, 121], [4, 800]])('keeps ordinary input traffic for %i moves at %i ms', (moves, ms) => {
+    const { hints, originals } = fastMoves(moves, ms);
+    expect(originals).toHaveLength(moves);
+    expect(hints).toHaveLength(0);
+});
+
+it('does not race movements when an earlier batch failed to queue', () => {
+    vi.spyOn(peer.network, 'sendP2PMessage').mockReturnValueOnce(false);
+    const { hints, originals } = fastMoves();
+    expect(originals).toHaveLength(2);
+    expect(hints).toHaveLength(0);
+});
+
+it('limits movement copies to one per piece even when an ACK advances the window', () => {
+    const { hints } = fastMoves();
+    expect(hints).toHaveLength(1);
+    peer.inputHistory.shift();
+    left();
+    peer.flushInputBatch();
+    const packets = session.wire.pending.map(({ serialized }) => JSON.parse(serialized));
+    expect(packets.filter((msg) => msg.payload?.moveRun)).toHaveLength(1);
+});
+
+it.each([
+    'short', 'gap', 'unmarked', 'drop', 'direction', 'previous', 'future', 'slow', 'life', 'epoch', 'round', 'nonce',
+])(
+    'keeps the original input stream authoritative for a %s movement copy',
+    (fault) => {
+        const { hints, originals } = fastMoves();
+        const data = hints[0].payload;
+        if (fault === 'short') data.dropHint.pop();
+        if (fault === 'gap') data.dropHint[1][0]++;
+        if (fault === 'unmarked') delete data.moveRun;
+        if (fault === 'drop') data.dropHint[2].splice(1, 2, 'drop', 'hard');
+        if (fault === 'direction') data.dropHint[2][2] = 0;
+        if (fault === 'previous') data.placement--;
+        if (fault === 'future') data.placement++;
+        if (fault === 'slow') seat.gameState.dropInterval = 121;
+        if (fault === 'life') data.life++;
+        if (fault === 'epoch') data.migrationEpoch++;
+        if (fault === 'round') data.roundGeneration++;
+        if (fault === 'nonce') data.handshakeNonce += '-stale';
+        host.processInputBatch('P1', data, Date.now());
+        expect(seat.lastInputSeq).toBe(0);
+        for (const msg of originals) host.network.handleMockP2PMessage(msg);
+        expect(seat.lastInputSeq).toBe(3);
+        expect(seat.gameState.currentPiece.x).toBe(1);
+        expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE)).toBe(0);
+    },
+);
+
 // Keep the actual serialized batches in flight. Let the test choose their
 // delivery order without stopping the game clocks or altering either ACK.
 async function inFlight(moves = 1) {
