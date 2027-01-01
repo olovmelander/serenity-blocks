@@ -236,7 +236,7 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         });
         // r185 falls back to WebGL2 by itself when WebGPU rejects; the explicit second candidate
         // covers an adapter request that hangs past the init timeout.
-        const backends = this.flags.forceWebGL ? [true] : [false, true];
+        const backends = this.flags.forceWebGL || this.forceWebGL ? [true] : [false, true];
         let renderer = null;
         let lastError = null;
         for (const forceWebGL of backends) {
@@ -267,6 +267,7 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         this.renderer = renderer;
         this.isWebGPU = renderer.backend?.isWebGPUBackend === true;
         this.isWebGL = !this.isWebGPU;
+        this.watchNodeRendererLoss();
         // The sea's reflection pass composites over the mirrored sky by alpha, so the clear must
         // be transparent; the sky dome covers every pixel of the frame itself.
         renderer.setClearColor(0x000000, 0);
@@ -717,6 +718,7 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         this.loopGeneration += 1;
         this.isAnimating = false;
         this.removeLayoutWatch();
+        this.removeRendererResilience();
         super.stop();
 
         this.clearEventUnsubscribers();
