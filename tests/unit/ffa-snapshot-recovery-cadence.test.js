@@ -15,6 +15,7 @@ function room(seats = 8) {
         roundGeneration: 1,
         migrationEpoch: 0,
         snapshotSeq: 0,
+        STATE_SYNC_RATE: 30,
         _peerLocalSimEnabled: true,
         network: {
             matchNonce: 'first',
@@ -177,6 +178,159 @@ it.each(['round', 'migration', 'session', 'seats', 'fixed tick', 'missing baseli
         if (reason === 'fixed tick') game._fixedTickEnabled = true;
         if (reason === 'missing baseline') game.network.lastKeyframeSnapshot = null;
         expect(interval()).toEqual(unpaced);
+    },
+);
+
+// Give the host six mildly delayed guests. On the next ping several of
+// them fall another full board interval behind, before a repair begins.
+function risingPressure(count, reason = '') {
+    const { game, offer, interval } = room();
+    function broadcast(elapsed) {
+        vi.advanceTimersByTime(elapsed);
+        expect(offer()).toBe(true);
+        return game.snapshotSeq;
+    }
+    function report(id, seenSnapshot) {
+        recordSnapshotReceipt(game, id, { seenSnapshot, roundGeneration: 1, viewEpoch: 0 });
+    }
+    const first = broadcast(0);
+    broadcast(200);
+    broadcast(200);
+    vi.advanceTimersByTime(150);
+    for (let i = 1; i <= 6; i++) report(`P${i}`, first);
+    const older = broadcast(150);
+    const newer = broadcast(100);
+    broadcast(200);
+    const latest = broadcast(200);
+    vi.advanceTimersByTime(350);
+    if (reason === 'disconnected') game.players.get('P6').isDisconnected = true;
+    if (reason === 'healthy') report('P7', latest);
+    if (reason === 'stale') vi.advanceTimersByTime(500);
+    for (let i = 1; i <= count; i++) {
+        report(`P${i}`, (i === 1 && reason === 'steady') ? newer : older);
+    }
+    return { game, offer, interval };
+}
+
+it('waits for the last optional slot with three worsening receipts, then keeps every keyframe', () => {
+    const { offer, interval } = risingPressure(3);
+    expect(offer(150)).toBe(true);
+    vi.advanceTimersByTime(80);
+    expect(offer(230)).toBe(false);
+    for (let i = 0; i < 6; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual(unpaced);
+});
+
+it.each(['disconnected', 'healthy', 'steady', 'stale'])(
+    'does not escalate three partial reports with insufficient evidence (%s)',
+    (reason) => {
+        const { offer } = risingPressure(3, reason);
+        expect(offer(230)).toBe(true);
+    },
+);
+
+it('drains a broad incomplete pulse, then returns to ordinary moderate pacing', () => {
+    const { interval } = risingPressure(6);
+    for (let i = 0; i < 6; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual([136]);
+});
+
+it('keeps the normal moderate slot if a seventh reply arrives before it goes out', () => {
+    const { game, offer, interval } = risingPressure(6);
+    expect(offer(68)).toBe(false);
+    recordSnapshotReceipt(game, 'P7', { seenSnapshot: game.snapshotSeq - 1, roundGeneration: 1, viewEpoch: 0 });
+    expect(interval()).toEqual([136]);
+});
+
+it('does not reserve extra time on the usual five replies or after a full pulse', () => {
+    const { interval } = risingPressure(5);
+    expect(interval()).toEqual([136]);
+});
+
+it.each(['round', 'migration', 'session'])('discards the surge on a new %s', (event) => {
+    const { game, offer, interval } = risingPressure(3);
+    expect(offer(230)).toBe(false);
+    if (event === 'round') game.roundGeneration++;
+    if (event === 'migration') game.migrationEpoch++;
+    if (event === 'session') game.network.matchNonce = 'other';
+    expect(interval()).toEqual(unpaced);
+});
+
+function smallRepair(reason = '') {
+    const { game, offer, interval } = room(4);
+    for (let n = 0; n < 5; n++) {
+        if (n) vi.advanceTimersByTime(250);
+        expect(offer()).toBe(true);
+    }
+    function report(id, seenSnapshot) {
+        recordSnapshotReceipt(game, id, { seenSnapshot, roundGeneration: 1, viewEpoch: 0 });
+    }
+    report('P3', reason === 'target severe' ? 1 : 2);
+    report('P2', reason === 'target severe' ? 2 : 1);
+    vi.advanceTimersByTime(50);
+    game.hostResyncInputBarriers = new Map([['P3', {
+        status: reason === 'ready' ? 'requirement' : 'prepare',
+        roundGeneration: reason === 'old' ? 0 : 1,
+        preparedAt: reason === 'advanced' ? 950 : 1050,
+    }]]);
+    if (reason === 'gone') game.players.get('P3').isDisconnected = true;
+    vi.advanceTimersByTime(reason === 'expired' ? 450 : 50);
+    report('P1', 1);
+    return interval;
+}
+
+it('reserves one ping for a four-player repair when both other guests report severe delay', () => {
+    const interval = smallRepair();
+    for (let i = 0; i < 4; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual(unpaced);
+});
+
+it.each(['old', 'ready', 'gone', 'advanced', 'expired', 'target severe'])(
+    'does not infer independent four-player pressure from a repair alone (%s)',
+    (reason) => {
+        expect(smallRepair(reason)()).toEqual(unpaced);
+    },
+);
+
+function concurrentRepairs(reason = '') {
+    const { game, offer, interval } = room(4);
+    for (let n = 0; n < 6; n++) {
+        if (n) vi.advanceTimersByTime(200);
+        expect(offer()).toBe(true);
+    }
+    const report = (id, seenSnapshot) => {
+        recordSnapshotReceipt(game, id, { seenSnapshot, roundGeneration: 1, viewEpoch: 0 });
+    };
+    report('P1', 3);
+    vi.advanceTimersByTime(400);
+    expect(offer()).toBe(true);
+    report('P2', reason === 'only one slow' ? 5 : 4);
+    game.hostResyncInputBarriers = new Map([
+        ['P2', { status: 'prepare', roundGeneration: 1, preparedAt: 1390 }],
+        ['P3', { status: 'prepare', roundGeneration: 1, preparedAt: 1395 }],
+    ]);
+    if (reason === 'old') game.hostResyncInputBarriers.get('P2').roundGeneration = 0;
+    if (reason === 'different guest') {
+        game.hostResyncInputBarriers.set('P1', game.hostResyncInputBarriers.get('P3'));
+        game.hostResyncInputBarriers.delete('P3');
+    }
+    if (reason === 'one ready') game.hostResyncInputBarriers.get('P3').status = 'requirement';
+    if (reason === 'gone') game.players.get('P2').isDisconnected = true;
+    vi.advanceTimersByTime(150);
+    report('P3', reason === 'no severe' ? 4 : 3);
+    return interval;
+}
+
+it('makes room for two concurrent repairs even if a third report misses the pulse', () => {
+    const interval = concurrentRepairs();
+    for (let i = 0; i < 4; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual(unpaced);
+});
+
+it.each(['old', 'one ready', 'gone', 'only one slow', 'no severe', 'different guest'])(
+    'requires two live repairs and broad worsening delay when one guest is silent (%s)',
+    (reason) => {
+        expect(concurrentRepairs(reason)()).toEqual(unpaced);
     },
 );
 

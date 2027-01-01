@@ -13,6 +13,7 @@ const EXPIRE_MS = 3100;
 // high-latency connection. Leave headroom before pacing the room.
 const BROAD_DELAY_MS = 600;
 const SEVERE_DELAY_MS = 1000;
+const PULSE_MS = 500; // Group replies from the same guest ping cycle.
 const REPAIR_PEERS = 3;
 const REPAIR_WINDOW_MS = 1000; // One guest ping interval.
 // Cadence levels allow all, three, one or zero intermediate updates per
@@ -42,13 +43,14 @@ function createWindow(game) {
         nonce: game.network.matchNonce,
         seats: game.players.size,
         history: new Float64Array(2 * HISTORY),
-        /** @type {WeakMap<object, {seq: number, at: number, age: number}>} */
+        /** @type {WeakMap<object, {seq: number, at: number, age: number, rising: boolean}>} */
         receipts: new WeakMap(),
         level: 0,
         repairUntil: 0,
         drainUntil: 0,
         recoveryUntil: 0,
         previousAge: 0,
+        moderateAt: -Infinity,
         nextSample: 0,
         expire: 0,
         release: 0,
@@ -87,25 +89,80 @@ function preparingRepairs(game, required) {
 }
 
 /**
- * A repair can start between pings, before enough guests have advanced
- * together to trigger regular pacing. Require five delayed guests out of
- * seven, with three far behind in the last ping interval. Those three
- * receipts cannot trigger a second pause without fresh feedback.
+ * @param {Record<string, any>} game
+ * @param {PressureWindow} state
+ * @param {number[]} ages Fresh delays in descending order.
+ * @param {number} now
+ */
+function needsFourPlayerDrain(game, state, ages, now) {
+    // When the third guest misses this pulse, require concurrent repairs
+    // and two slow reports, including at least one full second of delay.
+    if (ages.length === 2) {
+        if (ages[0] < SEVERE_DELAY_MS || ages[1] < 750) return false;
+        // Count only the peers actually waiting for those repairs. A
+        // different guest may also be late for reasons local to its link.
+        const barriers = game.hostResyncInputBarriers;
+        if (barriers?.size !== 2 || !preparingRepairs(game, 2)) return false;
+        for (const id of barriers.keys()) {
+            const sample = state.receipts.get(game.players.get(id));
+            if (!sample || now - sample.at >= PULSE_MS) return false;
+        }
+        return true;
+    }
+    // With one repair, require both other guests to report severe delay.
+    // The guest awaiting repair must not have advanced since the request.
+    if (ages[1] < SEVERE_DELAY_MS || ages[2] < BROAD_DELAY_MS
+        || game.hostResyncInputBarriers?.size !== 1 || !preparingRepairs(game, 1)) return false;
+    for (const [id, seat] of game.players) {
+        if (id === game.localPlayerId) continue;
+        const sample = state.receipts.get(seat);
+        const barrier = game.hostResyncInputBarriers.get(id);
+        if (!sample) return false;
+        if (barrier) {
+            if (!Number.isFinite(barrier.preparedAt) || sample.at >= barrier.preparedAt) return false;
+        } else if (sample.age < SEVERE_DELAY_MS) return false;
+    }
+    return true;
+}
+
+/**
+ * Between pings, normal pacing can miss worsening delays. Look for an
+ * incomplete pulse in a full room. Six guests must have reported delay,
+ * with at least three falling another keyframe behind since their last ping.
  * @param {Record<string, any>} game
  * @param {PressureWindow} state
  * @param {number} now
+ * @param {boolean} lastSlot
  */
-function needsRepairDrain(game, state, now) {
-    if (state.seats !== MAX_LOBBY_PLAYERS || !preparingRepairs(game, 1)) return false;
+function drainDuration(game, state, now, lastSlot) {
+    const repairing = !state.level && preparingRepairs(game, 1);
+    if (!repairing && !lastSlot && !state.level) return 0;
     let delayed = 0;
     let stalled = 0;
+    let recent = 0;
+    let rising = 0;
+    let moderate = 0;
     for (const seat of game.players.values()) {
         const sample = state.receipts.get(seat);
         if (!sample || seat.isDisconnected || now - sample.at >= FRESH_MS) continue;
         if (sample.age >= 500) delayed += 1;
         if (sample.age >= 750 && now - sample.at < REPAIR_WINDOW_MS) stalled += 1;
+        if (now - sample.at >= PULSE_MS) continue;
+        recent += 1;
+        if (sample.rising) rising += 1;
+        if (sample.age >= 750 && sample.age < SEVERE_DELAY_MS) moderate += 1;
     }
-    return delayed >= 5 && stalled >= 3;
+    if (repairing && delayed >= 5 && stalled >= REPAIR_PEERS) return REPAIR_WINDOW_MS;
+    if (delayed < 6 || rising < REPAIR_PEERS) return 0;
+    // Three reports fall short of the usual majority. Wait until just
+    // before the next keyframe in case more reports arrive in time.
+    if (!state.level && lastSlot && recent === REPAIR_PEERS) return HOLD_MS[3];
+    // Six delayed guests and a missing seventh can warrant an earlier
+    // drain. Only cover the beginning of the existing moderate interval.
+    if (state.level === 2 && recent === 6 && moderate === 6) {
+        return state.moderateAt + HOLD_MS[3] - now;
+    }
+    return 0;
 }
 
 /**
@@ -133,6 +190,11 @@ function adjust(game, state, ages, now) {
             && age >= 750 && ages[REPAIR_PEERS - 1] >= SEVERE_DELAY_MS && preparingRepairs(game, REPAIR_PEERS)) {
             state.repairUntil = now + REPAIR_WINDOW_MS;
         }
+        // A four-player room cannot reach the usual four-report escalation.
+        if (state.seats === 4 && !state.level && now >= state.drainUntil
+            && needsFourPlayerDrain(game, state, ages, now)) {
+            state.drainUntil = now + REPAIR_WINDOW_MS;
+        }
         // Later replies in this pulse can reveal a sudden backlog. They
         // may escalate it but never count as a second moderate sample.
         if (ages.length < 4 || level < 2 || level <= state.level) return;
@@ -145,6 +207,7 @@ function adjust(game, state, ages, now) {
     // Drain bursts quickly, then reopen gradually to avoid repeatedly
     // saturating a link as soon as the first fresh boards arrive.
     if (level && level >= state.level) {
+        if (level !== state.level) state.moderateAt = level === 2 ? now : -Infinity;
         state.level = level;
         state.release = now + HOLD_MS[level];
     } else if (state.level === 2 && level === 1) {
@@ -180,9 +243,10 @@ export function recordSnapshotReceipt(game, id, data) {
     const state = currentWindow(game);
     const seat = game.players.get(id);
     const seq = data.seenSnapshot;
+    const previous = seat && state?.receipts.get(seat);
     if (!state || !seat || seat.isDisconnected || data.roundGeneration !== state.round
         || data.viewEpoch !== state.epoch || !Number.isSafeInteger(seq) || seq <= 0
-        || seq <= (state.receipts.get(seat)?.seq ?? 0)) return;
+        || seq <= (previous?.seq ?? 0)) return;
     const slot = 2 * (seq % HISTORY);
     if (state.history[slot] !== seq) return;
     const now = sessionTimeMs();
@@ -190,10 +254,14 @@ export function recordSnapshotReceipt(game, id, data) {
     // fully caught up when its ping crosses that update. Only count delay
     // when at least two newer broadcasts have been offered.
     const age = game.snapshotSeq - seq >= 2 ? now - state.history[slot + 1] : 0;
-    state.receipts.set(seat, { seq, at: now, age });
+    const rising = age >= 750 && previous !== undefined && previous.age >= 500 && now - previous.at < FRESH_MS
+        && age - previous.age >= game.network.fullSnapshotIntervalMs;
+    state.receipts.set(seat, {
+        seq, at: now, age, rising,
+    });
     const withinPulse = now < state.nextSample;
     if (withinPulse && (state.level === 3 || age < 750)) return;
-    const fresh = withinPulse ? 500 : FRESH_MS;
+    const fresh = withinPulse ? PULSE_MS : FRESH_MS;
 
     const ages = [];
     for (const player of game.players.values()) {
@@ -229,16 +297,26 @@ export function shouldHoldDelta(game) {
     // Keep the keyframe and one intermediate board per interval during
     // a repair burst. A stronger response still takes precedence.
     const level = now < state.repairUntil ? Math.max(2, state.level) : state.level;
-    // Reserve one ping for the first repair only while the stream is
-    // unpaced. Keep the keyframes and leave sustained pacing independent.
-    if (!level && now >= state.drainUntil && needsRepairDrain(game, state, now)) {
-        state.drainUntil = now + REPAIR_WINDOW_MS;
+    if (!level && now >= state.drainUntil && state.seats === MAX_LOBBY_PLAYERS) {
+        const lastSlot = Boolean(lastKeyframeSnapshot) && age < interval
+            && age + 1000 / game.STATE_SYNC_RATE >= interval;
+        const duration = drainDuration(game, state, now, lastSlot);
+        if (duration) state.drainUntil = now + duration;
     }
     if (lastKeyframeSnapshot && age < interval) {
         if (now < state.drainUntil) return true;
         if (level) {
             const gap = level === 1 ? interval / 4 : interval / 2;
             if (level === 3 || Math.min(now - state.last, age) < gap) return true;
+            // Wait for the first delta that would actually be sent. A late
+            // seventh reply may complete the pulse before this slot.
+            if (level === 2 && state.seats === MAX_LOBBY_PLAYERS && now - state.moderateAt < PULSE_MS) {
+                const duration = drainDuration(game, state, now, false);
+                if (duration) {
+                    state.drainUntil = now + duration;
+                    return true;
+                }
+            }
         } else if (now < state.recoveryUntil) {
             // At 30 Hz a fixed minimum gap would round up to two ticks,
             // still allowing only three deltas. Send once per slot instead.
