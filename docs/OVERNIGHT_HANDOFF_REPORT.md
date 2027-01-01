@@ -13,6 +13,8 @@
 - 23:27 CET · The eight-player pilot cut a 1,280 ms pause to 992 ms, or 1,056 ms under matched loss. Three optional broadcasts saved 21,931 B. Baseline and candidate reruns needed due to concurrent CPU load. CI is in progress.
 - 23:34 CET · Eight-player congestion change committed in 3eb9f977. All 207 targeted tests and offline static gates passed. First 17/17 archived lost-and-blocked events reproduced on the baseline.
 - 23:50 CET · Baseline matched the previous 414 games exactly. Four timeout-sensitive files passed on a dedicated worker. During a long clear a lost heartbeat delayed a correction by 440 ms. A controlled test removed that delay. All 20 partitions and 458 protocol-specific migration, refresh and burst tests passed on the candidate.
+- 00:02 CET · Host heartbeat change 6da74f73 limited to overlapping recoveries. 1,296→944 ms on the recorded link, 864 ms with matched correction loss. 400 tests plus 20 partitions and 458 migration/refresh/burst checks passed. In 21 affected matches, long pauses 12→11. Check the two extra stale-board gaps against the full panel.
+- 00:07 CET · Production build and boot, IP and Pages checks passed. Rejected a keyframe timing experiment. The saved four-player pause fell 208 ms but remained above one second, and more late actions appeared on that link. New traces target why peers ask for corrections.
 
 ## 1 January 2027 · Three.js r188 across the game
 
