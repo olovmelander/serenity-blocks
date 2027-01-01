@@ -2,6 +2,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import { advanceFrames, startPlaying, dropAtColumn } from './helpers/session-play.js';
+import { rememberLateAttack } from '../../src/core/multiplayer/ffa/late-garbage.js';
 import { checkPeerBoardAgreement } from '../../src/core/multiplayer/ffa/peer-board-agreement.js';
 import { rotate } from '../../src/core/game.js';
 import { MessageTypes } from '../../src/core/network/message-types.js';
@@ -496,11 +497,15 @@ describe('online attack parity with independent production loops', () => {
         expect(session.wire.count(MessageTypes.GAME_STATE_RESYNC_PREPARE, (m) => m.to === 'P1')).toBe(0);
     });
 
-    async function rotateBeforeCredit(direction = 'left', atWall = false) {
+    async function rotateBeforeCredit(direction = 'left', atWall = false, announced = false) {
         session = await buildSession(vi, { peerIds: ['P1', 'P2', 'P3'] });
         const { host, peers: [peer], wire } = session;
         // Seed 102 opens O, J. Hold the drop until the peer has spawned its J.
         await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 102);
+        if (announced) {
+            host.matchConfig.garbageCancellation = 'disabled';
+            peer.matchConfig.garbageCancellation = 'disabled';
+        }
         const seat = host.players.get('P1');
         const player = peer.getLocalPlayer();
         const local = player.gameState;
@@ -514,24 +519,43 @@ describe('online attack parity with independent production loops', () => {
         // The row arrives one spawn late on the peer. On the host the O
         // drops through the two centre holes and completes the line.
         host._attackSeq = 1;
-        seat.garbageQueue.enqueue([{
+        const masks = announced ? [0b0000110000, 1] : [0b0000110000];
+        if (announced) {
+            const notice = {
+                from: host.localPlayerId,
+                data: {
+                    from: 'P2',
+                    targets: ['P1'],
+                    targetCount: 1,
+                    attackSeq: 1,
+                    attackId: 'r1-a1',
+                    roundGeneration: 1,
+                    migrationEpoch: 0,
+                    lineMasks: masks.slice(),
+                    totalLines: masks.length,
+                },
+            };
+            if (typeof announced === 'function') announced(notice);
+            rememberLateAttack(peer, notice);
+        }
+        seat.garbageQueue.enqueue(masks.map((holeMask, lineIndex) => ({
             type: 'line',
             attackerId: 'P2',
             color: host.players.get('P2').color,
             attackId: 'r1-a1',
             attackSeq: 1,
-            lineIndex: 0,
-            isLastInBurst: true,
-            holeMask: 0b0000110000,
+            lineIndex,
+            isLastInBurst: lineIndex === masks.length - 1,
+            holeMask,
             variant: 'normal',
-        }]);
+        })));
         const snapshot = () => {
             const state = structuredClone(host.buildStateSnapshot());
             state.snapshotSeq = Math.max(state.snapshotSeq, peer.snapshotSeq) + 1;
             return state;
         };
         peer.syncFromHost(snapshot());
-        expect(player.garbageQueue.getTotalLines()).toBe(1);
+        expect(player.garbageQueue.getTotalLines()).toBe(masks.length);
         wire.drain();
         await vi.advanceTimersByTimeAsync(80);
         expect(remote.lines).toBe(1);
@@ -597,6 +621,99 @@ describe('online attack parity with independent production loops', () => {
         expect(peer.network.packetStats.resyncRequestsSent).toBe(0);
     });
 
+    async function turnAndSteer(direction = 'right', distance = -2, notice = true) {
+        const setup = await rotateBeforeCredit(direction, false, notice);
+        for (let i = 0; i < Math.abs(distance); i++) {
+            setup.peer.sendInput('move', { direction: Math.sign(distance) });
+        }
+        expect(setup.peer.inputSequence).toBe(setup.view.lastInputSeq + 1 + Math.abs(distance));
+        return setup;
+    }
+
+    it.each([['right', -2], ['left', 1]])('keeps the %s turn and moves through a late clear', async (turn, x) => {
+        const {
+            host, peer, seat, player, state, local, remote, view,
+        } = await turnAndSteer(turn, x);
+        const live = local.currentPiece;
+        const read = () => [live, local.dropCounter, local.randomGenerator.getState(), peer.inputSequence];
+        const preserved = structuredClone(read());
+        const [drop, ...steering] = structuredClone(peer.inputHistory);
+        expect(drop).toMatchObject({ type: 'drop', seq: view.lastInputSeq });
+        expect(steering).toHaveLength(1 + Math.abs(x));
+        const record = vi.spyOn(peer, '_recordNetEvent');
+        peer.syncFromHost(state);
+        expect(local.boardGrid).toEqual(remote.boardGrid);
+        expect(local.score).toBe(remote.score);
+        expect(local.lines).toBe(remote.lines);
+        expect(local.lineClearCounts).toEqual(remote.lineClearCounts);
+        expect(player.garbageQueue.getTotalLines()).toBe(0);
+        expect(local.currentPiece).toBe(live);
+        expect(read()).toEqual(preserved);
+        expect(peer.inputHistory).toEqual(steering);
+        state.snapshotSeq++;
+        peer.syncFromHost(state);
+        expect(record.mock.calls.filter(([name]) => name === 'late_garbage_applied')).toHaveLength(1);
+        await advance(320);
+        expect(seat.lastInputSeq).toBe(peer.inputSequence);
+        expect(remote.currentPiece.x).toBe(live.x);
+        expect(remote.currentPiece.rotation).toBe(live.rotation);
+        dropAtColumn(peer, 6);
+        await advance(800);
+        expect(remote.piecesPlaced).toBe(3);
+        expect(remote.boardGrid).toEqual(local.boardGrid);
+        expect(remote.score).toBe(local.score);
+        expect(host._attackSeq).toBe(1);
+        expect(peer.network.packetStats.resyncRequestsSent).toBe(0);
+    });
+
+    function expectTurnRecovery({
+        peer, player, state, local,
+    }) {
+        const read = () => [
+            local.lines, local.score, local.lineClearCounts, local.linesUntilNextLevel,
+            local.boardGrid, local.lockedPieces, local.boardVersion, local.currentPiece, local.dropCounter,
+            local.randomGenerator.getState(), player.garbageQueue.entries, peer.inputHistory, peer.inputSequence,
+        ];
+        const preserved = structuredClone(read());
+        const recover = vi.spyOn(peer, '_requestResync');
+        for (let i = 0; i < 3; i++) {
+            state.snapshotSeq++;
+            expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
+        }
+        expect(recover).toHaveBeenCalledTimes(1);
+        expect(read()).toEqual(preserved);
+    }
+
+    it('requires recovery when the player steers after a kick during the clear', async () => {
+        const setup = await rotateBeforeCredit('right', true, true);
+        expect(setup.view.currentPiece.x).toBe(-1);
+        expect(setup.local.currentPiece.x).toBe(0);
+        setup.peer.sendInput('move', { direction: 1 });
+        expect(setup.local.currentPiece.x).toBe(1);
+        expectTurnRecovery(setup);
+    });
+
+    it.each([
+        ['untrusted notice', (notice) => { notice.from = 'P3'; }],
+        ['different holes', (notice) => { notice.data.lineMasks[1] = 2; }],
+        ['different attacker', (notice) => { notice.data.from = 'P3'; }],
+        ['old authority', (notice) => { notice.data.migrationEpoch++; }],
+        ['new life', null, ({ player }) => { player._respawnSeq = (player._respawnSeq || 0) + 1; }],
+        ['possible cancellation', null, ({ peer }) => { peer.matchConfig.garbageCancellation = 'full'; }],
+        ['missing command', null, ({ peer }) => { peer.inputHistory.splice(-2, 1); }],
+        ['wrong placement', null, ({ peer }) => { peer.inputHistory.at(-2).data.placement++; }],
+        ['extra turn', null, ({ peer }) => { peer.inputHistory.at(-2).type = 'rotate'; }],
+        ['changed movement', null, ({ peer }) => { peer.inputHistory.at(-1).data.direction = 1; }],
+        ['earlier ACK', null, ({ view }) => { view.lastInputSeq--; }],
+        ['different landing', null, ({ view }) => { view.currentPiece.y++; }],
+        ['different score', null, ({ view }) => { view.score += 50; }],
+        ['different grid', null, ({ view }) => { view.grid.at(-1).fill(null); }],
+    ])('requires exact recovery for steering across a late clear with %s', async (_, editNotice, change) => {
+        const setup = await turnAndSteer('right', -2, editNotice ?? true);
+        change?.(setup);
+        expectTurnRecovery(setup);
+    });
+
     it.each([
         ['missing tap', ({ peer }) => { peer.inputHistory.pop(); }],
         ['different sequence', ({ tap }) => { tap.seq++; }],
@@ -612,23 +729,9 @@ describe('online attack parity with independent production loops', () => {
         ['different cells', ({ view }) => { view.grid.at(-1)[4].type = 'L'; }],
     ])('keeps exact recovery for a late clear during a rotation with %s', async (_, change) => {
         const setup = await rotateBeforeCredit();
-        const {
-            peer, player, state, local,
-        } = setup;
+        const { peer, player } = setup;
         change({ ...setup, tap: peer.inputHistory.at(-1), row: player.garbageQueue.entries[0] });
-        const read = () => [
-            local.lines, local.score, local.lineClearCounts, local.linesUntilNextLevel,
-            local.boardGrid, local.lockedPieces, local.boardVersion, local.currentPiece, local.dropCounter,
-            local.randomGenerator.getState(), player.garbageQueue.entries, peer.inputHistory, peer.inputSequence,
-        ];
-        const before = structuredClone(read());
-        const recover = vi.spyOn(peer, '_requestResync');
-        for (let i = 0; i < 3; i++) {
-            state.snapshotSeq++;
-            expect(checkPeerBoardAgreement(peer, state, Date.now())).toBe('differ');
-        }
-        expect(recover).toHaveBeenCalledTimes(1);
-        expect(read()).toEqual(before);
+        expectTurnRecovery(setup);
     });
 
     it('declines a late clear when the pending turn needs a wall kick', async () => {
