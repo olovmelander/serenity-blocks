@@ -334,6 +334,72 @@ it.each(['old', 'one ready', 'gone', 'only one slow', 'no severe', 'different gu
     },
 );
 
+// Desktop link 1799761903, round three, relative to host time 356000.
+// All three guests fell behind, then two PREPAREs arrived between pings.
+function repairsBetweenPings(reason = '') {
+    const { game, offer, interval } = room(4);
+    const at = (ms) => vi.advanceTimersByTime(ms - performance.now());
+    for (const ms of [171, 203, 331, 600, 900]) {
+        at(ms);
+        expect(offer()).toBe(true);
+    }
+    function report(id, seenSnapshot) {
+        recordSnapshotReceipt(game, id, { seenSnapshot, roundGeneration: 1, viewEpoch: 0 });
+    }
+    at(1144);
+    report('P2', 1);
+    at(1176);
+    report('P3', 2);
+    const thirdGuestBoard = { healthy: 5, trailing: 1, tied: 2 }[reason] ?? 3;
+    if (reason !== 'missing') report('P1', thirdGuestBoard);
+    at(1304);
+    const first = { status: 'prepare', roundGeneration: 1, preparedAt: 1304 };
+    game.hostResyncInputBarriers = new Map([['P2', first]]);
+    expect(offer(100)).toBe(true);
+    at(1528);
+    game.hostResyncInputBarriers.set('P3', { ...first, preparedAt: 1528 });
+    if (reason === 'advanced') report('P2', 3);
+    if (reason === 'ready') first.status = 'requirement';
+    if (reason === 'old') first.roundGeneration = 0;
+    if (reason === 'gone') game.players.get('P1').isDisconnected = true;
+    if (reason === 'missing start') delete first.preparedAt;
+    if (reason === 'future') first.preparedAt = performance.now() + 500;
+    if (reason === 'migration') game.migrationEpoch++;
+    at(reason === 'expired' ? 1644 : 1531);
+    return { game, offer, interval };
+}
+
+it('makes room for two new repairs before the next ping and keeps every scheduled full board', () => {
+    const { offer, interval } = repairsBetweenPings();
+    expect(offer(112)).toBe(false);
+    for (let i = 0; i < 4; i++) expect(interval()).toEqual([]);
+    expect(interval()).toEqual(unpaced);
+});
+
+it('can pause when the third guest has seen the same board as the more current recipient', () => {
+    const { offer } = repairsBetweenPings('tied');
+    expect(offer(112)).toBe(false);
+});
+
+it.each([
+    'missing', 'healthy', 'expired', 'ready', 'old', 'gone', 'advanced',
+    'missing start', 'future', 'migration', 'trailing',
+])('keeps sending if a guest still needs updates or the repair evidence is incomplete (%s)', (reason) => {
+    const { offer, interval } = repairsBetweenPings(reason);
+    expect(offer(112)).toBe(true);
+    expect(interval()).toEqual(unpaced);
+});
+
+it('does not delay a missing baseline or carry the pause across a rematch', () => {
+    const { game, offer, interval } = repairsBetweenPings();
+    expect(offer(112)).toBe(false);
+    game.network.lastKeyframeSnapshot = null;
+    expect(offer(145)).toBe(true);
+    game.network.lastKeyframeSnapshot = {};
+    game.roundGeneration++;
+    expect(interval()).toEqual(unpaced);
+});
+
 it('restores five intermediate boards before resuming the full stream after sustained pressure', () => {
     const { recover, interval, pulse } = room();
     recover();

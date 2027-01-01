@@ -126,6 +126,37 @@ function needsFourPlayerDrain(game, state, ages, now) {
 }
 
 /**
+ * Both repairs can start after the last ping, leaving no new receipt to
+ * trigger adjust() until the replies are already queued. Require fresh
+ * delay from every guest and no newer receipt from either repair target.
+ * @param {Record<string, any>} game
+ * @param {PressureWindow} state
+ * @param {number} now
+ */
+function pendingPairNeedsDrain(game, state, now) {
+    const barriers = game.hostResyncInputBarriers;
+    if (barriers?.size !== 2 || !preparingRepairs(game, 2)) return false;
+    let latestRepairSeq = 0;
+    let otherSeq = 0;
+    for (const [id, seat] of game.players) {
+        if (id === game.localPlayerId) continue;
+        const sample = state.receipts.get(seat);
+        if (seat.isDisconnected || !sample || sample.age < 750 || now - sample.at >= PULSE_MS) return false;
+        const barrier = barriers.get(id);
+        if (barrier) {
+            if (!Number.isFinite(barrier.preparedAt) || barrier.preparedAt <= sample.at
+                || barrier.preparedAt > now) return false;
+            latestRepairSeq = Math.max(latestRepairSeq, sample.seq);
+        } else {
+            otherSeq = sample.seq;
+        }
+    }
+    // Only the two targets will receive a repair. Keep updating the
+    // third guest if their board is behind either target's.
+    return otherSeq >= latestRepairSeq;
+}
+
+/**
  * Between pings, normal pacing can miss worsening delays. Look for an
  * incomplete pulse in a full room. Six guests must have reported delay,
  * with at least three falling another keyframe behind since their last ping.
@@ -305,6 +336,10 @@ export function shouldHoldDelta(game) {
     }
     if (lastKeyframeSnapshot && age < interval) {
         if (now < state.drainUntil) return true;
+        if (!level && state.seats === 4 && pendingPairNeedsDrain(game, state, now)) {
+            state.drainUntil = now + REPAIR_WINDOW_MS;
+            return true;
+        }
         if (level) {
             const gap = level === 1 ? interval / 4 : interval / 2;
             if (level === 3 || Math.min(now - state.last, age) < gap) return true;
