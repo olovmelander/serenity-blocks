@@ -4,7 +4,7 @@
  */
 
 import { gpuResilience } from '../utils/gpu-context-resilience.js';
-import { initGpuLossCoordinator } from '../utils/gpu-loss-coordinator.js';
+import { initGpuLossCoordinator, registerGpuSurface } from '../utils/gpu-loss-coordinator.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { computeScenePixelRatio } from '../utils/desktop-performance-policy.js';
 import { normalizeQuality } from '../utils/quality.js';
@@ -352,6 +352,7 @@ export class BaseTheme {
                         if (retirement?.completion) await retirement.completion;
                         if (recoveryGeneration !== this.lifecycleGeneration
                             || !this.isActive || this.cleanupComplete) return;
+                        if (retirement?.restartRun) this.pendingRestartRun = retirement.restartRun;
                         await this.start(sharedRenderer, recoveryManagers);
                     };
                     recover().catch((err) => {
@@ -1586,6 +1587,43 @@ export class BaseTheme {
             });
             this._resilienceUnsubs.push(unsub);
         }
+    }
+
+    /**
+     * For node themes that rebuild with start() and honor this.forceWebGL.
+     * A lost WebGL context can return. A lost WebGPU device needs a new
+     * renderer on the compatibility backend for this theme instance.
+     */
+    watchNodeRendererLoss() {
+        const { renderer } = this;
+        const device = renderer.backend?.isWebGPUBackend ? renderer.backend.device : null;
+        this.setupRendererResilience(renderer, {
+            webgpuDevice: device,
+            onContextLost: () => {
+                // Keep the run on this retirement only. A stop before the
+                // restore event must leave the next ordinary start fresh.
+                const retirement = this._contextLostRendererDisposals.get(renderer);
+                if (retirement) retirement.restartRun = this.captureRestartRun();
+            },
+        });
+        if (!device) return;
+
+        this._resilienceUnsubs.push(registerGpuSurface(this.name, {
+            recover: async () => {
+                if (renderer !== this.renderer || !this.isActive || this.cleanupComplete) return;
+                this.forceWebGL = true;
+                if (this.isPaused) {
+                    this.rebuildPending = true;
+                    return;
+                }
+                this.pendingRestartRun = this.captureRestartRun();
+                await this.start(this.webglRenderer, {
+                    assetManager: this.assetManager,
+                    audioManager: this.audioManager,
+                    onRuntimeFailure: this.onRuntimeFailure,
+                });
+            },
+        }));
     }
 
     retireContextLostNodeRenderer(renderer) {
