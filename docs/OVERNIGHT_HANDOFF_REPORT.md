@@ -11,6 +11,7 @@
 ### Progress
 
 - 00:58 CET · The renderer switch passed 34,334 tests with one existing skip. The smaller build is undergoing a second full run and fresh-profile gameplay checks.
+- 01:08 CET · The smaller renderer at `e2428524` passed 34,335 tests and all 11 initial production entries. Three.js is now 170,323 bytes smaller than the initial switch and 89,336 bytes smaller than r187. No frame-rate claim. Testing all 63 registered themes on both software backends and investigating spare-device retirement.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
