@@ -8,6 +8,7 @@
 - The previous recovery archive verified. Fresh deterministic simulation checks passed. The baseline regression and multiplayer runs are in progress.
 - Next check the 1,264 ms pending drop, then host traffic and the remaining game modes. The full log is in `AUTONOMOUS_OPTIMIZATION_AUDIT.md`.
 - Live Steam, physical inputs, sound output and gaming-PC frame pacing remain hardware checks.
+- 22:53 CET · Committed the offline npm run test:recovery tool in b740a976. All 738 checks passed, including 576 fixed schedules with both protocols. Build, static checks and prior 384 replay comparisons passed.
 
 ## 1 January 2027 · Three.js r188 across the game
 

@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  baseline verification
-- Current item  replay 17 lost-and-blocked READY incidents, starting with 1,264 ms at 816 kbps
-- Last verified code commit  `405e2a03` from the preceding session. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  check the new baseline against the verified archive, inspect the input gate and test a pending drop
-- Remaining at 22:37 CET  9 h 23 min
+- Current phase  online recovery and baseline validation
+- Current item  test a bounded retry for unacknowledged steering followed by a hard drop
+- Last verified code commit  `b740a976`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  compare fixed delivery outcomes, stale commands and extra traffic before retaining any change
+- Remaining at 22:53 CET  9 h 06 min
 
 ### Recovery and decision log
 
@@ -28,6 +28,9 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 
 - 22:36 CET · Read repository rules and checked Git, disk and clock. Node 24.22.3, 4 CPU quota, 16 GiB memory, 8.8 GiB scratch. Verified the prior archive and signatures. Archived results include 57 pauses over 1 s, 1,699.92 s paused, p95 800 ms, p99 1,072 ms and peak 1,296 ms. Prior suite 34,611 passed, one skipped.
 - 22:37 CET · Fresh `node --single-threaded scripts/bench-offline-simulation.mjs --verify-only` exactly matched prior Standard, Infinity and cascade output. Started the 414-match baseline, three disjoint Vitest groups and CI gates. Reserved the holdout using Python random seed 20270102, four new link seeds per combination of 4/8 seats, v1/v2 and desktop/standard.
+- 22:53 CET · Checkpoint `3f750cdf` verified. Baseline on `6dfdff2c` passed types (30 s), lint:ci (268 s, pre-existing 31 errors / 2,770 warnings / 0 fatal), TS ratchet 265, architecture, lifecycle, Three.js, budgets, release, boundaries 2,695 modules / 10,244 edges, deterministic checks. Vite build 156 s under concurrent load. Entry 12 KB / main 1,235 KB static closure, main chunk 1,241,928 B, Stillfall HUD 16,969 B. Boot, IP and Pages artifact passed. Existing >1,700 kB warning. Full Vitest and fresh 414-match run in progress. Original 384 fixed deliveries matched the prior kit byte-for-byte. The new 96-match holdout is running separately with sealed seeds.
+- N01 | automated recovery | `tests/unit/online-session-recovery-replay.test.js`, package.json, README | previously relied on external replay scripts | repeatable offline verification | A | test only | SessionWire with mock transport, real v1 and v2 codecs, two default schedules per scenario and protocol | 12 quick + ESLint passed, `npm run test:recovery -- --no-cache --reporter=dot` 738/738 including 576 deliveries in 258.73 s | committed `b740a976`, clean status verified.
+- N02 | recovery | `resync-input-barrier-adapter.js` | GHigh game4x747441442 rib_4dyo_p repeated at 204944, ACK stayed 332, commands 333–336 delayed, first 633-byte READY lost, host received the second at +720, 1,264 ms pause | A | duplicate traffic, stale placements | first scratch experiment required 250 ms of identical ACKs on receipt. Target 720 ms. Reject this version. In 27 affected matches, >1 s 10→8, total 210.160→201.776 s, but peak 1,296→1,664 ms and time with boards over 1 s old 12.049→12.921 s. Next also require evidence over host time to filter queued old frames. No runtime edits yet.
 
 ## 1 January 2027 · Three.js r188 across the game
 
