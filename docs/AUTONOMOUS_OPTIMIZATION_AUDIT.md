@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  verification of gameplay entries and the hardware capture tool
-- Current item  R188-13, confirm the strict capture change against the suite, production build and all applicable gates
-- Last verified code commit  `3e30218c`
-- Next action  commit the verified capture tool, run the Extreme and portrait production matrices, then recheck entry, failure and full release gates
-- Remaining at 04:49 CET  3 h 10 min
+- Current phase  additional quality tiers and registry verification
+- Current item  run each Extreme WebGPU and portrait Minimal WebGL2 start in its own browser, with revision checks
+- Last verified code commit  `b1e282c1`
+- Next action  review any failing captures, hardware-only gaps and repeatable final proof before 07:15 CET
+- Remaining at 05:02 CET  2 h 57 min
 
 ### Scope and recovery
 
@@ -56,6 +56,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - R188-04 follow-up | Limiting Chromium to two cores still hit the 14,400 MiB whole-container guard on Sunbraid High WebGPU. Keep the hardware check. Do not retry under the same conditions.
 - R188-13 | desktop verification | `scripts/validate-all-themes.mjs`, `scripts/capture-theme-screenshots.mjs` | Tier A, low risk. No option to require the active backend or revision. The original worker also stopped to check cleanup only 250 ms into a 2.5 s crossfade. 14 false failures from 107 lifecycle checks on Chiral Gold, reproduced on both releases using the worker page functions on software WebGPU. Now wait for cleanup with a bound before revisiting. An opt-in backend check uses the real backend flags and cumulative render calls. Both canvases carry the identical webgpu suffix.
 - R188-13 in progress | Three CLI checks failed before implementation, then 126 focused tests passed. Strict checks rejected both visits to old r187 on both backends and every opposite-backend control. The worker's original 107 checks passed on r187 and r188 on both backends after waiting for retirement. A deliberately retained canvas and withheld cleanup flag still failed both checks. One r188 WebGPU return produced a heartbeat without a draw in the observation period. The new check rejected it. Three further fresh profiles passed all six visits. No increase to the render observation budget. The browser tests ran the serialized page functions in Chromium. Electron itself remains unavailable. Working files are the two capture scripts, the backend helper and two capture unit tests. Verify the suite, build and gates before committing.
+- 05:02 CET · R188-13 | `b1e282c1` | `npm run capture:themes -- --all --backend webgpu --out ../r188-gpu` and the same command with `--backend webgl2 --out ../r188-gl` for the desktop. Each list operation returned 63 entries. 126 focused tests passed. 34,382 full passes and one skip over 1,771 files, 68 s production build, unchanged renderer size, deterministic playback, lifecycle, build artifacts and CI checks passed. Lint at 31 baseline errors and 2,770 warnings. Zero issues from targeted lint. The paired browser case used 560×350 with 30 cap and High, Forest as the switching anchor, real hub selection and the worker's own lifecycle logic. Observed frame count and time in each probe are now part of the evidence.
+- R188-14 | unavailable WebGPU | `3e30218c` game code. All eight production entries used the Three r188 node renderer with a WebGL2 backend. High, 448×280, 30 cap. Four with navigator.gpu hidden, four with requestAdapter returning null. Chiral Gold, Nimbus Veil, Neon Dusk and Synthwave Sunset. No forceWebGL query. All four input checkpoints in every case kept the expected revision. No missing assets or errors. There were 13 driver notices and 7 Three.js fallback notices. These tests simulated unavailable APIs. Hardware recovery is still open.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm

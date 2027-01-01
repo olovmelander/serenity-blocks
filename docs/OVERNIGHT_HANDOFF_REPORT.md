@@ -23,6 +23,7 @@
 - 04:14 CET · `a2bc9550` releases the startup transition's five retired canvases and backends in a five-pass stress check. The intro retained its device and returned successfully in portrait. 34,369 full passes with one skip. Summer's earlier preload timeout passed in isolation.
 - 04:32 CET · `3e30218c` resolves overlapping calls in the legacy WebGL portal and frees its meshes. The High production sweep reached play with 63/63 WebGL2 themes and 62/63 WebGPU themes. Sunbraid High WebGPU remains a hardware check. 34,374 tests passed with one skip.
 - 04:49 CET · 10/10 mode checks passed across both backends, including Stillfall, Infinity, local controls and Serenity. The new optional capture checks caught both stale builds and a missing draw. The desktop tool now checks cleanup when the transition finishes. Its full verification is running. Last verified game code remains `3e30218c`.
+- 05:02 CET · `b1e282c1` adds strict renderer and revision checks to desktop captures. 34,382 tests passed with one skip. All eight additional forced API-unavailability cases played through WebGL2 without an explicit renderer override. Extreme WebGPU and portrait WebGL2 checks are underway.
 
 ## 30 December 2026 · Single-player and local modes
 
