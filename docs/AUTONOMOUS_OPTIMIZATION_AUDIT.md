@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  live game recovery on both r188 backends
-- Current item  restore three themes that stayed frozen after losing a rendering context
-- Last verified code commit  `e16e39c2`
-- Next action  exercise the same fault and input on both paths for all three and compare the playground images
-- Remaining at 03:24 CET  4 h 35 min
+- Current phase  full High registry, forced loss and additional renderer owners
+- Current item  complete remaining WebGL2 entries and exercise startup, transitions, other modes and alternate quality branches
+- Last verified code commit  `7b202c80`
+- Next action  finish the High controls and compare exceptions with r187, then verify the intro, warp, menu and live mode switches
+- Remaining at 03:44 CET  4 h 15 min
 
 ### Scope and recovery
 
@@ -43,6 +43,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - 03:24 CET · R188-08 | Odyssey charm icons | `e16e39c2` | `OdysseyCharmIconStage._init` now sends a late renderer through the usual awaited retirement, including on failure. All three red cases now pass, 166 targeted tests passed. Twelve real cancelled starts on the shared device retained zero of 12 canvases or renderer backends. Three's device-loss promise still holds 12 cleared renderer objects until loss. The queue worked afterward. The eight WebGL2 controls still retained zero. Three normal startup, state, motion, release and teardown cycles per backend worked. All four before/after screenshots at 1× and 2× were byte-identical. 34,352 full passes, one existing skip, build 77 s and checks green.
 - R188-09 | live background recovery | `BaseTheme` and Nimbus Veil, Neon Dusk and Synthwave Sunset | Six production failures across both backends. No fresh renderer after 94 s following loss. The active renderer remained lost. Nimbus Veil also failed on both r187 controls. All three have the same explicit backend ladder but do not monitor for loss. Tier B, medium risk. Opt in to the existing coordinator and the WebGL restart with the current run. Verify parked, retired, replaced and active surfaces on both paths. No shader or effect changes. The Chrome DevTools MCP was unavailable. Direct Chrome DevTools Protocol captures after the playground ready flag were clean for all six at t=8, seed 11953, High, 640×360. The normal image still needs a physical GPU comparison.
 - Controls | `WEBGL_lose_context` and its real restore event, or deliberate WebGPU destruction with the reason mapped to unknown in the test browser. Chiral Gold, Parhelion and Black Hole all recovered on both paths, detached the old canvas, kept the same game state and took both directions and a hard drop. Three reports the requested loss as an error. On Black Hole the pending timestamp read also logged the upstream mapAsync cancellation on destruction. No claim that this forced cancellation is silent.
+- 03:44 CET · R188-09 | `7b202c80` | `BaseTheme.watchNodeRendererLoss` joins the existing loss coordinator, remembers the run for a context restart, defers parked recovery to the manager and moves the affected instance to WebGL2 if its device is gone. Nimbus Veil, Neon Dusk and Synthwave Sunset opt in when they accept a renderer and unsubscribe before shutdown. Tier B, independently reversible with `git revert 7b202c80`. No shader or effect changes. The twelve new tests failed before and passed after, including cancellation before restore, active and parked loss and a deliberate shutdown. The related set passed 377/377. 34,364 full passes and one skip across 1,769 files. Build 70 s, static and output gates passed.
+- R188-09 browser proof | Six of six production cases failed to replace a lost renderer within 94 seconds before this fix. Afterward all six drew new frames, detached the old canvas, preserved the same state object, level, score and High setting, advanced each theme clock and accepted left, right and hard drop. 448×280, 30 cap. Each reported exactly the injected Three.js loss error and no additional error. The initial six isolated playground images showed the expected scenes. Repeated with `?hud=0`, each of the six fixed-frame screenshots matched its before image byte for byte. Inspected the six recovered game images too. Room remains for platform-specific adapter behavior. On hardware use the WebGL extension steps in the handoff, never force a driver reset.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
