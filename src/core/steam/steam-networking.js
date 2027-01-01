@@ -968,26 +968,17 @@ export class SteamNetworking {
                 // receiver. Without lastInputSeq the peer can't prune its input
                 // history → it replays its whole history onto the board (glitches);
                 // without roundGeneration a stale snapshot can clobber the next round.
-                /** @type {Record<string, number>} */
-                const acks = {};
-                /** @type {number[]} */
-                const positionalAcks = [];
-                if (Array.isArray(data?.players)) {
-                    for (const p of data.players) {
-                        if (p && p.steamId != null && p.lastInputSeq != null) {
-                            acks[p.steamId] = p.lastInputSeq;
-                        }
-                        if (useRawSnapshotV2) {
-                            if (!Number.isInteger(p?.lastInputSeq)
-                                || p.lastInputSeq < 0
-                                || p.lastInputSeq > 0xffff_ffff) {
-                                throw new RangeError('Protocol-v2 snapshots require one uint32 ACK per player');
-                            }
-                            positionalAcks.push(p.lastInputSeq);
-                        }
-                    }
-                }
+                const players = Array.isArray(data?.players) ? data.players : [];
                 if (useRawSnapshotV2) {
+                    const positionalAcks = [];
+                    for (const p of players) {
+                        if (!Number.isInteger(p?.lastInputSeq)
+                            || p.lastInputSeq < 0
+                            || p.lastInputSeq > 0xffff_ffff) {
+                            throw new RangeError('Protocol-v2 snapshots require one uint32 ACK per player');
+                        }
+                        positionalAcks.push(p.lastInputSeq);
+                    }
                     if (!this.matchNonce) {
                         throw new Error('Protocol-v2 snapshot session nonce is not bound');
                     }
@@ -1009,6 +1000,11 @@ export class SteamNetworking {
                     isRawSnapshot = true;
                     rawSnapshotKind = usedDelta ? 'delta' : 'keyframe';
                 } else {
+                    /** @type {Record<string, number>} */
+                    const acks = {};
+                    for (const p of players) {
+                        if (p?.steamId != null && p.lastInputSeq != null) acks[p.steamId] = p.lastInputSeq;
+                    }
                     encodedData = /** @satisfies {BinarySnapshotWrapperV7} */ ({
                         _binary: true,
                         _delta: usedDelta,
@@ -1058,38 +1054,31 @@ export class SteamNetworking {
         const isKeyframe = isRawSnapshot
             ? rawSnapshotKind === 'keyframe'
             : binaryPayload?._delta === false;
-        const skipPeers = options.skipPeers instanceof Set
-            ? options.skipPeers
-            : new Set(Array.isArray(options.skipPeers) ? options.skipPeers : []);
+        const skipPeers = Array.isArray(options.skipPeers) ? new Set(options.skipPeers) : options.skipPeers;
+
+        // Delivery metadata belongs to the encoded packet. Each peer keeps
+        // its own pending slot, timer and sequence, even on a delayed send.
+        const sendOptions = {
+            channel: isKeyframe ? 0 : 1,
+            delivery: isKeyframe ? 'reliable' : 'unreliable_no_delay',
+            isBinary,
+            rawSnapshot: isRawSnapshot,
+            snapshotKind: rawSnapshotKind,
+            snapshotPayloadBytes,
+        };
 
         this.connectedPeers.forEach((peerInfo, steamId) => {
             // A throttled delta still refers to the previous keyframe. It
             // must not follow its replacement or interrupt a resync download.
-            const skip = skipPeers.has(steamId) || !this.acceptedProtocolPeers.has(steamId);
+            const skip = skipPeers?.has(steamId) || !this.acceptedProtocolPeers.has(steamId);
             if (isKeyframe || skip) this._cancelQueuedSnapshot(steamId);
             if (skip) return;
             if (isBinary) {
                 if (isKeyframe) this.packetStats.keyframesSent += 1;
                 else this.packetStats.deltasSent += 1;
             }
-            const sendOptions = {
-                isBinary,
-                rawSnapshot: isRawSnapshot,
-                snapshotKind: rawSnapshotKind,
-                snapshotPayloadBytes,
-            };
-            if (isKeyframe) {
-                this._sendMessage(steamId, messageType, encodedData, {
-                    channel: 0,
-                    delivery: 'reliable',
-                    ...sendOptions,
-                });
-            } else {
-                this._queueSnapshot(steamId, messageType, encodedData, {
-                    ...options,
-                    ...sendOptions,
-                });
-            }
+            if (isKeyframe) this._sendMessage(steamId, messageType, encodedData, sendOptions);
+            else this._queueSnapshot(steamId, messageType, encodedData, sendOptions);
         });
     }
 
@@ -2296,7 +2285,7 @@ export class SteamNetworking {
      * - Adaptive throttling: 30Hz → 20Hz → 10Hz based on drop rate
      * - Restore to 30Hz when queue stabilizes
      */
-    _queueSnapshot(steamId, messageType, data, options = {}) {
+    _queueSnapshot(steamId, messageType, data, options = { channel: 1, delivery: 'unreliable_no_delay' }) {
         const now = sessionTimeMs();
         const state = this.outgoingSnapshotState.get(steamId) || {
             pending: null,
@@ -2316,11 +2305,7 @@ export class SteamNetworking {
 
         // Check if we can send immediately
         if (elapsed >= state.minInterval && !state.timer) {
-            this._sendMessage(steamId, messageType, data, {
-                channel: 1,
-                delivery: 'unreliable_no_delay',
-                ...options,
-            });
+            this._sendMessage(steamId, messageType, data, options);
             state.lastSendAt = now;
             state.totalSent++;
             state.sentThisWindow = (state.sentThisWindow || 0) + 1;
@@ -2346,11 +2331,7 @@ export class SteamNetworking {
                             steamId,
                             state.pending.msgType,
                             state.pending.payload,
-                            {
-                                channel: 1,
-                                delivery: 'unreliable_no_delay',
-                                ...state.pending.options,
-                            },
+                            state.pending.options,
                         );
                         state.lastSendAt = sessionTimeMs();
                         state.totalSent++;

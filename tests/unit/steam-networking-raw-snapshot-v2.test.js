@@ -287,6 +287,37 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
         expect(host.packetStats.sendFailures).toBe(0);
     });
 
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('shares packet options without sharing peer queues on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, version);
+        host.connectedPeers.set('P2', { steamId: 'P2' });
+        host.seedNegotiatedProtocolPeers(['P2']);
+        const send = vi.spyOn(host, '_sendMessage');
+        const type = MessageTypes.GAME_STATE_FULL;
+        const emit = (tick, options) => host.broadcastSnapshot(type, makeSnapshot({ tick }), options);
+        emit(10);
+        expect(send.mock.calls[0][3]).toBe(send.mock.calls[1][3]);
+        expect(send.mock.calls[0][3]).toMatchObject({ channel: 0, delivery: 'reliable' });
+        send.mockClear();
+        emit(11, { skipPeers: ['P2'] });
+        emit(12);
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send.mock.calls[0][0]).toBe(PEER_ID);
+        expect(send.mock.calls[1][0]).toBe('P2');
+        const options = send.mock.calls[1][3];
+        expect(options).toMatchObject({ channel: 1, delivery: 'unreliable_no_delay' });
+        expect(vi.getTimerCount()).toBe(1);
+        vi.advanceTimersByTime(35);
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(send.mock.lastCall[0]).toBe(PEER_ID);
+        expect(send.mock.lastCall[3]).toBe(options);
+        expect(send.mock.lastCall[2]).toBe(send.mock.calls[1][2]);
+        emit(13, { skipPeers: new Set([PEER_ID]) });
+        expect(send.mock.lastCall[0]).toBe('P2');
+        expect(send.mock.lastCall[3]).not.toBe(options);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it.each([PROTOCOL_V1, PROTOCOL_V2])('drops a queued delta superseded by a keyframe on %s', (version) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         const host = makeHost(HOST_ID, version);
@@ -358,6 +389,59 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
             },
             snapshotPayloadBytesSent: { count: 2, p50: delta.body.byteLength },
         });
+    });
+
+    it('sustains four-player board refresh through large bursts and lost intermediate updates', () => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, PROTOCOL_V1);
+        const peer = makePeer(PROTOCOL_V1);
+        const received = [];
+        peer.on(MessageTypes.GAME_STATE_FULL, ({ data }) => received.push(data));
+        host.connectedPeers.set('P2', { steamId: 'P2' });
+        host.connectedPeers.set('P3', { steamId: 'P3' });
+        host.seedNegotiatedProtocolPeers(['P2', 'P3']);
+        const send = host.broadcastChannel.postMessage;
+        const offer = (tick, burst = false) => {
+            const state = makeSnapshot({ tick, hostScore: tick, peerAck: tick });
+            state.players.push(makePlayer('P2', tick), makePlayer('P3', tick));
+            if (burst) {
+                for (const p of state.players) {
+                    for (let row = 16; row < 24; row++) {
+                        for (let x = 0; x < 9; x++) {
+                            p.grid[row][x] = { type: 'garbage', color: x % 2 ? '#f00f00' : '#00c0ff' };
+                        }
+                    }
+                }
+            }
+            send.mockClear();
+            host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state, { maxWrappedDeltaBytes: 480 });
+            vi.advanceTimersByTime(34);
+            return send.mock.calls.map(([packet]) => packet);
+        };
+        for (let tick = 8; tick <= 256; tick += 8) {
+            const keyframes = offer(tick);
+            expect(keyframes.map((m) => m.channel)).toEqual([0, 0, 0]);
+            peer.handleMockP2PMessage(structuredClone(keyframes[0]));
+            expect(received.at(-1).tick).toBe(tick);
+            for (let slot = 1; slot < 8; slot++) {
+                const burst = slot >= 2 && slot <= 5;
+                const updates = offer(tick + slot, burst);
+                if (burst) {
+                    expect(updates).toHaveLength(0);
+                    continue;
+                }
+                expect(updates.map((m) => m.channel)).toEqual([1, 1, 1]);
+                if (slot !== 7) continue; // Lose both earlier deltas.
+                peer.handleMockP2PMessage(structuredClone(updates[0]));
+                const latest = received.at(-1);
+                expect(latest.tick).toBe(tick + slot);
+                expect(latest.players[0].score).toBe(tick + slot);
+                expect(latest.players[1].lastInputSeq).toBe(tick + slot);
+            }
+        }
+        expect(received).toHaveLength(64);
+        expect(host.packetStats.sendFailures).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it.each([PROTOCOL_V1, PROTOCOL_V2])('hands off only fresh delta boards on %s', (version) => {
