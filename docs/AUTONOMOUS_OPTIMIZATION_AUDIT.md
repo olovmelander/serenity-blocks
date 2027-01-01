@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  final candidate verification
-- Current item  Wolfhour startup and hidden-switch validation on r188
-- Last verified code commit  `900f8e91`
-- Next action  finish the paired return checks, full suite, gates and physical-hardware handoff
-- Remaining at 06:58 CET  1 h 01 min
+- Current phase  final verification and handoff, starting 07:13 CET
+- Current item  verify final code, shader diagnostics, built game and report, no new features
+- Last verified code commit  `9fb6efcd`
+- Next action  finish the two test partitions, rerun the gates and isolated production build and assemble the evidence
+- Remaining at 07:14 CET  0 h 45 min
 
 ### Scope and recovery
 
@@ -70,6 +70,9 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - 06:58 CET · R188-18 in progress | First candidate removed the entire detached scene sweep. High fell from 76 to 52 requests (two synchronous in either case) and Minimal stayed at 24. Three real visits worked on both backends. Both isolated pictures matched exactly. No invalid requests remained but three of five strict WebGPU return visits missed the draw observation. The second candidate also prepares the configured scene pass on hidden WebGPU loads and joins it to the existing compute work. The old 3 s race only stopped waiting. Two initial red regressions and two more red hidden-pass tests now pass. 372 focused passes total. No new lint issues.
 - R188-18 diagnostics | Golden Forest repeated separately on the first candidate. One WebGPU initialization timeout after 5,500 ms used the configured WebGL2 fallback. Two other trials passed on WebGPU. Keep both that fallback and the earlier missed draw in the report. No timeout or driver setting changed.
 - Recovery | The environment went offline at about 06:50 and came back at 06:54. The branch, work in progress, durable baseline logs, shader summaries, registry measurements and initial screenshots survived. The temporary builds and detailed browser and compiler traces in shared memory did not. The 46 s pre-interruption build and its first clean Wolfhour case are documented in the saved logs. Rebuilt in 42 s, post-build checks passed. Five new strict Wolfhour runs had zero errors. Three passed both visits. Two return observations each spanned a single animation frame and missed the strict draw requirement. A matched pre-fix control is running. No change to the deadline or observation criteria. Working files pending commit are Wolfhour's startup logic and its new lifetime tests.
+- 07:14 CET · R188-18 | Wolfhour | `9fb6efcd` | Tier B, medium risk. Unowned bare scene precompilation was racing disposal. Normal startup uses the existing parked-effect warm and normal renderer. Hidden WebGPU warm-up now uses the configured pass's own compileAsync concurrently with compute preparation. Scene creation waits for both. Rejection leaves normal drawing available. Retain the manager's enclosing lifecycle limit. This does not add a cancellation API to Three. No shader changes. Reversible alone with `git revert 9fb6efcd`.
+- Matched after recovery | Rebuilt both versions in isolation. Five fresh profiles per version, same launch and renderer probes, 560×350 High, 30 cap, seed 11953, Wolfhour through Forest and back. Pre-fix `900f8e91` sent 85 invalid requests after device destruction (23/8/23/23/8), all five runs affected. `9fb6efcd` sent zero, zero errors or warnings. Median GPU render-pipeline requests across the complete sequence fell 322 → 255 (67 fewer, 20.8%). This is a work count, not a timing gain. Both versions passed the original lifecycle checks in all five runs and both had 8/10 strict draws. Two returns each had no draw within the observation. The updated misses got one animation frame spanning 1,441 and 1,263 ms. The two control misses got one and two. No changes to the check. True frame pacing remains unknown. Handheld and physical GPU testing still required.
+- The first attempt at the control build used the candidate root. A path assertion stopped the run. The separate control was rebuilt from the `900f8e91` game source, with its own Vite root. Each isolated Wolfhour image at t=8 matched its pre-fix peer byte for byte with no console messages. Reviewed the live image from the last missed observation and both fixed-time scenes. Seven new unit tests, 372 related passes, 34,392 full passes across 1,773 files, one existing skip. Type checking, architecture, lifecycle, boundaries, CI lint, replay digests and production artifacts passed. Two pre-existing max-line warnings in this source. Starting the final independent run without changing the observation thresholds.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 

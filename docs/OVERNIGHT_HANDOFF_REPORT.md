@@ -28,6 +28,7 @@
 - 06:18 CET · `900f8e91` fixes the device-free shader builds. All 3,276 WebGPU modules and 1,719 linked WebGL2 programs passed in Chromium, including Sunbraid shader cases at six tiers. The full suite passed 34,385 tests with one skip. A concurrent build hit the memory limit. The isolated build and artifact checks passed.
 - 06:38 CET · Five visits per theme and backend, 54 clean shutdowns and 18 recoveries. A strict hub switch found Wolfhour issuing requests on a destroyed GPU device on r187 and r188. Both isolated images were clean. Investigating the extra scene compiler. Last verified code `900f8e91`.
 - 06:58 CET · The temporary machine restarted. Work and logs survived, temporary browser images and shader traces were partly lost. Production rebuilt successfully. The new Wolfhour candidate has no invalid requests in five WebGPU runs. Two of the five return observations missed a draw. Comparing controls before sign-off.
+- 07:14 CET · `9fb6efcd` stopped all 85 invalid Wolfhour pipeline requests across five matched switches. Median total requests fell 322 → 255. Both versions showed draws in 8/10 short observations. Two playground images matched exactly. Pre-commit results were 34,392 passes and one skip. Final verification started at 07:13 CET.
 
 ## 31 December 2026 · Host upload pressure in eight-player rooms
 
