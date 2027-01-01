@@ -7,7 +7,9 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
-import { initAscentSkyRenderer, releaseAscentSkyRenderer } from '../../src/ui/infinity/ascent/ascent-sky-stage.js';
+import {
+    AscentSkyStage, initAscentSkyRenderer, releaseAscentSkyRenderer,
+} from '../../src/ui/infinity/ascent/ascent-sky-stage.js';
 import { resetWarmWebGpuDeviceForTests } from '../../src/rendering/webgpu-device-warm.js';
 
 /** A renderer that does to its device what three does: takes its one error handler at init. */
@@ -138,5 +140,70 @@ describe('the look-around sky\'s renderer and the session\'s GPU device', () => 
             expect(() => renderer.onError({})).not.toThrow();
         }
         await expect(releaseAscentSkyRenderer(null)).resolves.toBeUndefined();
+    });
+});
+
+describe('Infinity sky device loss subscriptions', () => {
+    function attach(device) {
+        const canvas = Object.assign(new EventTarget(), { remove: vi.fn() });
+        const dispose = vi.fn().mockResolvedValue(undefined);
+        const stage = new AscentSkyStage();
+        const render = { domElement: canvas, backend: { device }, dispose };
+        stage.renderer = render;
+        stage._useCss = vi.fn();
+        stage._watchRenderer(render);
+        return { stage, canvas, dispose };
+    }
+
+    it('shares one loss reaction across visits and retires only live owners on loss', async () => {
+        const loss = Promise.withResolvers();
+        const then = vi.spyOn(loss.promise, 'then');
+        const device = { lost: loss.promise };
+        for (let i = 0; i < 50; i++) {
+            const { stage } = attach(device);
+            stage.dispose();
+            expect(stage._unsubscribeLoss).toBeNull();
+        }
+        const first = attach(device);
+        const second = attach(device);
+        expect(then).toHaveBeenCalledOnce();
+        loss.resolve({ reason: 'unknown' });
+        await settle();
+        for (const { stage, dispose, canvas } of [first, second]) {
+            expect(dispose).toHaveBeenCalledOnce();
+            expect(canvas.remove).toHaveBeenCalledOnce();
+            expect(stage.renderer).toBeNull();
+            expect(stage._useCss).toHaveBeenCalledOnce();
+            expect(stage._unsubscribeLoss).toBeNull();
+            stage.dispose();
+        }
+        then.mockRestore();
+    });
+
+    it('still receives loss if a sky finishes initialization after the shared device failed', async () => {
+        const device = { lost: Promise.resolve({ reason: 'unknown' }) };
+        const first = attach(device);
+        await settle();
+        const late = attach(device);
+        await settle();
+        expect(first.stage._useCss).toHaveBeenCalledOnce();
+        expect(late.stage._useCss).toHaveBeenCalledOnce();
+        first.stage.dispose();
+        late.stage.dispose();
+    });
+
+    it('detaches a stopped WebGL canvas and handles loss once on the current one', async () => {
+        const first = attach(null);
+        first.stage.dispose();
+        const active = attach(null);
+        const event = () => new Event('webglcontextlost', { cancelable: true });
+        expect(first.canvas.dispatchEvent(event())).toBe(true);
+        expect(active.canvas.dispatchEvent(event())).toBe(false);
+        expect(active.canvas.dispatchEvent(event())).toBe(true);
+        await settle();
+        expect(first.stage._useCss).not.toHaveBeenCalled();
+        expect(active.stage._useCss).toHaveBeenCalledOnce();
+        expect(active.dispose).toHaveBeenCalledOnce();
+        active.stage.dispose();
     });
 });
