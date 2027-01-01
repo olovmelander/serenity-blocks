@@ -883,7 +883,7 @@ export class SteamNetworking {
     /**
      * @param {string} messageType
      * @param {StateSnapshot} data
-     * @param {{skipPeers?: Set<string>|string[], preferDelta?: boolean, holdDelta?: boolean}} [options]
+     * @param {{skipPeers?: Set<string>|string[], preferDelta?: boolean, holdDelta?: boolean, maxWrappedDeltaBytes?: number}} [options]
      * @param {(() => StateSnapshot)|null} [prepareJson] Complete the JSON snapshot synchronously before queuing.
      */
     broadcastSnapshot(messageType, data, options = {}, prepareJson = null) {
@@ -936,7 +936,7 @@ export class SteamNetworking {
                     if (options.holdDelta && canEncodeDeltaSnapshot(data, this.lastKeyframeSnapshot)) {
                         // A newer delta needs only the keyframe. Don't encode
                         // this one or let a stale timer send an even older one.
-                        for (const id of this.outgoingSnapshotState.keys()) this._cancelQueuedSnapshot(id);
+                        this._cancelQueuedDeltas();
                         return;
                     }
                     // Delta relative to the last KEYFRAME (not the previous broadcast).
@@ -953,6 +953,14 @@ export class SteamNetworking {
                 }
 
                 snapshotPayloadBytes = binaryBuffer.byteLength;
+                // Steam promotes oversized unreliable sends to reliable.
+                // A replaceable delta would then block repairs behind its
+                // retransmissions. Decide once, before base64 and fan-out.
+                if (usedDelta && !useRawSnapshotV2 && options.maxWrappedDeltaBytes !== undefined
+                    && snapshotPayloadBytes > options.maxWrappedDeltaBytes) {
+                    this._cancelQueuedDeltas();
+                    return;
+                }
 
                 // Convert to base64 for JSON transport
                 // The binary codec does NOT serialize lastInputSeq or roundGeneration.
@@ -1385,6 +1393,10 @@ export class SteamNetworking {
         if (!fromSteamId || !snapshot || typeof snapshot !== 'object') return;
         this.incomingSnapshotBaselines.set(fromSteamId, snapshot);
         this.undecodableDeltaRuns.delete(fromSteamId);
+    }
+
+    _cancelQueuedDeltas() {
+        for (const id of this.outgoingSnapshotState.keys()) this._cancelQueuedSnapshot(id);
     }
 
     _cancelQueuedSnapshot(steamId) {

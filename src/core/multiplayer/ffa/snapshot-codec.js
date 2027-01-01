@@ -17,7 +17,7 @@
 import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
 import { preferDeltaDuringReplay } from './resync-input-barrier.js';
-import { shouldHoldDelta } from './snapshot-pressure.js';
+import { limitWrappedDeltas, shouldHoldDelta } from './snapshot-pressure.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { captureBlindSnapshot } from '../../blind.js';
@@ -257,6 +257,10 @@ export function broadcastStateSnapshot(game) {
     const skipPeers = game._getDownloadJoinBlockedPeers();
     const options = {};
     if (shouldHoldDelta(game)) options.holdDelta = true;
+    // Four active seats fan out three copies. Keep 560 bytes of Steam's
+    // 1,200-byte unreliable budget for the v1 envelope and four Steam-ID
+    // ACKs. The other 640 base64 characters carry 480 packed bytes.
+    if (limitWrappedDeltas(game)) options.maxWrappedDeltaBytes = 480;
     if (skipPeers.size) options.skipPeers = skipPeers;
     if (preferDeltaDuringReplay(game)) options.preferDelta = true;
     const prepareJson = gridOnly ? () => ({

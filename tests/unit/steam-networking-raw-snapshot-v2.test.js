@@ -206,6 +206,79 @@ describe('SteamNetworking protocol-v2 raw snapshot lane', () => {
         expect(host.packetStats.sendFailures).toBe(0);
     });
 
+    it('omits a large wrapped delta before base64 and clears older queued work without moving the baseline', () => {
+        vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+        const host = makeHost(HOST_ID, PROTOCOL_V1);
+        const send = (tick) => host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, makeSnapshot({ tick }), {
+            maxWrappedDeltaBytes: 480,
+        });
+        send(10);
+        const encode = vi.spyOn(host.binaryEncoder, 'encodeDeltaSnapshot');
+        const base64 = vi.spyOn(host, '_arrayBufferToBase64');
+        vi.advanceTimersByTime(60);
+        encode.mockReturnValueOnce(new ArrayBuffer(480));
+        send(11);
+        send(12);
+        expect(vi.getTimerCount()).toBe(1);
+        encode.mockReturnValueOnce(new ArrayBuffer(481));
+        send(13);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(base64).toHaveBeenCalledTimes(2);
+        expect(host.lastKeyframeSnapshot.tick).toBe(10);
+        expect(host.packetStats.deltasSent).toBe(2);
+
+        vi.advanceTimersByTime(60);
+        send(14);
+        expect(encode.mock.lastCall[1].tick).toBe(10);
+        expect(host.broadcastChannel.postMessage.mock.lastCall[0].payload._delta).toBe(true);
+        vi.advanceTimersByTime(130);
+        send(15);
+        expect(host.lastKeyframeSnapshot.tick).toBe(15);
+        expect(host.packetStats.keyframesSent).toBe(2);
+        expect(host.packetStats.sendFailures).toBe(0);
+    });
+
+    it('keeps the largest budgeted update below the unreliable limit with four Steam IDs', () => {
+        vi.useFakeTimers({ toFake: ['performance'] });
+        const ids = Array.from({ length: 4 }, (_, i) => `7656119999999999${i}`);
+        const host = makeHost(ids[0], PROTOCOL_V1);
+        host.matchId = '123456789012345678';
+        host.sendSeqByChannel.set(1, 9999999);
+        vi.mocked(Date.now).mockReturnValue(1893456000000);
+        const snapshot = makeSnapshot({ tick: 10000 });
+        snapshot.players = ids.map((id) => makePlayer(id, 0xffff_ffff));
+        snapshot.roundGeneration = 0xffff_ffff;
+        snapshot.migrationEpoch = 0xffff_ffff;
+        const send = vi.spyOn(host, '_sendEnvelope');
+        host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, snapshot);
+        vi.spyOn(host.binaryEncoder, 'encodeDeltaSnapshot').mockReturnValueOnce(new ArrayBuffer(480));
+        host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, snapshot, { maxWrappedDeltaBytes: 480 });
+        expect(send).toHaveBeenCalledTimes(2);
+        const [, , envelope, options] = send.mock.lastCall;
+        expect(options.delivery).toBe('unreliable_no_delay');
+        expect(Object.keys(envelope.payload._acks)).toEqual(ids);
+        expect(host._packetByteLength(envelope)).toBeLessThanOrEqual(1200);
+    });
+
+    it.each([PROTOCOL_V1, PROTOCOL_V2])('exempts required boards and raw deltas on %s', (version) => {
+        vi.useFakeTimers({ toFake: ['performance'] });
+        const host = makeHost(HOST_ID, version);
+        const send = (tick, reverse = false) => {
+            const state = makeSnapshot({ tick });
+            if (reverse) state.players.reverse();
+            host.broadcastSnapshot(MessageTypes.GAME_STATE_FULL, state, { maxWrappedDeltaBytes: 1 });
+        };
+        send(10);
+        send(11);
+        expect(host.packetStats.deltasSent).toBe(version === PROTOCOL_V2 ? 1 : 0);
+        send(12, true);
+        host.forceNextSnapshotKeyframe(PEER_ID);
+        send(13, true);
+        expect(host.packetStats.keyframesSent).toBe(3);
+        expect(host.lastKeyframeSnapshot.tick).toBe(13);
+        expect(host.packetStats.sendFailures).toBe(0);
+    });
+
     it('never applies binary pacing to JSON broadcasts', () => {
         const host = makeHost(HOST_ID, PROTOCOL_V1);
         host.useBinaryEncoding = false;

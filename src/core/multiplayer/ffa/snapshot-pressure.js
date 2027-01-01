@@ -48,6 +48,7 @@ function createWindow(game) {
         level: 0,
         repairUntil: 0,
         drainUntil: 0,
+        wrappedUntil: 0,
         recoveryUntil: 0,
         previousAge: 0,
         moderateAt: -Infinity,
@@ -209,6 +210,12 @@ function adjust(game, state, ages, now) {
     if (ages.length < required) return;
     ages.sort((a, b) => b - a);
     const age = ages[required - 1];
+    // Large v1 deltas can block reliable traffic when three copies share
+    // an uplink. Keep the extra updates on fast links. Require two guests
+    // a keyframe behind, and expire the budget if their reports stop.
+    if (state.seats === 4 && age >= game.network.fullSnapshotIntervalMs) {
+        state.wrappedUntil = now + EXPIRE_MS;
+    }
     let level = 0;
     if (age >= SEVERE_DELAY_MS) level = 3;
     else if (ages[required] >= BROAD_DELAY_MS && age >= 750) level = 2;
@@ -300,6 +307,13 @@ export function recordSnapshotReceipt(game, id, data) {
         if (sample && !player.isDisconnected && now - sample.at < fresh) ages.push(sample.age);
     }
     adjust(game, state, ages, now);
+}
+
+/** @param {Record<string, any>} game */
+export function limitWrappedDeltas(game) {
+    if (game.players?.size !== 4 || !enabled(game)) return false;
+    const state = currentWindow(game);
+    return Boolean(state && sessionTimeMs() < state.wrappedUntil);
 }
 
 /**

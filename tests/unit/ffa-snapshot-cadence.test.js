@@ -252,6 +252,59 @@ describe('shared snapshot pressure', () => {
         return { game, report, held };
     }
 
+    it.each([
+        [4, true, false, 'playing', 480],
+        [4, false, false, 'playing', undefined],
+        [4, true, true, 'playing', undefined],
+        [4, true, false, 'finished', undefined],
+        [2, true, false, 'playing', undefined],
+        [8, true, false, 'playing', undefined],
+    ])(
+        'selects the wrapped delta budget for %i seats, prediction %s, fixed %s, %s',
+        (seats, local, fixed, phase, limit) => {
+            const { game, report } = session(seats);
+            advanceBoards(game, 250);
+            report('P1');
+            if (seats > 2) report('P2');
+            game.gamePhase = phase;
+            game._peerLocalSimEnabled = local;
+            game._fixedTickEnabled = fixed;
+            game.broadcastGameState();
+            expect(game.network.broadcastSnapshot.mock.lastCall[2].maxWrappedDeltaBytes).toBe(limit);
+        },
+    );
+
+    it.each([80, 249, 250])('requires two reports at least a keyframe late, at %i ms', (age) => {
+        const { game, report } = session();
+        const budget = () => {
+            game.broadcastGameState();
+            return game.network.broadcastSnapshot.mock.lastCall[2].maxWrappedDeltaBytes;
+        };
+        expect(budget()).toBeUndefined();
+        advanceBoards(game, age);
+        report('P1');
+        report('P1');
+        report('P2', { viewEpoch: 0 });
+        expect(budget()).toBeUndefined();
+        report('P2');
+        expect(budget()).toBe(age >= 250 ? 480 : undefined);
+        vi.advanceTimersByTime(3100);
+        expect(budget()).toBeUndefined();
+    });
+
+    it.each(['roundGeneration', 'migrationEpoch', 'matchNonce'])('clears the budget on a new %s', (field) => {
+        const { game, report } = session();
+        advanceBoards(game, 250);
+        report('P1');
+        report('P2');
+        game.broadcastGameState();
+        expect(game.network.broadcastSnapshot.mock.lastCall[2].maxWrappedDeltaBytes).toBe(480);
+        if (field === 'matchNonce') game.network.matchNonce = 'next';
+        else game[field] += 1;
+        game.broadcastGameState();
+        expect(game.network.broadcastSnapshot.mock.lastCall[2].maxWrappedDeltaBytes).toBeUndefined();
+    });
+
     function advanceBoards(game, ms) {
         const seen = game.snapshotSeq;
         for (let n = 0; n < 2; n++) {
