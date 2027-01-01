@@ -9,7 +9,7 @@
  * device can be asked for while the player is still looking at the previous theme.
  *
  * WHAT. One device is requested ahead of time with the descriptor three would have used
- * (WebGPUBackend.init, r186: `powerPreference`, `featureLevel: 'compatibility'`, every supported
+ * (WebGPUBackend.init, r188: `powerPreference`, `featureLevel: 'compatibility'`, every supported
  * feature, no limits). `injectSpareThemeDevice(renderer)` hands it to a renderer that has not been
  * initialised yet, through the backend's `parameters.device` (the documented injection seam: init
  * uses `parameters.device` when it is set). Ownership does not change: the renderer that takes the
@@ -69,7 +69,7 @@ function enabled() {
 }
 
 /**
- * three r186's GPUFeatureName values (src/renderers/webgpu/utils/WebGPUConstants.js, not exported
+ * three r188's GPUFeatureName values (src/renderers/webgpu/utils/WebGPUConstants.js, not exported
  * from 'three/webgpu'). WebGPUBackend.init requests exactly those the adapter supports; the spare
  * asks for the same set, so a theme gets the device its own init would have made.
  * tests/unit/theme-device-spare.test.js keeps this list equal to three's.
@@ -211,17 +211,31 @@ export async function injectSpareThemeDevice(renderer) {
     params.device = device;
     stats.handedOut += 1;
     const dispose = renderer.dispose.bind(renderer);
+    let disposing = false;
+    let completion;
+    const destroy = () => {
+        try {
+            device.destroy();
+            stats.destroyed += 1;
+        } catch (error) { /* already gone */ }
+    };
     renderer.dispose = function disposeWithSpareDevice(...args) {
-        const result = dispose(...args);
-        const destroy = () => {
-            try {
-                device.destroy();
-                stats.destroyed += 1;
-            } catch (error) { /* already gone */ }
-        };
-        if (typeof result?.then === 'function') Promise.resolve(result).finally(destroy);
-        else destroy();
-        return result;
+        // Cancellation and cleanup can both reach this renderer. Share one drain
+        // and return its finally chain so BaseTheme sees the only rejection.
+        if (disposing) return completion;
+        disposing = true;
+        try {
+            const result = dispose(...args);
+            if (typeof result?.then === 'function') completion = Promise.resolve(result).finally(destroy);
+            else {
+                destroy();
+                completion = result;
+            }
+        } catch (error) {
+            destroy();
+            throw error;
+        }
+        return completion;
     };
     scheduleRefill(powerPreference);
     return true;
