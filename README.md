@@ -43,6 +43,9 @@ npm run preview
 
 - `npm run dev` - Start Vite dev server
 - `npm run build` - Build production bundle
+- `npm run test:recovery` - Run the extended offline multiplayer recovery suite. It exercises
+  576 scripted deliveries across both protocols, including delayed commands, lost replies and
+  duplicate packets. The regular test suite runs a 12-case subset. Live Steam testing is separate.
 - `npm run preview` - Preview production build
 - `npm run lint` - ESLint checks
 - `npm run format:check` - Prettier checks

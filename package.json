@@ -9,6 +9,7 @@
     "dev": "vite",
     "dev:playground": "vite --open /playground.html",
     "test": "vitest run",
+    "test:recovery": "vitest run --mode recovery --maxWorkers=1 tests/unit/online-session-recovery-replay.test.js tests/unit/online-session-drop-hint.test.js tests/unit/online-session-round-recovery.test.js tests/unit/online-session-spectator-migration.test.js tests/unit/ffa-session-teardown.test.js",
     "benchmark:odyssey": "node scripts/odyssey-benchmark.mjs",
     "benchmark:odyssey:frozen": "node scripts/odyssey-benchmark/frozen-campaign.mjs",
     "typecheck": "tsc --noEmit",
