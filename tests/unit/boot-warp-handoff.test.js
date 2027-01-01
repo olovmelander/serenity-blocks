@@ -362,6 +362,71 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe('BootWarpTransition on the intro device', () => {
+    it.each(['resolve', 'reject'])('releases the borrowed canvas after renderer disposal can %s', async (outcome) => {
+        installDom();
+        const { BootWarpTransition } = await import('../../src/ui/boot-warp-transition.js');
+        const device = { destroy: vi.fn() };
+        const transition = new BootWarpTransition({ device });
+        await expect(transition.prewarm()).resolves.toBe(true);
+        const { renderer } = transition;
+        const context = { unconfigure: vi.fn() };
+        Object.assign(renderer.backend, { context, device });
+        const drain = deferred();
+        rendererMocks.bootRendererDispose.mockReturnValueOnce(drain.promise);
+
+        const done = transition.dispose();
+        expect(transition.canvas).toBeNull();
+        expect(renderer.backend.device).toBe(device);
+        expect(context.unconfigure).not.toHaveBeenCalled();
+        if (outcome === 'resolve') drain.resolve();
+        else drain.reject(new Error('device lost'));
+        await done;
+
+        expect(transition.dispose()).toBe(done);
+        expect(rendererMocks.bootRendererDispose).toHaveBeenCalledOnce();
+        expect(renderer.backend).toBeNull();
+        expect(renderer.domElement).toBeNull();
+        expect(transition.sharedDevice).toBeNull();
+        expect(context.unconfigure).toHaveBeenCalledOnce();
+        expect(device.destroy).not.toHaveBeenCalled();
+    });
+
+    it.each(['resolve', 'reject'])('retires only once when init finishes late (%s)', async (outcome) => {
+        installDom();
+        const { BootWarpTransition } = await import('../../src/ui/boot-warp-transition.js');
+        const init = deferred();
+        const drain = deferred();
+        rendererMocks.bootRendererInit.mockReturnValueOnce(init.promise);
+        rendererMocks.bootRendererDispose.mockReturnValueOnce(drain.promise);
+        const transition = new BootWarpTransition({ device: {} });
+        const warming = transition.prewarm();
+        const { renderer } = transition;
+        const done = transition.dispose();
+        if (outcome === 'resolve') init.resolve();
+        else init.reject(new Error('late init failure'));
+        await settle();
+        expect(rendererMocks.bootRendererDispose).toHaveBeenCalledOnce();
+        drain.resolve();
+        await done;
+        await expect(warming).resolves.toBe(false);
+        expect(renderer.backend).toBeNull();
+        expect(rendererMocks.bootRender).not.toHaveBeenCalled();
+    });
+
+    it('releases a failed candidate without leaving a second retirement for the handoff', async () => {
+        installDom();
+        const { BootWarpTransition } = await import('../../src/ui/boot-warp-transition.js');
+        rendererMocks.bootRendererInit.mockRejectedValueOnce(new Error('unsupported device'));
+        const transition = new BootWarpTransition({ device: {} });
+        await expect(transition.prewarm()).resolves.toBe(false);
+        expect(transition.lastPrewarmStatus).toBe('webgpu-init-failed');
+        await transition.dispose();
+        expect(rendererMocks.instances.at(-1).domElement).toBeNull();
+        expect(rendererMocks.bootRendererDispose).toHaveBeenCalledOnce();
+    });
+});
+
 describe('BootWarpTransition.play hold on the ident match frame', () => {
     it('never passes holdAtProgress while isHeld() is true, then resumes the flight', async () => {
         installDom();

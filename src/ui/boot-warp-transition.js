@@ -10,6 +10,7 @@ import * as THREE from 'three/webgpu';
 import { createBootAurora, AURORA_LOGO_OFFSET_Y, auroraFovAt } from './boot-aurora-scene.js';
 import { markStartup } from './startup-debug.js';
 import { gpuResilience } from '../utils/gpu-context-resilience.js';
+import { releaseDisposedRenderer } from '../rendering/webgpu-device-warm.js';
 import { compileComputeAsync, isAsyncComputeCapable } from '../rendering/webgpu-compute-pipeline-async.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { readFlag } from '../core/flags.js';
@@ -259,14 +260,13 @@ export class BootWarpTransition {
                 id: this.debugId,
                 message: error?.message || String(error),
             }, { level: 'warn' });
-            try { await renderer.dispose(); } catch { /* partial init */ }
-            if (this.renderer === renderer) this.renderer = null;
+            await this.dispose();
             return false;
         }
         if (this._disposed) {
             markStartup('boot-warp:init-late-after-dispose', { id: this.debugId }, { level: 'warn' });
-            try { await renderer.dispose(); } catch { /* late timeout cleanup */ }
-            if (this.renderer === renderer) this.renderer = null;
+            // r188 disposal waits for init. The cancelling owner already started it.
+            await this._disposePromise;
             return false;
         }
         // If the backend fell back to WebGL2 there's no compute — bail so the caller uses
@@ -278,8 +278,7 @@ export class BootWarpTransition {
                 isWebGPUBackend: renderer.backend?.isWebGPUBackend === true,
                 isWebGLBackend: renderer.backend?.isWebGLBackend === true,
             }, { level: 'warn' });
-            try { await renderer.dispose?.(); } catch { /* failed fallback cleanup */ }
-            if (this.renderer === renderer) this.renderer = null;
+            await this.dispose();
             return false;
         }
 
@@ -808,9 +807,17 @@ export class BootWarpTransition {
         try { this._eventBusUnsub?.(); } catch { /* noop */ } finally { this._eventBusUnsub = null; }
         this._monitoredDevice = null;
         try { if (this.warp) { this.scene?.remove(this.warp.mesh); this.warp.dispose(); } } catch { /* noop */ }
+        const { renderer, sharedDevice } = this;
+        this.sharedDevice = null;
         let disposal;
-        try { disposal = this.renderer?.dispose(); } catch { /* noop */ }
+        try { disposal = renderer?.dispose(); } catch { /* noop */ }
         this._disposePromise = Promise.resolve(disposal).catch(() => {});
+        if (renderer && sharedDevice) {
+            // The intro can stay parked after handoff. Its device.lost promise
+            // keeps the warp renderer alive. Cut its canvas and backend loose
+            // only once Three has finished draining the renderer.
+            this._disposePromise = this._disposePromise.then(() => releaseDisposedRenderer(renderer));
+        }
         try { this.canvas?.remove(); } catch { /* noop */ }
         this.renderer = null;
         this.scene = null;
