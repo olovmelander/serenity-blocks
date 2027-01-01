@@ -1,5 +1,7 @@
 # Three.js r187 to r188
 
+See the [owner checklist](OVERNIGHT_HANDOFF_REPORT.md) for the latest results and [audit log](AUTONOMOUS_OPTIMIZATION_AUDIT.md) for individual reproductions. The following plan and first build results describe the original switch. The overnight follow-up tested recovery, resource ownership and additional surfaces.
+
 ## Upgrade plan
 
 The local branch `codex/three-r188` starts at `7662f6f3`. The user requested the switch to exactly `three@0.188.0` and improvements enabled by it. Follow ADR-0007, ADR-0016 and ADR-0018 through ADR-0020. Keep the Vite chunk boundary, gameplay, quality tiers and fallbacks intact. No deployment.
@@ -52,14 +54,41 @@ The desktop and Pages build keeps a single lazy Three.js chunk. The boot warm-up
 | --- | ---: | ---: | --- |
 | r187 at `7662f6f3` | 1,677,383 | 459.92 | 12 / 1,250 KiB |
 | r188 at `b873ea52` | 1,758,370 | 487.58 | 12 / 1,249 KiB |
-| r188 with narrower imports | 1,588,047 | 438.25 | 12 / 1,249 KiB |
+| r188 with narrower imports at `e2428524` | 1,588,047 | 438.25 | 12 / 1,249 KiB |
 
 The initial r188 bump added 80,987 bytes. Narrowing the imports removes 170,323 bytes (9.7%) relative to the bump and 89,336 bytes (5.3%) relative to r187. File sizes are static build results. Network time depends on compression, caching and the connection. The build still reports 11 mixed static/dynamic import warnings and large Shifting Sands and Odyssey reveal chunks.
 
 - Reintroducing either theme's whole-library argument in isolation grew the renderer chunk to 1,758,502 bytes. The new Parhelion test verifies the actual scene, camera and renderer identities and rejects the old library argument. Its seed, replay, quality and URL sanitization assertions still run. The public playground still supplies its complete context.
 - A more invasive experiment reached 1,570,907 bytes. It would also require maintaining hand-picked dependencies for the lunar texture and material helpers, with additional edits across other themes. Keeping the smaller patch costs 17,140 uncompressed bytes.
 
-## Verification
+## Overnight coverage
+
+On `codex/three-r188`, the last verified code commit is `9fb6efcd`. The current lazy renderer is 1,588,047 bytes. The entry and main static closures are 12 and 1,250 KiB. No further runtime dependencies changed. A tracked-source check resolved 33,858 references to 23 Three.js entry points in 1,217 files. The check covers named bindings, literal members and destructuring. The two renderer entry points both report revision 188.
+
+| Surface | Evidence and limits |
+| --- | --- |
+| Registered themes | On the r188 High sweep, 63/63 WebGL2 and 62/63 WebGPU reached play. All received movement and hard-drop input. Sunbraid High WebGPU reached the memory guard on the software adapter on both library versions. On a subsequent production build all 63 ran on both paths at one or more requested tiers, including Sunbraid Minimal. |
+| More quality tiers | Extreme WebGPU 62/62 selected, Minimal WebGL2 portrait 63/63. Sunbraid Extreme held out. The full sweeps preceded the final Wolfhour change, which was checked independently. |
+| Actual modes | Single Player, Infinity, Stillfall, two and four local seats and Serenity ran with software rendering. Twelve Breathwork worlds plus return visits, the intro, Infinity sky, Odyssey icons and isolated Odyssey compile helpers were exercised separately. No end-to-end Odyssey journey, Steam session or platform driver claim. |
+| Cleanup | `4456e480`, `a25924f6` and `085619c0` fix device and renderer retirement and retry. `50333e48`, `8f16aac0`, `e16e39c2` and `a2bc9550` remove retention in the sky, shared bloom, icons and intro. Weak references after forced collection cover JavaScript reachability. Some emptied renderer objects remain reachable through upstream device-loss handlers. |
+| Loss recovery | `7b202c80` reconnects Nimbus Veil, Neon Dusk and Synthwave Sunset to the recovery coordinator. Six of six previously stuck cases recovered. A separate resize and repeated-loss check recovered 18 times. All six matched fixed-time images were unchanged. |
+| Transitions | `3e30218c` settles the superseded caller of the opt-in legacy WebGL portal. `9fb6efcd` eliminates 85 invalid requests in five paired Wolfhour trials. The strict draw observation caught 8/10 visits on each version. Keep return pacing on the hardware checklist. |
+| Offline shader validation | `900f8e91` fixes renderer coordinates, backend caches and texture declarations in the test fixtures. Chromium accepted 3,276 generated WGSL modules and compiled and linked 1,719 GLSL pairs, including the expanded Sunbraid cases. This cannot prove every live pipeline or artwork. |
+
+The final code passed 34,392 tests with one existing skip over 1,773 files, twice. The final build took 47 s. CI lint passed at 31 existing errors, 2,770 warnings and no fatal errors. The two additional shader checks also passed. All GLSL pairs linked under Mesa llvmpipe as well as SwiftShader. All WGSL modules compiled on a second device exposing only core features. The original fixture comparison independently reproduced 401 rejected WGSL modules and eight GLSL pairs before the fixture repairs. These were invalid test programs. A count of failures in live gameplay cannot be inferred from them.
+
+### Require a specific backend
+
+`b1e282c1` adds an opt-in backend check to the existing desktop worker. It records both visits and requires the expected engine revision, backend and an actual draw. The data-engine suffix `webgpu` names Three's node renderer even on WebGL2. Use the backend flags as well. A valid fallback can keep the game working while failing a strict WebGPU validation. On a machine with Electron installed, run the two commands separately in a quiet environment.
+
+```bash
+npm run capture:themes -- --all --backend webgpu --out ../r188-gpu
+npm run capture:themes -- --all --backend webgl2 --out ../r188-gl
+```
+
+Append `--list` for a dry enumeration. The recording scripts and raw summaries in the evidence archive are separate from the shipped app. The game has no new runtime test dependencies.
+
+## Original switch verification
 
 - Linux cloud host with four CPU cores of quota, Node 24.22.3, npm 11.19.1, Vite 7.3.8, Chromium 156.0.8078.79 and SwiftShader. The only lockfile changes were the root pin and Three.js package record. `npm ls three --all` found one version. A separate offline `npm ci --ignore-scripts --dry-run` validated the lockfile. Production assets were built in a temporary game copy to leave the existing local dist directory intact.
 - The unmodified r188 probe had 38 failures and seven unhandled errors in the focused set. After migration, 432 focused tests passed. The former skipped compatibility checks now exercise unsupported hooks directly. Both releases of the application code on r188 were checked with the full suite. The switch passed 34,334 tests and the narrowed build passed 34,335, across 1,768 files. The one skip is the existing High-only Crystal Cave composite test at Minimal.
@@ -108,8 +137,8 @@ npm audit --audit-level=high
 1. Use a disposable profile. Run `npm ci` in a clean checkout, then `npm run dev`. Start Single Player on High. Move, rotate and drop pieces while switching Chiral Gold → Blood Moon → Parhelion → Forest → Chiral Gold. Check the original reflections, moon surface, post effects, first visible frame and return visit. Repeat with `?forceWebGL=1` and include Wolfhour.
 2. Start a Black Hole game and switch away during a load. Repeat with Spring. Look for validation errors, missing effects, frozen input, device loss and late callbacks. Try Breathwork and Infinity Ascent from a cold start, then repeat. In Odyssey, test a single chapter reveal and a covered return to the map. Avoid uncapped whole-journey captures on integrated GPUs.
 3. For an isolated comparison run `npm run dev:playground` and visit `/playground.html?effect=chiral-gold&t=8&maxFps=30&seed=11953&quality=High`. Repeat with `&forceWebGL=1`. For timing, remove `t=8` and add `&profile=1&trackTimestamp=1`. Check for fresh samples and no validation errors.
-4. Before release, run `npm run capture:themes -- --all --out ../r188-captures` in a quiet environment. Check all 63 entries returned by this checkout's `--list`, each in its own Electron process. Capture matching r187 controls. Follow ADR-0016 for five or more matched runs per version. Use the same hardware, resolution, scale, High settings, frame cap, seeds, content and cache state. Compare frame time p95/p99, long frames and load pauses. Check Neon Quarter, Murmuration, Verdant Hills and Thermal Bloom for oversized individual shader builds. The `scripts/theme-fleet-bench.mjs` header documents the harness build. Set `--vsync=1 --target-fps=144` for a capped run on a 144 Hz display. No budget or preset changes were made here.
+4. Before release, run the two strict capture commands above. Check all 63 entries returned by this checkout's `--list`, each in its own Electron process. Capture matching r187 controls. Follow ADR-0016 for five or more matched runs per version. Use the same hardware, resolution, scale, High settings, frame cap, seeds, content and cache state. Compare frame time p95/p99, long frames and load pauses. Check Neon Quarter, Murmuration, Verdant Hills and Thermal Bloom for oversized individual shader builds. The `scripts/theme-fleet-bench.mjs` header documents the harness build. Set `--vsync=1 --target-fps=144` for a capped run on a 144 Hz display. No budget or preset changes were made here.
 
 ## Recovery
 
-These are local commits. For a renderer-loading regression revert `e2428524`. To return to the r187 application after that, revert `b873ea52` and install the matching lockfile with `npm ci`. The two earlier shared fixes also work with r187. Revert any later r188-only changes first. Run the same validation on the recovered branch before release.
+These changes are local. For a recovery regression use `git revert 7b202c80`. For a Wolfhour warm-up regression use `git revert 9fb6efcd`. Both reverse patches passed `git apply --reverse --check` against the final code. A full fallback requires a matching application and lockfile. Start a separate control checkout with `git worktree add --detach ../serenity-r187 7662f6f3` and run `npm ci` there. For the r187 version with the two compatible preparatory fixes use `82e32eed`. Keep the r188 branch intact for comparison. The switch itself is `b873ea52`. Subsequent commits assume r188, so reverting only the package version would leave incompatible consumers.
