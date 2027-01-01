@@ -9,6 +9,8 @@
 - Next check the 1,264 ms pending drop, then host traffic and the remaining game modes. The full log is in `AUTONOMOUS_OPTIMIZATION_AUDIT.md`.
 - Live Steam, physical inputs, sound output and gaming-PC frame pacing remain hardware checks.
 - 22:53 CET · Committed the offline npm run test:recovery tool in b740a976. All 738 checks passed, including 576 fixed schedules with both protocols. Build, static checks and prior 384 replay comparisons passed.
+- 23:12 CET · Pending hard drop fixed in 6558bc2c. Saved case 1,264→720 ms, 832 ms with the original correction draw. 384 fixed deliveries, 44 faster, none slower. 848 focused tests, both mixed directions, static gates and production build passed. Wider regressions in progress.
+- 23:27 CET · The eight-player pilot cut a 1,280 ms pause to 992 ms, or 1,056 ms under matched loss. Three optional broadcasts saved 21,931 B. Baseline and candidate reruns needed due to concurrent CPU load. CI is in progress.
 
 ## 1 January 2027 · Three.js r188 across the game
 
