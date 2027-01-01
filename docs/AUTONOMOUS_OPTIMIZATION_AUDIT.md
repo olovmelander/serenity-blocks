@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T00:58:31+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-01T08:00:00+01:00, final verification by 2027-01-01T07:15:00+01:00
-- Current phase  full High registry, forced loss and additional renderer owners
-- Current item  complete remaining WebGL2 entries and exercise startup, transitions, other modes and alternate quality branches
+- Current phase  second 90-minute checkpoint and full suite
+- Current item  R188-10 startup transition disposal, staged and awaiting the full suite
 - Last verified code commit  `7b202c80`
-- Next action  finish the High controls and compare exceptions with r187, then verify the intro, warp, menu and live mode switches
-- Remaining at 03:44 CET  4 h 15 min
+- Next action  finish both suite groups and the build before committing startup, then R188-11 legacy portal and finish the full High matrix
+- Remaining at 04:00 CET  3 h 59 min
 
 ### Scope and recovery
 
@@ -45,6 +45,8 @@ The r188 switch is already installed on `codex/three-r188`. Branch base `7662f6f
 - Controls | `WEBGL_lose_context` and its real restore event, or deliberate WebGPU destruction with the reason mapped to unknown in the test browser. Chiral Gold, Parhelion and Black Hole all recovered on both paths, detached the old canvas, kept the same game state and took both directions and a hard drop. Three reports the requested loss as an error. On Black Hole the pending timestamp read also logged the upstream mapAsync cancellation on destruction. No claim that this forced cancellation is silent.
 - 03:44 CET · R188-09 | `7b202c80` | `BaseTheme.watchNodeRendererLoss` joins the existing loss coordinator, remembers the run for a context restart, defers parked recovery to the manager and moves the affected instance to WebGL2 if its device is gone. Nimbus Veil, Neon Dusk and Synthwave Sunset opt in when they accept a renderer and unsubscribe before shutdown. Tier B, independently reversible with `git revert 7b202c80`. No shader or effect changes. The twelve new tests failed before and passed after, including cancellation before restore, active and parked loss and a deliberate shutdown. The related set passed 377/377. 34,364 full passes and one skip across 1,769 files. Build 70 s, static and output gates passed.
 - R188-09 browser proof | Six of six production cases failed to replace a lost renderer within 94 seconds before this fix. Afterward all six drew new frames, detached the old canvas, preserved the same state object, level, score and High setting, advanced each theme clock and accepted left, right and hard drop. 448×280, 30 cap. Each reported exactly the injected Three.js loss error and no additional error. The initial six isolated playground images showed the expected scenes. Repeated with `?hud=0`, each of the six fixed-frame screenshots matched its before image byte for byte. Inspected the six recovered game images too. Room remains for platform-specific adapter behavior. On hardware use the WebGL extension steps in the handoff, never force a driver reset.
+- 04:00 CET · R188-10 in progress | `src/ui/boot-warp-transition.js` and `tests/unit/boot-warp-handoff.test.js` are the only staged code files. Five startup regressions reproduced then passed. 340 focused tests, types, CI lint, architecture, lifecycle and deterministic playback passed. The First Light test now drops all five retired canvases and backends while the intro still renders. The production build and full suite are running. Recover by checking the staged diff and rerunning the outstanding production and full verification from [the migration record](THREE_UPGRADE_R187_TO_R188.md).
+- Registry | 43 of 63 WebGL2 High entries passed in SwiftShader, including Summer on a second run. One more passed with Mesa. 62 of 63 WebGPU High entries passed on SwiftShader. Sunbraid High WebGPU remains a hardware check. Continuing remaining fallbacks, then other quality tiers and modes.
 
 - Session start 2026-12-29T23:52:20+01:00 Europe/Stockholm
 - Fixed deadline 2026-12-30T09:00:00+01:00 Europe/Stockholm
