@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  save recovery, input and audio
-- Current item  protect practice history through failed reads and writes
-- Last verified code commit  `eb1d212d`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  verify retry order and legacy fixtures, then check controller focus and output devices
-- Remaining at 04:26 CET  3 h 34 min
+- Current item  check controller access after a background start
+- Last verified code commit  `d2fb6dcb`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  repeat focus and release tests, then measure audio signal recovery in Chromium
+- Remaining at 04:43 CET  3 h 16 min
 
 ### Recovery and decision log
 
@@ -97,6 +97,7 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - N26 | audio | SoundManager.ensureAudioAnalysisReady and AudioAnalyzer | B | medium | pilot | A failed device rebuild leaves a bound element playing without a speaker path. Five failures covering active, paused, both connections and retry. A scoped fallback through the existing media source passed 149 targeted checks in isolation. Check actual sample levels on the production graph before retaining it.
 - 04:26 CET · N23 | verified | `eb1d212d` after docs `2457258f`. Six new regressions after N22. One timer owns backdrop cover or idle expiry. Reject late code and stale resume errors. Across 64 sessions and 768 switches, peak timers 24 → 1, hidden starts 768 → 0, visible recoveries 0 → 32/32, 64 of 64 stages disposed, no leaked listeners or frames (stand-ins). Production Chromium stage case kept one renderer, 24 → 1 extra timers, 12 → 0 hidden restarts. Passed 806 targeted, full 34,721 passed plus one skip, all replays, CI, 66 s build and artifact checks. Probe and JSON in the kit. N26 real production Chromium signal level 0.10585 RMS → 0 despite active playback during a synthetic unavailable analyser, volume edit remained silent.
 - N27 | recovery after device loss | BaseTheme restart and Chiral Gold | C pending verification | medium | investigating | Existing three-cycle loss probe on software graphics preserved board identity, level, score, settings, canvas detachment and a drop per cycle. It flagged clock resets on all three recoveries (0.817 → 0.267, 2.000 → 0.367, 2.383 → 0.350 s) and logged deliberate loss diagnostics. Inspect shared restart rules and eligibility. No graphics modifications so far.
+- 04:43 CET · N24 | verified | `d2fb6dcb` after docs `a7de684b`. Tier A. In breathwork-practice-log.js validate known totals, notes, holds and metadata before extending current or legacy history. Retain the original bytes on read trouble. SessionsTab keeps eligible sessions with original timestamps until a confirmed write, refreshes the latest history on retry and flushes on tab entry, visibility, page exit and teardown. This cannot persist a queue if storage stays blocked through exit. Fresh tests failed 19 cases on the original. 21 added, 827 focused green. `node --single-threaded offline/practice.mjs "$BEFORE" "$AFTER"` matched 2,560 healthy requests, including 2,440 writes and 120 short incomplete sessions. Under failures, 732 read and 1,100 write errors, all 1,712 outstanding saves recovered, newest 200 entries retained. Passed all four cadence hashes, CI, full suite 34,742 passed plus one skip, production build 58.52 s and artifact checks.
 
 ## 1 January 2027 · Three.js r188 across the game
 

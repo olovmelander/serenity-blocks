@@ -33,6 +33,7 @@
 - 03:49 CET · 04c14314 protects the replacement setup screen during a local-versus exit. 34,712 passed, one existing skip. Isolated four-seat production game passed including both input paths and bots with zero warnings. Practice-save and early controller recovery pilots next.
 - 04:06 CET · Fixed the guide freezing when a practice starts behind another tab. Three new cases, 800 focused checks, 34,715 passed and one existing skip. Verified visible animation and a clean stop in the production browser probe.
 - 04:26 CET · The production guide kept one timer instead of 24 and made zero hidden restarts instead of 12. All 34,721 checks passed with one skip. Three forced graphics failures preserved the board but reset Chiral Gold’s motion clock.
+- 04:43 CET · Practice logs survive partial corruption. Fixed retry after temporary storage outages. All 34,742 passed and one skipped. In 2,560 healthy attempts, bytes matched the original. A separate outage probe recovered 1,712 eligible saves. Storage blocked through exit remains a risk.
 
 ## 1 January 2027 · Three.js r188 across the game
 
