@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  save recovery, input and audio
-- Current item  restore the existing music stream when an analyser rebuild fails
-- Last verified code commit  `0416b91f`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  check signal levels, compatibility and clean teardown, then freeze code for final verification
-- Remaining at 05:02 CET  2 h 57 min
+- Current phase  final verification, code frozen
+- Current item  clean checkout, CI and production build followed by CPU and lifecycle measurements
+- Last verified code commit  `f9ffb76e`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  run the 96 untouched games and the 414-game panel, recovery controls, browser checks, final tests and archive
+- Remaining at 05:19 CET  2 h 41 min
 
 ### Recovery and decision log
 
@@ -100,6 +100,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 04:43 CET · N24 | verified | `d2fb6dcb` after docs `a7de684b`. Tier A. In breathwork-practice-log.js validate known totals, notes, holds and metadata before extending current or legacy history. Retain the original bytes on read trouble. SessionsTab keeps eligible sessions with original timestamps until a confirmed write, refreshes the latest history on retry and flushes on tab entry, visibility, page exit and teardown. This cannot persist a queue if storage stays blocked through exit. Fresh tests failed 19 cases on the original. 21 added, 827 focused green. `node --single-threaded offline/practice.mjs "$BEFORE" "$AFTER"` matched 2,560 healthy requests, including 2,440 writes and 120 short incomplete sessions. Under failures, 732 read and 1,100 write errors, all 1,712 outstanding saves recovered, newest 200 entries retained. Passed all four cadence hashes, CI, full suite 34,742 passed plus one skip, production build 58.52 s and artifact checks.
 - 05:02 CET · N25 | verified | `0416b91f` after docs `b22bc660`. Five new cases including four failures on the original. Enable focus recovery for a denied first read in a background page. Never probe a policy-blocked device. In production Chromium with the original build and then this change, synthetic hidden boots with a held button, 0 → 64/64 recovered, no held-button drops, 0 → 64 intentional presses accepted, 64 clean frame cancellations and no reads after destroy. The single warning matches the intentional denial. 464 focused tests passed plus all 34,747 tests with one existing skip. Replays matched. CI, 60 s build and artifact checks passed. Check physical hotplug and minimize on desktop.
 - N27 | confirmed prior issue, deferred | A fresh production build of 6dfdff2c reset Chiral Gold's clock three times (0.617 → 0.317, 1.850 → 0.317, 2.300 → 0.383 s). Same three losses in Neon Dusk continued its clock. Device recovery in chiral-gold-theme.js:321 calls createScene directly, which reads takeRestartTime(0) at line 270 without a captured run. BaseTheme.watchNodeRendererLoss records the run on the other path. Keep the one-shot fallback, preserve restart data for this live owner only and test pausing during loss. No theme changes here. Needs the AGENTS.md playground and Chrome validation path. See browser/run.sh loss, records/surface-life.
+- 05:19 CET · N26 | verified on software | Tier B | `f9ffb76e` after docs `1a66b204`. Disconnect partial graphs and temporarily route only the already bound source on failure. Six new tests including five previously failing. 365 focused and 34,753 full passed with one existing skip, four cadence matches, static gates and 56.8 s build plus artifact checks. Synthetic graphs, 64 sessions, 1,024 rebuild outages, missing output 1,024 → 0, duplicates 0, 64 bindings, 64 contexts closed and 0 leaked source edges. Chromium production calibration at 60% volume RMS 0.10589 → 0.10594 during outage (previously zero), 30% 0.05298 → 0.05304 on reconnect, mute zero. The intentional analyser error was the only warning. Real audio devices still need a quiet listening check. Temporarily unavailable analysis also means its filter and audio reactivity may wait for a retry. If necessary revert `f9ffb76e` independently.
+- Freeze | Start final checks early, allowing separate browser, CPU, multiplayer and suite runs. All implementation committed. No dependency, gameplay timing, shader, theme, quality, asset or deployment changes. No Electron binary in node_modules or local Electron cache. No live Steam, representative GPU, physical controller or listening claims.
 
 ## 1 January 2027 · Three.js r188 across the game
 
