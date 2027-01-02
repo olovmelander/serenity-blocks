@@ -329,7 +329,7 @@ function install({ kind, n }) {
         watch.localPlayerId = 'P0';
         watch._fieldLayout = { block };
         for (const p of players.slice(1)) seat(watch, p, block);
-        watch.autoWatchSignature = watch._buildAutoSignature();
+        watch.autoSelectOpponents();
         ffa = Object.assign(Object.create(FFAGameStateP2P.prototype), {
             localPlayerId: 'P0',
             players: new Map(players.map((p) => [p.steamId, p])),
@@ -347,7 +347,6 @@ function install({ kind, n }) {
             hud,
             opponentWatchManager: watch,
             lastPlayerSignature: players.map((p) => p.steamId).join('|'),
-            lastNextPieceIds: 'I,O,T,S,Z',
         });
         unsub = onMultiplayerEvent(MULTIPLAYER_EVENTS.RENDER_FRAME, (e) => mode._handleRenderFrame(e));
     }
