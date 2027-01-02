@@ -507,7 +507,6 @@ export class BreathingGuide {
         }
         this.isActive = true;
         this._isPaused = false;
-        this._hiddenAt = null;
         this._clearTimers();
         this.root.hidden = false;
         this.root.classList.remove('is-leaving', 'is-paused', 'is-live');
@@ -526,6 +525,9 @@ export class BreathingGuide {
         this.phaseStartTime = performance.now();
         this.currentPhase = BREATH_PHASES[nextPhase(this.pattern, 0)];
         this._enterWorld();
+        // A delayed start can finish in an already hidden tab. The first
+        // visible frame then resumes a practice or catches up to a journey.
+        this._hiddenAt = document.hidden ? this.phaseStartTime : null;
         this._animate();
         this._announce();
     }

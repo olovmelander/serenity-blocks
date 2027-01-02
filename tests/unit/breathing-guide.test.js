@@ -274,6 +274,49 @@ describe('breathing guide pause and visibility', () => {
         expect(frames.size).toBe(1);
     });
 
+    it('starts drawing a standalone practice that finished opening in a hidden tab', () => {
+        setHidden(true);
+        guide.setTechnique('ocean-breath');
+        guide.start();
+        expect(frames.size).toBe(0);
+        now += 30000;
+        setHidden(false);
+        expect(frames.size).toBe(1);
+        frame(1000);
+        expect(guide.currentPhase).toBe('inhale');
+        expect(text(guide.count)).toBe('3');
+        expect(frames.size).toBe(1);
+    });
+
+    it('catches up to the session clock when a journey starts while hidden', () => {
+        setHidden(true);
+        guide.setExternalControl(true);
+        guide.start();
+        guide.overridePattern([4, 0, 4, 0]);
+        now += 4500;
+        setHidden(false);
+        expect(guide.currentPhase).toBe('exhale');
+        expect(frames.size).toBe(1);
+        guide.stop();
+        expect(frames.size).toBe(0);
+    });
+
+    it('counts hidden time only once if a new practice pauses before the tab is visible', () => {
+        setHidden(true);
+        guide.setTechnique('ocean-breath');
+        guide.start();
+        now += 2500;
+        guide.pause();
+        now += 60000;
+        setHidden(false);
+        expect(frames.size).toBe(0);
+        guide.resume();
+        frame(1000);
+        expect(guide.currentPhase).toBe('inhale');
+        expect(text(guide.count)).toBe('3');
+        expect(frames.size).toBe(1);
+    });
+
     it('waits for the player when a standalone practice is hidden', () => {
         guide.setTechnique('ocean-breath');
         guide.start();
