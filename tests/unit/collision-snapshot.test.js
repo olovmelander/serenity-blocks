@@ -2,7 +2,7 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import { COLS } from '../../src/core/constants.js';
-import { markBoardDirty } from '../../src/core/board.js';
+import { markBoardDirty, rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { canPlacePiece, GameState, getGhostLandingY } from '../../src/core/game.js';
 
 const block = { shape: [[1]] };
@@ -41,6 +41,30 @@ describe('collision snapshot', () => {
         expect(canPlacePiece(state, block, COLS - 1, 998)).toBe(true);
         expect(getGhostLandingY(state)).toBe(999);
         expect(color).not.toHaveBeenCalled();
+    });
+
+    it('clips whole rows before reading their cells and preserves visible fragments in drawing order', () => {
+        const read = vi.fn(() => 1);
+        const outside = [1];
+        Object.defineProperty(outside, 0, { get: read });
+        const grid = [Array(COLS).fill({ id: 12 })];
+        const fragments = [
+            {
+                x: -1, y: -0.5, pieceId: 0, shapeKey: 'T', blindTicks: 7, shape: [outside, [1, 1, 1], outside],
+            },
+            {
+                x: 1, y: 0, shapeKey: 'Z', color: 'red', shape: [[1]],
+            },
+        ];
+        expect(rebuildBoardGridFromPieces(fragments, grid)).toBe(grid);
+        expect(grid[0]).toEqual([
+            {
+                id: 0, type: 'T', color: 'T', blind: 7,
+            },
+            { id: 'Z', type: 'Z', color: 'red' },
+            ...Array(COLS - 2).fill(null),
+        ]);
+        expect(read).not.toHaveBeenCalled();
     });
 
     it('rebuilds the derived cache when a JSON round trip strips its type', () => {
