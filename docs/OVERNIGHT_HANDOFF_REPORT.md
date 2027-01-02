@@ -21,6 +21,8 @@
 - 01:04 CET · The steered T regression failed on f8603aba, then passed with the narrower replay. All 337 attack checks, 975 associated checks, isolated ESLint and typecheck passed. Across the first 82 games long pauses fell from 20 to seven, with 11 extra late commands. Wider checks still running.
 - 01:14 CET · Committed afd0f627. On 168 matches vs the start, 38→22 long stops and 1,081.888→1,017.696 s paused, nine extra late actions and eight extra opponent-board gaps. Still running the other links. A memory interruption affected the interim suite and build. The separate build passed. Full suite restarted on one worker.
 - 01:20 CET · Four-player and repeated-round checks completed. All 752 views agreed across 168 matches, with 38→22 long stops. A separate crowd-rule prototype has shown no benefit so far in simulated matches. The 1,280 ms remaining eight-player peak involved three retries of a full board update.
+- 01:36 CET · Committed 82254438. Across 12 matched games with four and eight players the client replaced 59,897 input arrays before and zero after. Every command and network trace matched. Build and CI passed. 40a15106 clears six fixture-only ESLint errors. The source lint baseline stays at 31 until addressed separately.
+- 01:45 CET · All 560 views agreed in 80 fresh matches including 72 rematches. No retained active timers, handlers or pieces after teardown. 20 partition and 458 protocol guards passed again on 82254438. Of 768 fixed schedules, 44 improved and 724 were unchanged. The crowd experiment affected none of 162 simulated matches, so it was discarded.
 
 ## 1 January 2027 · Three.js r188 across the game
 
