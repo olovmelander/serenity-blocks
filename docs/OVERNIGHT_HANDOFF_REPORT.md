@@ -29,6 +29,7 @@
 - 02:28 CET · 34,700 passed, one existing skip on 82254438. All 414 matches across 131 profiles confirmed after compaction. 4f544cff fixed the broken online benchmark. New regression and two existing cases passed together. Build, post-build, type and lint gates passed. Starting offline CPU work.
 - 02:51 CET · 355e165b removes nested callbacks when rebuilding the board. Dense 1,000-row no-clear lock median 135.5→115.1 µs in five paired runs, collections 49→35. No p99 claim. 20,000 grids, 14,873 piece locks per cadence and 60 drawing cases matched. Full suite passed 34,702 with one existing skip.
 - 03:11 CET · Collision setup 2ab662ba removed 9,864 grid reads per shallow Infinity lock. Full 34,704 passed with one existing skip after the Rainbark timing rerun. Eight production browser cases passed, with a separate P2 timing failure explained in the log. Two local exit races reproduced.
+- 03:31 CET · Local countdown cleanup committed in 6e00c783. Full suite 34,710 passed, one existing skip. No stale reveals or overwritten fades in 1,280 exits, no retained player states after GC in the harness. Odyssey retired all 128 attempts. Next fix setup reopening and interrupted Breathwork.
 
 ## 1 January 2027 · Three.js r188 across the game
 

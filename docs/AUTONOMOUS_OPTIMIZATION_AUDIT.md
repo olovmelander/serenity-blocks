@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  whole-game reliability and lifecycle
-- Current item  retire stale countdown work during local match exit
-- Last verified code commit  `2ab662ba`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  verify the countdown fix and prevent a closing setup sheet from removing its replacement
-- Remaining at 03:11 CET  4 h 48 min
+- Current phase  long-session stability and resource ownership
+- Current item  protect local match setup from a previous exit
+- Last verified code commit  `6e00c783`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  verify the replacement sheet, then address hidden breathing sessions and delayed renderer work
+- Remaining at 03:31 CET  4 h 28 min
 
 ### Recovery and decision log
 
@@ -86,6 +86,10 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - Production Chromium, disposable profiles, SwiftShader, 740×462, High, Chiral Gold. Eight clean JSON reports with zero page errors or missing resources in the first run. Reviewed screenshots of the menu, four local seats (P1 and P2 keyboard plus two bots), Infinity WebGL2, Stillfall first solve and Heart Glow. Checked left/right/drop, breath guide toggle, Stillfall miss, retry, solve, persisted second puzzle after reload, intro with unavailable and delayed WebGPU. Warnings include simulated time rebasing, WebGL queue pressure, deferred cloud save and the expected intro fallback. The parent shell returned 1 even for explicit exit 0, reproduced independently. A repeat flagged P2 drop because that seat had already locked by gravity (1→2) while P1 dropped, then Shift advanced it once more (2→3). The unmodified isolated test passed, 1→2. Keep both records. No desktop FPS inference.
 - N20 | local versus | LocalMultiplayerMode countdown reveal | A | low | pilot | A late frame exposes a hidden rematch and a timeout clears a replacement fade. Five failures in six cases. In a separate 64-cycle pressure test with controlled render owners, 32 stale reveals and 32 overwritten transitions, despite all 192 board hosts and 128 seat hooks being released. Cancel and fence both callbacks, retain original fade duration and handle either callback order.
 - N21 | local versus | GameModeManager.activateMode | A | low | pilot | A new setup can be destroyed by the closing match while the cover is fading. Two failures with real mode activation and a deferred cover. Join the existing exit just as for other modes that own the board while inactive. Recheck latest selection and startup rollback.
+- 03:31 CET · N20 | verified | `6e00c783` after docs `2ddd927d`. An inline version failed the 2,151-line architecture limit at 2,184. Stopped the obsolete suite, extracted the owned fade into `src/ui/local-board-countdown.js`, kept the original 260 ms fade, and tightened the guards to 2,139 mode lines, 287 core DOM references, 19 RAF drivers and 266 type-checked files. Six new tests. Passed 394 local/related assertions, 14,873 placements per cadence, static gates, 63 s build, boot/IP/Pages and the complete 34,710 plus one existing skip, no retries.
+- 1,280 local starts with real player state objects, fake renderer owners and controlled time per version (`SOAK_BATCHES=20 bash offline/local-life.sh`). Late frames, fade timers, reveals and transition overwrites each 640→0. All 3,840 hosts, board effects and pieces released, 1,280 bot managers retired and 2,560 seat hooks removed. After yielding between batches and forcing GC, V8 found 0 MultiPlayerState, GameState or GarbageQueue instances at 64/640/1,280 exits. Before/after retained heap at 640→1,280 differed by +16,400/+18,232 bytes. No leak conclusion from heap sizes alone. An initial probe kept the last bot manager in scope until the sample and one before it omitted the event-loop turn. Removed those harness references. No GPU measurement.
+- Odyssey probe with a seeded standard level fixture and mock display built 128 fresh hybrid sessions. All 128 outcome handlers, frames and pieces released and 635 expired callbacks had no effect on a new level on either revision. The first probe omitted the production queue fill, corrected before comparison. The existing 500-switch / 1,002-restart solo, Stillfall and Infinity test passed.
+- N22 | breathing guide start | breathing-guide.js | A | low | three failing hidden starts | An inactive frame has no visibility timestamp. Set it at start for standalone practice and preserve the independent session clock. N23 | same guide, stage lifecycle | A | low | six failures | Fence expired preparations and rejected resumes, keep one cover or idle timer and leave the hidden stage stopped. Both fixes passed a pilot with 64 practices, 768 toggles. N24 | guided practice persistence | SessionsTab and breathwork-practice-log.js | A | medium | hypothesis | incomplete history can be normalized over the original and a denied write has no retry. Exercise disposable current and legacy fixtures.
 
 ## 1 January 2027 · Three.js r188 across the game
 
