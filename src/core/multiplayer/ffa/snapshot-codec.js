@@ -17,7 +17,7 @@
 import { awaitingReports, reportedPlacement } from './attack-request.js';
 import { captureInterruptedClear } from './interrupted-clear.js';
 import { preferDeltaDuringReplay } from './resync-input-barrier.js';
-import { shouldHoldDelta } from './snapshot-pressure.js';
+import { limitWrappedDeltas, shouldHoldDelta } from './snapshot-pressure.js';
 import { MessageTypes } from '../../network/message-types.js';
 import { sessionTimeMs } from '../../network/session-time.js';
 import { captureBlindSnapshot } from '../../blind.js';
@@ -59,13 +59,13 @@ function captureLockedPiece(piece) {
 }
 
 /**
- * Build the authoritative multi-player snapshot broadcast by the host.
- * @param {any} game - the FFAGameStateP2P instance
- * @param {boolean} [gridOnly] - Binary broadcasts reconstruct locked pieces from the grid.
- * @returns {AuthoritativeStateSnapshot}
+ * @param {number} round
+ * @param {string} steamId
+ * @param {Record<string, any>} player
+ * @param {boolean} gridOnly
  */
-export function buildStateSnapshot(game, gridOnly = false) {
-    const players = Array.from(game.players.entries()).map(([steamId, player]) => ({
+function capturePlayer(round, steamId, player, gridOnly) {
+    return {
         steamId,
         name: player.name,
         color: player.color,
@@ -78,9 +78,9 @@ export function buildStateSnapshot(game, gridOnly = false) {
         garbagePending: player.garbageQueue.getTotalLines(),
         lastAttackerId: player.lastAttackerId || null,
         lockSeq: player._lockSeq || 0,
-        seat: captureSeat(player, game.roundGeneration),
+        seat: captureSeat(player, round),
         linesUntilNextLevel: player.gameState.linesUntilNextLevel,
-        interruptedClear: captureInterruptedClear(player, game.roundGeneration),
+        interruptedClear: captureInterruptedClear(player, round),
         grid: player.gameState.boardGrid,
         currentPiece: player.gameState.currentPiece,
         nextPieces: player.gameState.nextPieces,
@@ -117,7 +117,25 @@ export function buildStateSnapshot(game, gridOnly = false) {
         // play and every hidden cell with its time.
         blind: captureBlindSnapshot(player.gameState),
         lastInputSeq: player.lastInputSeq,
-    }));
+    };
+}
+
+/**
+ * Build the authoritative multi-player snapshot broadcast by the host.
+ * @param {any} game - the FFAGameStateP2P instance
+ * @param {boolean} [gridOnly] - Binary broadcasts reconstruct locked pieces from the grid.
+ * @returns {AuthoritativeStateSnapshot}
+ */
+export function buildStateSnapshot(game, gridOnly = false) {
+    // Map.forEach avoids allocating an [id, player] tuple per seat.
+    /** @type {Map<string, Record<string, any>>} */
+    const roster = game.players;
+    /** @type {AuthoritativePlayerSnapshot[]} */
+    const players = new Array(roster.size);
+    let index = 0;
+    roster.forEach((player, steamId) => {
+        players[index++] = capturePlayer(game.roundGeneration, steamId, player, gridOnly);
+    });
     // Phase 4: Calculate state digest for desync detection
     const stateDigest = calculateStateDigest(players);
     return {
@@ -140,6 +158,18 @@ export function buildStateSnapshot(game, gridOnly = false) {
     };
 }
 
+const FIELD_SEPARATOR = ':'.charCodeAt(0);
+const PLAYER_SEPARATOR = '|'.charCodeAt(0);
+
+/** @param {number} initial @param {string} text */
+function appendDigest(initial, text) {
+    let hash = initial;
+    for (let i = 0; i < text.length; i++) {
+        hash = (hash * 33 + text.charCodeAt(i)) | 0;
+    }
+    return hash;
+}
+
 /**
  * Phase 4: Calculate a digest of the critical game state for desync detection.
  * Uses a simple DJB2 hash of scores, frags, and alive status — fast to compute.
@@ -148,19 +178,22 @@ export function buildStateSnapshot(game, gridOnly = false) {
  * @returns {string}
  */
 export function calculateStateDigest(players) {
-    // Build a string of critical state values
-    const stateString = players
-        .sort((a, b) => a.steamId.localeCompare(b.steamId)) // Deterministic order
-        .map((p) => `${p.steamId}:${p.score}:${p.lines}:${p.frags}:${p.isAlive ? 1 : 0}:${p.garbagePending}`)
-        .join('|');
-
-    // Simple hash (DJB2 algorithm)
+    // This order also defines the delta roster and positional acknowledgements.
+    players.sort((a, b) => a.steamId.localeCompare(b.steamId));
+    // Stream the original colon-delimited fields into DJB2 without building
+    // a separate array of player strings and joining the whole room.
     let hash = 5381;
-    for (let i = 0; i < stateString.length; i++) {
-        hash = ((hash << 5) + hash) + stateString.charCodeAt(i);
-        hash &= hash; // Convert to 32-bit integer
+    for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        if (i) hash = (hash * 33 + PLAYER_SEPARATOR) | 0;
+        hash = appendDigest(hash, String(p.steamId));
+        hash = appendDigest(hash * 33 + FIELD_SEPARATOR, String(p.score));
+        hash = appendDigest(hash * 33 + FIELD_SEPARATOR, String(p.lines));
+        hash = appendDigest(hash * 33 + FIELD_SEPARATOR, String(p.frags));
+        hash = appendDigest(hash, p.isAlive ? ':1:' : ':0:');
+        hash = appendDigest(hash, String(p.garbagePending));
     }
-    return (hash >>> 0).toString(16); // Unsigned hex string
+    return (hash >>> 0).toString(16);
 }
 
 /** @param {any} last @param {any} piece */
@@ -224,6 +257,10 @@ export function broadcastStateSnapshot(game) {
     const skipPeers = game._getDownloadJoinBlockedPeers();
     const options = {};
     if (shouldHoldDelta(game)) options.holdDelta = true;
+    // Four active seats fan out three copies. Keep 560 bytes of Steam's
+    // 1,200-byte unreliable budget for the v1 envelope and four Steam-ID
+    // ACKs. The other 640 base64 characters carry 480 packed bytes.
+    if (limitWrappedDeltas(game)) options.maxWrappedDeltaBytes = 480;
     if (skipPeers.size) options.skipPeers = skipPeers;
     if (preferDeltaDuringReplay(game)) options.preferDelta = true;
     const prepareJson = gridOnly ? () => ({

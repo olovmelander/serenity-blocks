@@ -1,6 +1,8 @@
 import { MessageTypes } from '../network/message-types.js';
 import { sessionTimeMs } from '../network/session-time.js';
-import { onReliableInputBatch, readDropHint, rememberInputTime } from './ffa/drop-hint.js';
+import {
+    onReliableInputBatch, readDropHint, rememberInputTime, rememberStaleSteering,
+} from './ffa/drop-hint.js';
 import { inputPlacement, MAX_PLACEMENT_LEAD, movementBufferBlocked } from './ffa/input-defer.js';
 import {
     cancelResyncInputBarriers,
@@ -55,6 +57,23 @@ export function lastFfaFixedInputTick(game) {
     if (!ring || !game.inputSequence) return 0;
     const input = ring[(game.inputSequence - 1) % RESYNC_INPUT_BARRIER_MAX_FENCE_LEAD];
     return input?.seq === game.inputSequence && Number.isSafeInteger(input.fixedTickOrdinal) ? input.simTick : 0;
+}
+
+// The producer owns this array. Pending batches and the fixed-clock
+// migration backup have separate arrays, but share the command objects.
+// Keep those objects in order even when there are gaps after a handoff.
+export function pruneFfaInputHistory(game, lastInputSeq) {
+    game.inputHistory ??= [];
+    const history = game.inputHistory;
+    let kept = 0;
+    for (let i = 0; i < history.length; i++) {
+        const input = history[i];
+        if (input.seq > lastInputSeq) {
+            if (i !== kept) history[kept] = input;
+            kept++;
+        }
+    }
+    if (kept !== history.length) history.length = kept;
 }
 
 export function handOffFfaInputs(game, previousHostId, newHostId, source) {
@@ -143,6 +162,9 @@ export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
     if (target === placement && !queue && !movementBufferBlocked(player.gameState, inputType)) return false;
     if (!Number.isSafeInteger(target) || target < placement) {
         rejectPlacement(game, player, steamId, inputType, data.seq, 'stale_placement');
+        if (Number.isSafeInteger(target) && target + 1 === placement && player.lastInputSeq === data.seq) {
+            rememberStaleSteering(game, steamId, inputType, data);
+        }
         return true;
     }
     if (target > placement + MAX_PLACEMENT_LEAD || queue?.length >= FFA_INPUT_BATCH_LIMIT) {
@@ -170,6 +192,33 @@ export function deferFfaPlacementInput(game, steamId, player, inputType, data) {
     return true;
 }
 
+/**
+ * A frozen peer can be several locks ahead after a missed spawn. Once
+ * the last tap for a distant piece expires, playing its hard drop alone
+ * would lock it in an unintended pose. Only pair the very next queued
+ * command, and only if READY proves that it ends this recovery.
+ */
+function markUnsteeredDrop(game, steamId, command, queue, placement, now) {
+    const { player, inputType, data } = command;
+    if (queue.length !== 1 || (inputType !== 'move' && inputType !== 'rotate')
+        || placement === null || data.placement < placement + 2
+        || !game.isHost || game.gamePhase !== 'playing' || game._fixedTickEnabled
+        || !player.isAlive || player.awaitingSpawn || player.isDisconnected
+        || player.gameState.isProcessingPhysics || !player.gameState.currentPiece
+        || player.lastInputSeq !== data.seq) return;
+    const drop = queue[0];
+    const barrier = game.hostResyncInputBarriers?.get(steamId);
+    if (barrier?.status === 'requirement' && barrier.reason === 'placement_expired'
+        && barrier.roundGeneration === command.round && barrier.inputFencePlayerId === steamId
+        && barrier.expiresAt > now && barrier.inputFence === data.seq + 1
+        && drop.player === player && drop.life === command.life
+        && drop.round === command.round && drop.epoch === command.epoch
+        && drop.data.seq === barrier.inputFence && drop.data.placement === data.placement
+        && drop.inputType === 'drop' && drop.data.type === 'hard') {
+        drop.expiredSteering = barrier;
+    }
+}
+
 /** Drain only on the legacy host loop, never from a timer or inside a spawn callback. */
 export function drainFfaPlacementInputs(game) {
     const pending = futureInputsByGame.get(game);
@@ -186,13 +235,20 @@ export function drainFfaPlacementInputs(game) {
                 continue;
             }
             const placement = inputPlacement(player.gameState);
-            const expired = now > command.expires || !player.isAlive || player._respawnSeq !== command.life;
+            // A grounded piece may lock before the correction can arrive.
+            // Prefer the next playable board, bounded by the original deadline.
+            const orphaned = command.expiredSteering && command.expiredSteering.expiresAt > now
+                && game.hostResyncInputBarriers?.get(steamId) === command.expiredSteering
+                && placement !== null && data.placement > placement && player.gameState.currentPiece
+                && !player.gameState.isProcessingPhysics && !player.gameState.isGrounded;
+            const expired = orphaned || now > command.expires || !player.isAlive || player._respawnSeq !== command.life;
             if (!expired && (data.placement > placement
                 || (data.placement === placement && movementBufferBlocked(player.gameState, inputType)))) break;
             queue.shift();
             if (expired || data.placement !== placement) {
                 rejectPlacement(game, player, steamId, inputType, data.seq, 'placement_expired');
                 if (now > command.expires && player._respawnSeq === command.life) {
+                    markUnsteeredDrop(game, steamId, command, queue, placement, now);
                     recoverPlacementGap(game, player, steamId, 'placement_expired');
                 }
             } else {

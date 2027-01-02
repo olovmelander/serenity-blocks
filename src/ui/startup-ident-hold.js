@@ -14,18 +14,14 @@
  *    so only a never-seen theme is paused through its first start() just in case.
  */
 
+import { browserGPU } from '../rendering/webgpu-access.js';
+
 const KIND_KEY = 'serenity.identHoldThemeKinds';
 const ARMING_CLASS = 'sb-warp-arming';
 const PAUSED_CLASS = 'sb-lit--paused';
 // The glow's parked value, as main.css pins it under .sb-warp-arming: eased to from wherever its
 // loop was, so the class lands without a jump.
 const REPLICA_GLOW = { opacity: '0.87', transform: 'scale(1.04)' };
-
-/** @typedef {Navigator & { gpu?: { requestAdapter?: () => Promise<unknown> } }} WebGPUNavigator */
-
-function browserGPU() {
-    return typeof navigator !== 'undefined' ? /** @type {WebGPUNavigator} */ (navigator).gpu : null;
-}
 
 let adapterAvailable = null; // null = not probed
 let adapterProbe = null;

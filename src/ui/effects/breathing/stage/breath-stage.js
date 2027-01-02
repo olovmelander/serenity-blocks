@@ -16,6 +16,7 @@
  * where its tier or the system's reduced motion asks for less (_targetFps).
  */
 import * as THREE from 'three/webgpu';
+import { wantsWebGL } from '../../../../rendering/webgpu-access.js';
 import { BreathWorldHost, BREATH_QUALITY, breathPixelRatio } from './breath-world-host.js';
 import {
     beginAsyncRenderPipelines, preloadAsyncRenderPipelines,
@@ -37,13 +38,6 @@ const SETTLE_MS = 20000;
 const PREPARE_AFTER_MS = 2000;
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-function wantsWebGL() {
-    const params = new URLSearchParams(globalThis.location?.search || '');
-    const forced = params.has('forceWebGL')
-        && ['', '1', 'true', 'yes', 'on'].includes((params.get('forceWebGL') || '').toLowerCase());
-    return forced || !globalThis.navigator?.gpu;
-}
 
 async function initRenderer(forceWebGL) {
     const renderer = new THREE.WebGPURenderer({ antialias: false, alpha: false, forceWebGL });

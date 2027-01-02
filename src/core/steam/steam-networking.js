@@ -866,6 +866,10 @@ export class SteamNetworking {
         this.connectedPeers.forEach((peerInfo, steamId) => {
             if (steamId === options.excludePeer) return;
             if (this.isHost && !this.acceptedProtocolPeers.has(steamId)) return;
+            // Keep the usual fan-out order and sender checks. Only the keepalive
+            // for a guest that has already proved contact can use the ping lane.
+            if (messageType === MessageTypes.NET_HEARTBEAT && steamId === options.fastHeartbeat
+                && this.sendUnreliable(steamId, MessageTypes.NET_HEARTBEAT, data)) return;
             this._sendMessage(steamId, messageType, data, {
                 channel: 0,
                 delivery: 'reliable',
@@ -883,7 +887,7 @@ export class SteamNetworking {
     /**
      * @param {string} messageType
      * @param {StateSnapshot} data
-     * @param {{skipPeers?: Set<string>|string[], preferDelta?: boolean, holdDelta?: boolean}} [options]
+     * @param {{skipPeers?: Set<string>|string[], preferDelta?: boolean, holdDelta?: boolean, maxWrappedDeltaBytes?: number}} [options]
      * @param {(() => StateSnapshot)|null} [prepareJson] Complete the JSON snapshot synchronously before queuing.
      */
     broadcastSnapshot(messageType, data, options = {}, prepareJson = null) {
@@ -936,7 +940,7 @@ export class SteamNetworking {
                     if (options.holdDelta && canEncodeDeltaSnapshot(data, this.lastKeyframeSnapshot)) {
                         // A newer delta needs only the keyframe. Don't encode
                         // this one or let a stale timer send an even older one.
-                        for (const id of this.outgoingSnapshotState.keys()) this._cancelQueuedSnapshot(id);
+                        this._cancelQueuedDeltas();
                         return;
                     }
                     // Delta relative to the last KEYFRAME (not the previous broadcast).
@@ -953,6 +957,14 @@ export class SteamNetworking {
                 }
 
                 snapshotPayloadBytes = binaryBuffer.byteLength;
+                // Steam promotes oversized unreliable sends to reliable.
+                // A replaceable delta would then block repairs behind its
+                // retransmissions. Decide once, before base64 and fan-out.
+                if (usedDelta && !useRawSnapshotV2 && options.maxWrappedDeltaBytes !== undefined
+                    && snapshotPayloadBytes > options.maxWrappedDeltaBytes) {
+                    this._cancelQueuedDeltas();
+                    return;
+                }
 
                 // Convert to base64 for JSON transport
                 // The binary codec does NOT serialize lastInputSeq or roundGeneration.
@@ -960,26 +972,17 @@ export class SteamNetworking {
                 // receiver. Without lastInputSeq the peer can't prune its input
                 // history → it replays its whole history onto the board (glitches);
                 // without roundGeneration a stale snapshot can clobber the next round.
-                /** @type {Record<string, number>} */
-                const acks = {};
-                /** @type {number[]} */
-                const positionalAcks = [];
-                if (Array.isArray(data?.players)) {
-                    for (const p of data.players) {
-                        if (p && p.steamId != null && p.lastInputSeq != null) {
-                            acks[p.steamId] = p.lastInputSeq;
-                        }
-                        if (useRawSnapshotV2) {
-                            if (!Number.isInteger(p?.lastInputSeq)
-                                || p.lastInputSeq < 0
-                                || p.lastInputSeq > 0xffff_ffff) {
-                                throw new RangeError('Protocol-v2 snapshots require one uint32 ACK per player');
-                            }
-                            positionalAcks.push(p.lastInputSeq);
-                        }
-                    }
-                }
+                const players = Array.isArray(data?.players) ? data.players : [];
                 if (useRawSnapshotV2) {
+                    const positionalAcks = [];
+                    for (const p of players) {
+                        if (!Number.isInteger(p?.lastInputSeq)
+                            || p.lastInputSeq < 0
+                            || p.lastInputSeq > 0xffff_ffff) {
+                            throw new RangeError('Protocol-v2 snapshots require one uint32 ACK per player');
+                        }
+                        positionalAcks.push(p.lastInputSeq);
+                    }
                     if (!this.matchNonce) {
                         throw new Error('Protocol-v2 snapshot session nonce is not bound');
                     }
@@ -1001,6 +1004,11 @@ export class SteamNetworking {
                     isRawSnapshot = true;
                     rawSnapshotKind = usedDelta ? 'delta' : 'keyframe';
                 } else {
+                    /** @type {Record<string, number>} */
+                    const acks = {};
+                    for (const p of players) {
+                        if (p?.steamId != null && p.lastInputSeq != null) acks[p.steamId] = p.lastInputSeq;
+                    }
                     encodedData = /** @satisfies {BinarySnapshotWrapperV7} */ ({
                         _binary: true,
                         _delta: usedDelta,
@@ -1050,38 +1058,31 @@ export class SteamNetworking {
         const isKeyframe = isRawSnapshot
             ? rawSnapshotKind === 'keyframe'
             : binaryPayload?._delta === false;
-        const skipPeers = options.skipPeers instanceof Set
-            ? options.skipPeers
-            : new Set(Array.isArray(options.skipPeers) ? options.skipPeers : []);
+        const skipPeers = Array.isArray(options.skipPeers) ? new Set(options.skipPeers) : options.skipPeers;
+
+        // Delivery metadata belongs to the encoded packet. Each peer keeps
+        // its own pending slot, timer and sequence, even on a delayed send.
+        const sendOptions = {
+            channel: isKeyframe ? 0 : 1,
+            delivery: isKeyframe ? 'reliable' : 'unreliable_no_delay',
+            isBinary,
+            rawSnapshot: isRawSnapshot,
+            snapshotKind: rawSnapshotKind,
+            snapshotPayloadBytes,
+        };
 
         this.connectedPeers.forEach((peerInfo, steamId) => {
             // A throttled delta still refers to the previous keyframe. It
             // must not follow its replacement or interrupt a resync download.
-            const skip = skipPeers.has(steamId) || !this.acceptedProtocolPeers.has(steamId);
+            const skip = skipPeers?.has(steamId) || !this.acceptedProtocolPeers.has(steamId);
             if (isKeyframe || skip) this._cancelQueuedSnapshot(steamId);
             if (skip) return;
             if (isBinary) {
                 if (isKeyframe) this.packetStats.keyframesSent += 1;
                 else this.packetStats.deltasSent += 1;
             }
-            const sendOptions = {
-                isBinary,
-                rawSnapshot: isRawSnapshot,
-                snapshotKind: rawSnapshotKind,
-                snapshotPayloadBytes,
-            };
-            if (isKeyframe) {
-                this._sendMessage(steamId, messageType, encodedData, {
-                    channel: 0,
-                    delivery: 'reliable',
-                    ...sendOptions,
-                });
-            } else {
-                this._queueSnapshot(steamId, messageType, encodedData, {
-                    ...options,
-                    ...sendOptions,
-                });
-            }
+            if (isKeyframe) this._sendMessage(steamId, messageType, encodedData, sendOptions);
+            else this._queueSnapshot(steamId, messageType, encodedData, sendOptions);
         });
     }
 
@@ -1385,6 +1386,10 @@ export class SteamNetworking {
         if (!fromSteamId || !snapshot || typeof snapshot !== 'object') return;
         this.incomingSnapshotBaselines.set(fromSteamId, snapshot);
         this.undecodableDeltaRuns.delete(fromSteamId);
+    }
+
+    _cancelQueuedDeltas() {
+        for (const id of this.outgoingSnapshotState.keys()) this._cancelQueuedSnapshot(id);
     }
 
     _cancelQueuedSnapshot(steamId) {
@@ -2284,7 +2289,7 @@ export class SteamNetworking {
      * - Adaptive throttling: 30Hz → 20Hz → 10Hz based on drop rate
      * - Restore to 30Hz when queue stabilizes
      */
-    _queueSnapshot(steamId, messageType, data, options = {}) {
+    _queueSnapshot(steamId, messageType, data, options = { channel: 1, delivery: 'unreliable_no_delay' }) {
         const now = sessionTimeMs();
         const state = this.outgoingSnapshotState.get(steamId) || {
             pending: null,
@@ -2304,11 +2309,7 @@ export class SteamNetworking {
 
         // Check if we can send immediately
         if (elapsed >= state.minInterval && !state.timer) {
-            this._sendMessage(steamId, messageType, data, {
-                channel: 1,
-                delivery: 'unreliable_no_delay',
-                ...options,
-            });
+            this._sendMessage(steamId, messageType, data, options);
             state.lastSendAt = now;
             state.totalSent++;
             state.sentThisWindow = (state.sentThisWindow || 0) + 1;
@@ -2334,11 +2335,7 @@ export class SteamNetworking {
                             steamId,
                             state.pending.msgType,
                             state.pending.payload,
-                            {
-                                channel: 1,
-                                delivery: 'unreliable_no_delay',
-                                ...state.pending.options,
-                            },
+                            state.pending.options,
                         );
                         state.lastSendAt = sessionTimeMs();
                         state.totalSent++;
@@ -2397,19 +2394,13 @@ export class SteamNetworking {
 
     _recordSnapshotWireBytes(direction, byteLength, kind = null) {
         if (!Number.isFinite(byteLength) || byteLength <= 0) return;
-        const key = direction === 'sent' ? 'snapshotWireBytesSent' : 'snapshotWireBytesReceived';
-        const keys = [key];
+        const sent = direction === 'sent';
+        this._recordByteSample(sent ? 'snapshotWireBytesSent' : 'snapshotWireBytesReceived', byteLength);
         if (kind === 'delta') {
-            keys.push(direction === 'sent'
-                ? 'snapshotDeltaWireBytesSent'
-                : 'snapshotDeltaWireBytesReceived');
+            this._recordByteSample(sent ? 'snapshotDeltaWireBytesSent' : 'snapshotDeltaWireBytesReceived', byteLength);
         } else if (kind === 'keyframe') {
-            keys.push(direction === 'sent'
-                ? 'snapshotKeyframeWireBytesSent'
-                : 'snapshotKeyframeWireBytesReceived');
-        }
-        for (const sampleKey of keys) {
-            this._recordByteSample(sampleKey, byteLength);
+            const key = sent ? 'snapshotKeyframeWireBytesSent' : 'snapshotKeyframeWireBytesReceived';
+            this._recordByteSample(key, byteLength);
         }
     }
 
@@ -2421,10 +2412,9 @@ export class SteamNetworking {
     _recordByteSample(key, byteLength) {
         if (!Number.isFinite(byteLength) || byteLength <= 0) return;
         const samples = this.packetStats[key] || [];
+        // Evict the oldest number without allocating splice's return array.
+        if (samples.length === 120) samples.shift();
         samples.push(byteLength);
-        if (samples.length > 120) {
-            samples.splice(0, samples.length - 120);
-        }
         this.packetStats[key] = samples;
     }
 
@@ -2477,14 +2467,16 @@ export class SteamNetworking {
             snapshotPayloadBytesReceived,
             ...counters
         } = this.packetStats;
+        const sent = this._snapshotByteSummary(snapshotWireBytesSent);
+        const received = this._snapshotByteSummary(snapshotWireBytesReceived);
         return {
             ...counters,
             // Backward-compatible names now report actual application-wire bytes,
             // not the inner binary payload size.
-            snapshotBytesSent: this._snapshotByteSummary(snapshotWireBytesSent),
-            snapshotBytesReceived: this._snapshotByteSummary(snapshotWireBytesReceived),
-            snapshotWireBytesSent: this._snapshotByteSummary(snapshotWireBytesSent),
-            snapshotWireBytesReceived: this._snapshotByteSummary(snapshotWireBytesReceived),
+            snapshotBytesSent: { ...sent },
+            snapshotBytesReceived: { ...received },
+            snapshotWireBytesSent: sent,
+            snapshotWireBytesReceived: received,
             snapshotDeltaWireBytesSent: this._snapshotByteSummary(snapshotDeltaWireBytesSent),
             snapshotDeltaWireBytesReceived: this._snapshotByteSummary(snapshotDeltaWireBytesReceived),
             snapshotKeyframeWireBytesSent: this._snapshotByteSummary(snapshotKeyframeWireBytesSent),

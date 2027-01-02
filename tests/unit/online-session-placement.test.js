@@ -591,6 +591,45 @@ describe('piece input when network delay falls', () => {
 });
 
 describe('future placement deadline', () => {
+    it('releases the frozen owner when a delayed hard drop loses its last steering input', async () => {
+        session = await buildSession(vi, { peerIds: ['P1', 'P2'] });
+        const { host, peers: [peer] } = session;
+        await startPlaying(vi, session, { gameType: 'ffa', endCondition: 'never' }, 1);
+        const seat = host.players.get('P1');
+        const { piecesPlaced, currentPiece } = seat.gameState;
+        const events = vi.spyOn(host, '_recordNetEvent');
+        // One missed lock, then a later piece and a much slower hard drop.
+        // Leave all three packets on the real validation and READY paths.
+        const send = (type, data, lead) => {
+            expect(peer.sendInput(type, data)).toBe(true);
+            peer.pendingInputs.at(-1).data.placement = piecesPlaced + lead;
+        };
+        send('move', { direction: -1 }, 1);
+        await advance(176);
+        send('rotate', { direction: 'right' }, 2);
+        await advance(256);
+        send('drop', { type: 'hard' }, 2);
+        await advance(192);
+        expect(peer.resyncInputFrozen).toBe(true);
+        expect(host.hostResyncInputBarriers.get('P1')).toMatchObject({
+            status: 'requirement', inputFence: 3, reason: 'placement_expired',
+        });
+        expect(seat.lastInputSeq).toBe(1);
+        await advance(176);
+        expect(seat.lastInputSeq).toBe(3);
+        expect(peer.resyncInputFrozen).toBe(false);
+        expect(seat.gameState.currentPiece).toBe(currentPiece);
+        expect(seat.gameState.piecesPlaced).toBe(piecesPlaced);
+        expect(peer.getLocalPlayer().gameState.boardGrid).toEqual(seat.gameState.boardGrid);
+        expect(events).toHaveBeenCalledWith('input_rejected', expect.objectContaining({
+            seq: 3, reason: 'placement_expired', inputType: 'drop',
+        }));
+        expect(peer.sendInput('move', { direction: 1 })).toBe(true);
+        await advance(256);
+        expect(seat.lastInputSeq).toBe(4);
+        expect(events.mock.calls.filter(([name]) => name === 'resync_started')).toHaveLength(1);
+    });
+
     it.each([
         ['placement_expired', 1],
         ['placement_limit', 5],

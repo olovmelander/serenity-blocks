@@ -127,8 +127,11 @@ rejecting the transfer.
 - A live peer may advertise `resyncGzip: 1` on both copies of READY. Only the first accepted READY
   for that request decides support. A host may then gzip the exact UTF-8 envelope before chunking
   if it is at least 4 KiB and shrinks. Even one chunk can span multiple transport packets after
-  base64 encoding. The sender uses level 3 through 64 KiB and level 1 above that to limit work
-  on the host. Passive joins, custom chunk sizes, older hosts and
+  base64 encoding. The sender uses level 3 through 64 KiB and level 1 above that until
+  128 KiB. From 128 through 256 KiB a capture needs at least fourfold compression to
+  fit the 32 KiB limit below. Use level 2 here to reduce the risk of sending the entire
+  plain transfer. Keep one synchronous pass and the small match table at every size.
+  Passive joins, custom chunk sizes, older hosts and
   peers without that offer retain the original JSON framing. The sidecar schema and packed snapshot
   are unchanged. A gzip signature cannot begin JSON.
 - Compression covers at most 256 KiB of input and 32 KiB of compressed data. Receivers require an

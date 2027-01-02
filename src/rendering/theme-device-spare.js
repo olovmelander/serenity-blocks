@@ -38,6 +38,7 @@
  * Rollback: ?themeDeviceSpare=0 (or localStorage serenity.themeDeviceSpare=0).
  */
 import { readFlag } from '../core/flags.js';
+import { browserGPU } from './webgpu-access.js';
 import { threeFeatureList } from './webgpu-device-features.js';
 
 export { THREE_GPU_FEATURES } from './webgpu-device-features.js';
@@ -47,8 +48,8 @@ const REFILL_DELAY_MS = 4000;
 /** A spare still being requested is worth waiting for this long (it started earlier than a new one). */
 const PENDING_WAIT_MS = 1500;
 
-// The project carries no WebGPU type definitions: devices and adapters are typed `any` here.
-/** @typedef {{ promise: Promise<any>, device: any, powerPreference: string }} Spare */
+/** @typedef {import('./webgpu-access.js').WarmDevice} WarmDevice */
+/** @typedef {{ promise: Promise<WarmDevice | null>, device: WarmDevice | null, powerPreference: string }} Spare */
 
 /** @type {?Spare} */
 let spare = null;
@@ -62,29 +63,25 @@ const stats = {
     requested: 0, handedOut: 0, missed: 0, lost: 0, destroyed: 0,
 };
 
-/** @returns {any} navigator.gpu, or undefined */
-function gpuOf() {
-    return typeof navigator === 'undefined' ? undefined : /** @type {any} */ (navigator).gpu;
-}
-
-function enabled() {
-    return typeof navigator !== 'undefined' && !!gpuOf() && readFlag('themeDeviceSpare', true);
+function enabled(gpu = browserGPU()) {
+    return !!gpu && readFlag('themeDeviceSpare', true);
 }
 
 /**
  * Request a spare now, unless one is held or on its way.
  * @param {{ powerPreference?: string }} [options] defaults to the last theme start's
- * @returns {?Promise<any>} the spare GPUDevice (or null)
+ * @returns {Promise<WarmDevice | null> | null} the spare GPUDevice (or null)
  */
 export function primeThemeDevice({ powerPreference = lastPowerPreference } = {}) {
-    if (!enabled()) return null;
+    const gpu = browserGPU();
+    if (!enabled(gpu)) return null;
     if (spare) return spare.promise;
     stats.requested += 1;
     /** @type {Spare} */
-    const entry = { promise: /** @type {any} */ (null), device: null, powerPreference };
+    const entry = { promise: null, device: null, powerPreference };
     let lost = false;
     entry.promise = (async () => {
-        const adapter = await gpuOf().requestAdapter({
+        const adapter = await gpu.requestAdapter({
             powerPreference,
             featureLevel: 'compatibility',
             xrCompatible: false,
@@ -146,25 +143,29 @@ export function holdThemeDeviceSpare(hold, { handOut = false } = {}) {
     if (enabled() && !spare) scheduleRefill(lastPowerPreference);
 }
 
-/**
- * Take the spare (waiting briefly for one in flight), or null.
- * @param {string} powerPreference
- * @returns {Promise<any>} a GPUDevice, or null
- */
-async function takeSpare(powerPreference) {
-    const entry = spare;
-    if (!entry || entry.powerPreference !== powerPreference) return null;
-    let { device } = entry;
-    if (!device) {
-        device = await Promise.race([
-            entry.promise,
-            new Promise((resolve) => { setTimeout(() => resolve(null), PENDING_WAIT_MS); }),
-        ]);
+/** @param {Spare} entry */
+async function waitForSpare(entry) {
+    let timer;
+    try {
+        /** @type {Promise<null>} */
+        const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(null), PENDING_WAIT_MS); });
+        return await Promise.race([entry.promise, deadline]);
+    } finally {
+        clearTimeout(timer);
     }
-    // Someone else may have taken it while we waited.
-    if (!device || spare !== entry) return null;
-    spare = null;
-    return device;
+}
+
+function eligibleParameters(renderer) {
+    if (!enabled() || (onHold && !holdHandsOut)) return null;
+    const backend = renderer?.backend;
+    if (!backend || backend.isWebGPUBackend !== true) return null;
+    const params = backend.parameters;
+    if (!params || params.device !== undefined) return null;
+    // Three defaults requiredLimits to {}. Only real limits need their own device.
+    const limits = params.requiredLimits;
+    if (limits && typeof limits === 'object' && Object.keys(limits).length > 0) return null;
+    if (renderer._initialized || renderer._initPromise || typeof renderer.dispose !== 'function') return null;
+    return params;
 }
 
 /**
@@ -175,25 +176,29 @@ async function takeSpare(powerPreference) {
  * @returns {Promise<boolean>} whether a device was injected
  */
 export async function injectSpareThemeDevice(renderer) {
-    const backend = renderer?.backend;
-    if (!enabled() || !backend || backend.isWebGPUBackend !== true) return false;
-    const params = backend.parameters;
-    if (!params || params.device !== undefined) return false;
-    // three defaults requiredLimits to {} (WebGPUBackend constructor); only real limits need their own device.
-    const limits = params.requiredLimits;
-    if (limits && typeof limits === 'object' && Object.keys(limits).length > 0) return false;
-    if (renderer._initialized === true || typeof renderer.dispose !== 'function') return false;
-    if (onHold && !holdHandsOut) return false; // this renderer requests its own device; no refill follows
+    const params = eligibleParameters(renderer);
+    if (!params) return false;
     const powerPreference = params.powerPreference || 'high-performance';
     lastPowerPreference = powerPreference;
-    const device = await takeSpare(powerPreference);
-    if (!device) {
+    const entry = spare?.powerPreference === powerPreference ? spare : null;
+    let device = entry?.device;
+    if (entry && !device) {
+        const { backend } = renderer;
+        device = await waitForSpare(entry);
+        // The renderer or its owner can change during the adapter request.
+        // Keep the spare available for the next eligible renderer in that case.
+        if (renderer.backend !== backend || eligibleParameters(renderer) !== params
+            || (params.powerPreference || 'high-performance') !== powerPreference) return false;
+    }
+    if (!device || spare !== entry) {
         // This renderer requests its own; the next theme start finds a spare.
         stats.missed += 1;
         scheduleRefill(powerPreference);
         return false;
     }
+    // No yield between the ownership check and the handoff.
     params.device = device;
+    spare = null;
     stats.handedOut += 1;
     const dispose = renderer.dispose.bind(renderer);
     let disposing = false;

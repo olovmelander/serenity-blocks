@@ -156,7 +156,7 @@ export class SoundManager {
                 this.ensureAudioAnalysisReady({ force: true });
             }
         };
-        this.runtimeHooksBound = false;
+        this.runtimeAudioHooks = null;
 
         // References to managers (set after initialization)
         this.settingsManager = null;
@@ -536,32 +536,33 @@ export class SoundManager {
     }
 
     bindRuntimeAudioHooks() {
-        if (this.runtimeHooksBound || typeof document === 'undefined') {
-            return;
-        }
+        if (this.runtimeAudioHooks || typeof document === 'undefined') return;
 
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
-        if (typeof navigator !== 'undefined' && navigator.mediaDevices?.addEventListener) {
-            navigator.mediaDevices.addEventListener('devicechange', this.handleAudioDeviceChange);
-        }
-
-        this.runtimeHooksBound = true;
+        this.runtimeAudioHooks = { document, devices: null };
+        // Device notifications are optional. A denied getter must not block
+        // context resume, and cleanup must detach from the original target.
+        try {
+            const devices = globalThis.navigator?.mediaDevices;
+            if (devices?.addEventListener) {
+                devices.addEventListener('devicechange', this.handleAudioDeviceChange);
+                this.runtimeAudioHooks.devices = devices;
+            }
+        } catch { /* Visibility recovery still works without device events. */ }
     }
 
     unbindRuntimeAudioHooks() {
-        if (!this.runtimeHooksBound || typeof document === 'undefined') {
-            return;
-        }
-
-        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-        if (typeof navigator !== 'undefined' && navigator.mediaDevices?.removeEventListener) {
-            navigator.mediaDevices.removeEventListener('devicechange', this.handleAudioDeviceChange);
-        }
-
-        this.runtimeHooksBound = false;
+        const hooks = this.runtimeAudioHooks;
+        if (!hooks) return;
+        this.runtimeAudioHooks = null;
+        hooks.document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        try {
+            hooks.devices?.removeEventListener?.('devicechange', this.handleAudioDeviceChange);
+        } catch { /* Device access can be revoked during teardown. */ }
     }
 
     disposeAudioAnalysis() {
+        AudioAnalyzer.setDirectOutput(this.audioContext, this.audioElement, false);
         if (this.audioAnalyzer?.dispose) {
             try {
                 this.audioAnalyzer.dispose();
@@ -678,6 +679,8 @@ export class SoundManager {
                     }
                 }
             } catch (error) {
+                if (this.audioAnalyzer) this.disposeAudioAnalysis();
+                AudioAnalyzer.setDirectOutput(this.audioContext, this.audioElement, true);
                 const message = error?.message || String(error);
                 if (this.lastAnalyzerBootstrapError !== message) {
                     console.warn('[SoundManager] Audio analyzer unavailable:', message);

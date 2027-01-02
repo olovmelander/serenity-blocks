@@ -1,4 +1,5 @@
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { gzipSync as gzipWithOptions } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { seededRandom } from '../../src/utils/helpers.js';
 import { crc32 } from '../../src/core/multiplayer/ffa/resync-coordinator.js';
@@ -16,6 +17,38 @@ describe('bounded live recovery compression', () => {
         expect(plain.equals(decode(view))).toBe(true);
         expect(decompressRecovery(plain, false, crc32)).toBe(plain);
         expect(() => decompressRecovery(view, false, crc32)).toThrow();
+    });
+
+    it('keeps a dense eight-board repair under the gzip limit without changing any decoded bytes', () => {
+        // Synthetic fragmentation stress, including different cell and piece representations.
+        const random = seededRandom(15);
+        const colors = ['#00ffff', '#0088ee', '#ffaa00', '#ffff00', '#00ff00', '#bb00ff', '#ff0000'];
+        const players = Array.from({ length: 8 }, (_, seat) => {
+            const boardGrid = Array.from({ length: 24 }, () => Array(10).fill(null));
+            const lockedPieces = [];
+            for (let y = 23; y >= 0; y--) {
+                for (let x = 0; x < 10; x++) {
+                    if (random() < 0.1) continue;
+                    const id = Math.floor(random() * 1000000);
+                    const type = 'IJLOSTZ'[Math.floor(random() * 7)];
+                    const cell = { color: colors['IJLOSTZ'.indexOf(type)], id, type };
+                    boardGrid[y][x] = cell;
+                    lockedPieces.push({
+                        x, y, shape: [[1]], type, shapeKey: type, color: cell.color, pieceId: id,
+                    });
+                }
+            }
+            return { steamId: `P${seat}`, gameState: { boardGrid, lockedPieces } };
+        });
+        const plain = Buffer.from(JSON.stringify({ sidecar: { players } }));
+        expect(plain.length).toBeGreaterThan(128 * 1024);
+        expect(plain.length).toBeLessThanOrEqual(256 * 1024);
+        const previous = gzipWithOptions(plain, { level: 1, mem: 0, mtime: 0 });
+        expect(previous.length).toBeGreaterThan(32 * 1024);
+        const compressed = compressRecovery(plain);
+        expect(compressed.length).toBeLessThanOrEqual(32 * 1024);
+        expect(gunzipSync(compressed).equals(plain)).toBe(true);
+        expect(plain.equals(decode(compressed))).toBe(true);
     });
 
     it('keeps incompressible, oversized or excessively large compressed transfers plain', () => {

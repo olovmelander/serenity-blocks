@@ -29,7 +29,7 @@ import { MENU_ART_DIR, StageArt } from './stage-art.js';
 import { landingIllustration } from './landing.js';
 import { MenuLight } from './menu-light.js';
 import { STILLFALL_CATALOG, openPuzzleIds } from '../../core/stillfall/puzzle-catalog.js';
-import { installStillfallHud, readSolvedStillfall } from '../stillfall/stillfall-hud.js';
+import { readSolvedStillfall, restoreStillfallProgress } from '../stillfall/stillfall-saves.js';
 import { chapterRoute } from './chapter-route.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { armTwoPressQuit, canQuitDesktop } from '../desktop-quit.js';
@@ -277,7 +277,7 @@ class MainMenu {
         this.root = root;
         this.modal = root.closest('#start-modal');
         this.stage = root.querySelector('.sb-stage');
-        installStillfallHud();
+        restoreStillfallProgress();
         this.cards = Array.from(root.querySelectorAll('.game-mode-card'));
         this.current = null;
         this.hoverTimer = null;

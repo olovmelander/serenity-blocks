@@ -178,6 +178,45 @@ describe('the menu renderer is parked on mode entry, not rebuilt on every return
         expect(intro.initRenderer).not.toHaveBeenCalled();
     });
 
+    it('releases the remaining owners when one teardown throws, even on repeated returns', async () => {
+        const released = {
+            world: vi.fn(), scene: vi.fn(), monitor: vi.fn(), renderer: vi.fn(),
+        };
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        for (let i = 0; i < 100; i++) {
+            const r = new ThreeJSIntroRendererWebGPU(element('canvas'));
+            r.post = { dispose() { throw new Error('device lost'); } };
+            r.world = { dispose: released.world };
+            r.scene = { clear: released.scene };
+            r._resilienceUnsub = released.monitor;
+            r.renderer = { dispose: released.renderer };
+            r.destroy();
+            r.destroy();
+            expect(r.renderer).toBeNull();
+            expect(r.world).toBeNull();
+        }
+        await Promise.resolve();
+        for (const fn of Object.values(released)) expect(fn).toHaveBeenCalledTimes(100);
+        expect(warning).toHaveBeenCalledTimes(100);
+    });
+
+    it.each(['throw', 'reject'])('detaches a renderer whose disposal fails by %s', async (failure) => {
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const r = new ThreeJSIntroRendererWebGPU(element('canvas'));
+        const error = new Error('backend unavailable');
+        const dispose = vi.fn(() => {
+            if (failure === 'throw') throw error;
+            return Promise.reject(error);
+        });
+        r.renderer = { dispose };
+        r.destroy();
+        expect(r.renderer).toBeNull();
+        r.destroy();
+        await Promise.resolve();
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('Renderer'), error);
+    });
+
     it('a parked renderer draws one frame at a token size, ignores resizes, and comes back at full size', () => {
         // One node renderer on both backends (WebGPU, and the WebGL2 backend as the fallback).
         window.innerWidth = 1600;

@@ -449,6 +449,57 @@ describe('intro startup reliability', () => {
         expect(intro.titleRevealed).toBe(true);
     });
 
+    it.each(['renderer', 'prompt', 'neither', 'timeout'])(
+        'keeps the boot watchdog until input is possible (waiting for %s)',
+        async (pending) => {
+            vi.useFakeTimers();
+            installDom();
+            vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { search: '' } }));
+            const { IntroAnimation } = await import('../../src/ui/intro-animation.js');
+            const { createStartupPipelineStateMachine } = await import('../../src/ui/startup-pipeline-state-machine.js');
+            const pipeline = createStartupPipelineStateMachine({ watchdogMs: 100 });
+            pipeline.start();
+            pipeline.markAppReady();
+            pipeline.markIntroRunning();
+            pipeline.markMenuReady();
+
+            const intro = new IntroAnimation();
+            const renderer = deferred();
+            intro.initRenderer = () => renderer.promise;
+            intro.startRenderLoop = vi.fn();
+            intro.startAnimations = vi.fn();
+            intro.show(null, { deferTitle: true });
+            if (pending === 'prompt' || pending === 'neither') {
+                renderer.resolve();
+                await vi.advanceTimersByTimeAsync(0);
+            }
+            if (pending === 'prompt') intro.interactionLockedUntil = performance.now() + 50;
+            intro.revealTitle('post-transition');
+            const markReady = vi.fn(() => {
+                expect(intro.boundHandlers.keydown).toBeTypeOf('function');
+                expect(intro.interactionEnabled).toBe(true);
+                pipeline.markIntroInteractive();
+            });
+            intro.whenInteractive(markReady);
+            expect(pipeline.snapshot().introInteractive).toBe(pending === 'neither');
+            if (pending === 'timeout') {
+                await vi.advanceTimersByTimeAsync(101);
+                expect(pipeline.snapshot()).toMatchObject({ watchdogFired: true, menuVisible: true });
+                intro.skip();
+                renderer.resolve();
+                await vi.advanceTimersByTimeAsync(0);
+                expect(markReady).not.toHaveBeenCalled();
+            } else {
+                renderer.resolve();
+                await vi.advanceTimersByTimeAsync(150);
+                expect(pipeline.snapshot()).toMatchObject({ watchdogFired: false, introInteractive: true });
+                expect(markReady).toHaveBeenCalledTimes(1);
+                intro.skip();
+            }
+            pipeline.dispose();
+        },
+    );
+
     it('replaces the timed-out WebGPU canvas before WebGL fallback uses it', async () => {
         vi.useFakeTimers();
         installDom();
@@ -474,9 +525,13 @@ describe('intro startup reliability', () => {
         expect(rendererMocks.webglCanvases[0]).toBe(intro.threeCanvas);
         expect(container.contains(canvas)).toBe(false);
 
+        // Mark it destroyed before init can resume and construct a second world.
+        expect(rendererMocks.webgpuDestroy).toHaveBeenCalledWith(canvas);
         webgpu.resolve(true);
         await Promise.resolve();
         expect(rendererMocks.webgpuDestroy).toHaveBeenCalledWith(canvas);
+        expect(rendererMocks.webgpuDestroy).toHaveBeenCalledOnce();
+        expect(rendererMocks.webglDestroy).not.toHaveBeenCalled();
     });
 
     it.each(['false', 'rejection'])('recovers a context-bound canvas after WebGPU init %s', async (failure) => {
@@ -509,6 +564,17 @@ describe('intro startup reliability', () => {
         expect(container.contains(canvas)).toBe(false);
         expect(intro.isWebGPU).toBe(false);
         expect(intro.threeRenderer).toBeTruthy();
+    });
+
+    it('uses the original canvas for WebGL when browser GPU access is denied', async () => {
+        installDom();
+        vi.stubGlobal('navigator', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } });
+        const { IntroAnimation } = await import('../../src/ui/intro-animation.js');
+        const intro = new IntroAnimation();
+        const canvas = createElement('canvas');
+        await expect(intro.initRenderer(canvas)).resolves.toBe('webgl');
+        expect(rendererMocks.webgpuInit).not.toHaveBeenCalled();
+        expect(rendererMocks.webglCanvases).toEqual([canvas]);
     });
 
     it('honors forceWebGL for the intro as well as the theme and boot reveal', async () => {

@@ -5,6 +5,7 @@
  */
 
 import { INTRO_PHASES } from './intro-visual-config.js';
+import { browserGPU } from '../rendering/webgpu-access.js';
 import { readGamepads } from './gamepad-access.js';
 import { DEFAULT_MUSIC_TRACK } from '../core/progression/theme-music-catalog.js';
 import { ensurePreferredMenuMusic } from './startup-music.js';
@@ -169,6 +170,8 @@ export class IntroAnimation {
         // only once the background is ready and rendering reliably.
         this.titleDeferred = options.deferTitle === true;
         this.onInteractionBegin = options.onInteractionBegin || null;
+        this.inputListenersReady = false;
+        this.onInteractive = null;
         this.titleRevealed = !this.titleDeferred;
         // "Press any key / click / tap to begin" is LOCKED until the title reveals, so the
         // boot transition can't be skipped before "SERENITY BLOCKS" appears; the prompt +
@@ -218,6 +221,8 @@ export class IntroAnimation {
         this.startRenderLoop();
 
         this.startAnimations();
+        this.inputListenersReady = true;
+        this.notifyInteractive();
 
         // Return a promise that resolves when the intro is dismissed
         return new Promise((resolve) => {
@@ -322,6 +327,21 @@ export class IntroAnimation {
         this._rendererReadyResolve = null;
     }
 
+    // The title may reveal before a cold renderer has created the DOM. Conversely, listeners
+    // can be installed while the wordmark is still in flight. Guard startup until both settle.
+    whenInteractive(callback) {
+        if (!this.isActive) return;
+        this.onInteractive = callback;
+        this.notifyInteractive();
+    }
+
+    notifyInteractive() {
+        if (!this.isActive || !this.inputListenersReady || !this.interactionEnabled) return;
+        const notify = this.onInteractive;
+        this.onInteractive = null;
+        notify?.();
+    }
+
     /**
      * Unlock begin-interaction and reveal the "PRESS ANY KEY" prompt in sync with the
      * title. Idempotent.
@@ -350,6 +370,7 @@ export class IntroAnimation {
             this._promptReflow = prompt.offsetWidth;
             prompt.classList.add('intro-prompt-shown');
         }
+        this.notifyInteractive();
     }
 
     /**
@@ -824,7 +845,7 @@ export class IntroAnimation {
         const initStartedAt = typeof performance !== 'undefined' && performance.now
             ? performance.now()
             : Date.now();
-        const hasWebGPU = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
+        const hasWebGPU = Boolean(browserGPU());
         let rendererCanvas = canvas;
         let fallbackReason = 'none';
         performanceMonitor.recordEvent('startup_intro_renderer_init_started', {
@@ -859,11 +880,9 @@ export class IntroAnimation {
                 if (initTimedOut) {
                     fallbackReason = 'webgpu-timeout';
                     rendererCanvas = this.replaceRendererCanvasForFallback(rendererCanvas);
-                    // The orphaned init may still resolve later and would then hold a live
-                    // GPUDevice + render loop for the whole session. Destroy it on arrival.
-                    initPromise
-                        .then(() => { webgpuRenderer.destroy?.(); })
-                        .catch(() => { /* failed anyway - nothing live to clean */ });
+                    // Stop the late init before it can build a world on the detached canvas.
+                    // Three r188's dispose() drains an in-flight renderer.init() itself.
+                    webgpuRenderer.destroy();
                     performanceMonitor.recordEvent('startup_intro_renderer_webgpu_timeout', {
                         timeoutMs: 10000,
                     });
@@ -1577,6 +1596,7 @@ export class IntroAnimation {
         this.menuWordmarkFlight?.cancel();
         this.clearPhaseTimers();
         this.clearTitleRevealSafety();
+        this.onInteractive = null;
         this.removeWorldPointerListener();
         this.isActive = false;
         if (this.container) {
@@ -1620,6 +1640,7 @@ export class IntroAnimation {
         this.releaseMenuArrivalGuard = null;
         this.clearPhaseTimers();
         this.clearTitleRevealSafety();
+        this.onInteractive = null;
         this.removeWorldPointerListener();
         this.hasCompleted = false;
         this.isActive = false;

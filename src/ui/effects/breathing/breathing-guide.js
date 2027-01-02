@@ -417,21 +417,26 @@ export class BreathingGuide {
         this.timers.forEach((timer) => clearTimeout(timer));
         this.timers.clear();
         this._chapterTimer = null;
-        this._parkTimer = null;
+        this._stageTimer = null;
     }
 
-    /**
-     * A parked stage still holds a GPU device: give it back if no practice starts within
-     * STAGE_IDLE_MS. One timer for the guide, restarted by each new reason to keep the stage.
-     */
-    _parkStage() {
-        if (this._parkTimer) {
-            clearTimeout(this._parkTimer);
-            this.timers.delete(this._parkTimer);
+    // Only the current presentation may park the renderer or cover the theme.
+    _scheduleStageTimer(callback, delay) {
+        if (this._stageTimer != null) {
+            clearTimeout(this._stageTimer);
+            this.timers.delete(this._stageTimer);
         }
-        this._parkTimer = this._later(() => {
-            this._parkTimer = null;
-            if (this.isActive) return;
+        this._stageTimer = this._later(() => {
+            this._stageTimer = null;
+            callback();
+        }, delay);
+    }
+
+    /** Give back a parked renderer after one uninterrupted idle period. */
+    _parkStage() {
+        this._scheduleStageTimer(() => {
+            if (this.isActive && !this._veiled) return;
+            this.stageToken += 1; // An expired preparation must not create a renderer later.
             this.stage?.dispose();
             this.stage = null;
         }, STAGE_IDLE_MS);
@@ -507,7 +512,6 @@ export class BreathingGuide {
         }
         this.isActive = true;
         this._isPaused = false;
-        this._hiddenAt = null;
         this._clearTimers();
         this.root.hidden = false;
         this.root.classList.remove('is-leaving', 'is-paused', 'is-live');
@@ -526,6 +530,9 @@ export class BreathingGuide {
         this.phaseStartTime = performance.now();
         this.currentPhase = BREATH_PHASES[nextPhase(this.pattern, 0)];
         this._enterWorld();
+        // A delayed start can finish in an already hidden tab. The first
+        // visible frame then resumes a practice or catches up to a journey.
+        this._hiddenAt = document.hidden ? this.phaseStartTime : null;
         this._animate();
         this._announce();
     }
@@ -627,17 +634,14 @@ export class BreathingGuide {
             this.root.classList.remove('is-live');
             window.isThemeCovered = false;
             setBreathSignal(this._readFill);
-            // A parked world still holds a GPU device: give it back if the veil stays.
-            this._later(() => {
-                if (!this._veiled) return;
-                this.stage?.dispose();
-                this.stage = null;
-            }, STAGE_IDLE_MS);
+            this._parkStage();
         } else {
             setBreathSignal(null);
             this._attachStage();
             // Once the guide is opaque the theme behind it is invisible: let it stop drawing.
-            this._later(() => { if (this.isActive && !this._veiled) window.isThemeCovered = true; }, 1100);
+            this._scheduleStageTimer(() => {
+                if (this.isActive && !this._veiled) window.isThemeCovered = true;
+            }, 1100);
         }
         window.dispatchEvent(new CustomEvent('breathingPresentationChange', { detail: { overTheme: veil } }));
     }
@@ -760,6 +764,7 @@ export class BreathingGuide {
             warm(this.stage);
             return;
         }
+        this.stageToken += 1;
         const token = this.stageToken;
         loadStageModule().then(({ BreathStage }) => {
             // A practice that started meanwhile builds its own stage (_attachStage).
@@ -823,7 +828,8 @@ export class BreathingGuide {
         this.pausedBadge.hidden = true;
         this._text(this.pauseButton, 'Pause');
         this.pauseButton.setAttribute('aria-label', 'Pause session');
-        this.stage?.start().catch((error) => this._stageFailed(error, this.stage));
+        const { stage } = this;
+        if (stage && !this._veiled) stage.start().catch((error) => this._stageFailed(error, stage));
         if (!document.hidden) this._animate();
     }
 

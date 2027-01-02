@@ -2,7 +2,7 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import { COLS } from '../../src/core/constants.js';
-import { markBoardDirty } from '../../src/core/board.js';
+import { markBoardDirty, rebuildBoardGridFromPieces } from '../../src/core/board.js';
 import { canPlacePiece, GameState, getGhostLandingY } from '../../src/core/game.js';
 
 const block = { shape: [[1]] };
@@ -41,6 +41,53 @@ describe('collision snapshot', () => {
         expect(canPlacePiece(state, block, COLS - 1, 998)).toBe(true);
         expect(getGhostLandingY(state)).toBe(999);
         expect(color).not.toHaveBeenCalled();
+    });
+
+    it('clips whole rows before reading their cells and preserves visible fragments in drawing order', () => {
+        const read = vi.fn(() => 1);
+        const outside = [1];
+        Object.defineProperty(outside, 0, { get: read });
+        const grid = [Array(COLS).fill({ id: 12 })];
+        const fragments = [
+            {
+                x: -1, y: -0.5, pieceId: 0, shapeKey: 'T', blindTicks: 7, shape: [outside, [1, 1, 1], outside],
+            },
+            {
+                x: 1, y: 0, shapeKey: 'Z', color: 'red', shape: [[1]],
+            },
+        ];
+        expect(rebuildBoardGridFromPieces(fragments, grid)).toBe(grid);
+        expect(grid[0]).toEqual([
+            {
+                id: 0, type: 'T', color: 'T', blind: 7,
+            },
+            { id: 'Z', type: 'Z', color: 'red' },
+            ...Array(COLS - 2).fill(null),
+        ]);
+        expect(read).not.toHaveBeenCalled();
+    });
+
+    it('reads the empty part of a tall well once when caching a settled stack', () => {
+        const state = new GameState({ isInfinityMode: true, initialInfinityRows: 1000 });
+        const read = vi.fn(() => null);
+        Object.defineProperty(state.boardGrid[512], 0, { get: read });
+        state.lockedPieces.push({ ...block, x: 9, y: 999 });
+        state.boardGrid[999][9] = { id: 0 };
+        expect(canPlacePiece(state, block, 9, 999)).toBe(false);
+        expect(canPlacePiece(state, block, 9, 998)).toBe(true);
+        expect(read).toHaveBeenCalledOnce();
+    });
+
+    it('respects floating cells and still restores an entirely empty grid from pieces', () => {
+        const state = new GameState();
+        state.lockedPieces.push({ ...block, x: 0, y: 2 });
+        state.boardGrid[1][3] = { id: 0 };
+        expect(canPlacePiece(state, block, 3, 1)).toBe(false);
+        expect(canPlacePiece(state, block, 0, 2)).toBe(true);
+        state.boardGrid[1][3] = null;
+        markBoardDirty(state);
+        expect(canPlacePiece(state, block, 0, 2)).toBe(false);
+        expect(canPlacePiece(state, block, 3, 1)).toBe(true);
     });
 
     it('rebuilds the derived cache when a JSON round trip strips its type', () => {

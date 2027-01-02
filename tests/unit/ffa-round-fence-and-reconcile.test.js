@@ -146,10 +146,38 @@ describe('Local-piece ownership — _reconcileLocalPlayer (prune-only) + _reconc
         expect(replayed).toHaveLength(0); // ack stuck at 0 no longer replays the WHOLE history
     });
 
+    it('reuses the producer history across repeated, partial and complete acknowledgments', () => {
+        const { stub, replayed } = pruneStub(0, [1, 2, 3, 4, 5]);
+        const history = stub.inputHistory;
+        const seat = stub.players.get('P1');
+        const original = history.slice();
+        stub.pendingInputs = history.slice();
+        for (const ack of [0, 0, 2, 2, 1, 4, 5, 6]) {
+            seat.lastInputSeq = ack;
+            const expected = history.filter((input) => input.seq > ack);
+            FFAGameStateP2P.prototype._reconcileLocalPlayer.call(stub);
+            expect(stub.inputHistory).toBe(history);
+            expect(history).toHaveLength(expected.length);
+            expected.forEach((input, i) => expect(history[i]).toBe(input));
+        }
+        expect(stub.pendingInputs).toEqual(original);
+        expect(replayed).toHaveLength(0);
+    });
+
+    it('preserves entry order across gaps in a restored input history', () => {
+        const { stub } = pruneStub(5, [3, 8, 4, 10, 5, 7]);
+        const history = stub.inputHistory;
+        FFAGameStateP2P.prototype._reconcileLocalPlayer.call(stub);
+        expect(stub.inputHistory.map((input) => input.seq)).toEqual([8, 10, 7]);
+        expect(stub.inputHistory).toBe(history);
+    });
+
     const reconcilePiece = (gs, host) => FFAGameStateP2P.prototype._reconcileLocalPiece.call({}, gs, host);
 
     it('keeps the local piece when the host shows no active piece (mid-lock / line-clear)', () => {
-        const local = { type: 'T', x: 4, y: 6, rotation: 1 };
+        const local = {
+            type: 'T', x: 4, y: 6, rotation: 1,
+        };
         const gs = { currentPiece: local };
         reconcilePiece(gs, null);
         expect(gs.currentPiece).toBe(local); // untouched — no snap
@@ -162,8 +190,14 @@ describe('Local-piece ownership — _reconcileLocalPlayer (prune-only) + _reconc
     });
 
     it('adopts the host piece on a type change (a lock happened → fresh spawn, nothing to snap)', () => {
-        const gs = { currentPiece: { type: 'T', x: 4, y: 8, rotation: 2 } };
-        reconcilePiece(gs, { type: 'I', x: 4, y: 0, rotation: 0 });
+        const gs = {
+            currentPiece: {
+                type: 'T', x: 4, y: 8, rotation: 2,
+            },
+        };
+        reconcilePiece(gs, {
+            type: 'I', x: 4, y: 0, rotation: 0,
+        });
         expect(gs.currentPiece).toMatchObject({ type: 'I', y: 0 });
     });
 });

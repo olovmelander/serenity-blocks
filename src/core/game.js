@@ -120,7 +120,9 @@ function ensureBoardCache(gameState) {
 
 function hasLockedCells(grid) {
     if (!grid) return false;
-    for (let y = 0; y < grid.length; y++) {
+    // The usual settled stack touches the floor. Check that end first so
+    // a deep Infinity well does not scan the empty rows before collision setup.
+    for (let y = grid.length - 1; y >= 0; y--) {
         const row = grid[y];
         if (!row) continue;
         for (let x = 0; x < row.length; x++) {

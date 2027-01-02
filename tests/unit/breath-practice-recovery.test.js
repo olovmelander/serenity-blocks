@@ -156,3 +156,33 @@ it('counts a successful migration once when removing the old key fails', () => {
     expect(readPracticeLog(storage)).toMatchObject({ count: 3, seconds: 1860 });
     expect(storage.getItem(LEGACY_PRACTICE_KEY)).toBe(guided);
 });
+
+describe.each([PRACTICE_KEY, LEGACY_PRACTICE_KEY])('partially readable guided history under %s', (key) => {
+    it.each([
+        { seconds: '1800' },
+        { entries: [{ id: 'BASE', holds: ['bad'] }] },
+        { last: { id: 'FLOW', at: 'yesterday' } },
+        { entries: [{ id: 'BASE', seconds: 900 }, null] },
+        { entries: [{ id: 'BASE', seconds: '900' }] },
+        { entries: [{ id: 'BASE', holds: [{ round: 1, seconds: 'unknown' }] }] },
+        { entries: [{ id: 'BASE', holds: { round: 1, seconds: 41 } }] },
+    ])('leaves recoverable fields intact when adding to %j', (damage) => {
+        const raw = JSON.stringify({ ...JSON.parse(guided), ...damage });
+        const storage = store(key, raw);
+        expect(readPracticeLog(storage).count).toBe(2);
+        expect(sitting(storage)).toBe(false);
+        expect(storage.getItem(key)).toBe(raw);
+        if (key === LEGACY_PRACTICE_KEY) expect(storage.getItem(PRACTICE_KEY)).toBeNull();
+        storage.setItem(key, guided);
+        expect(sitting(storage)).toBe(true);
+        expect(readPracticeLog(storage)).toMatchObject({ count: 3, seconds: 1860 });
+    });
+
+    it('can extend a first-version log without the fields introduced later', () => {
+        const storage = store(key, JSON.stringify({ count: 2, seconds: 1800, last: { id: 'REST' } }));
+        expect(sitting(storage)).toBe(true);
+        expect(readPracticeLog(storage)).toMatchObject({
+            count: 3, seconds: 1860, entries: [{ id: 'FIRST' }],
+        });
+    });
+});

@@ -1108,6 +1108,108 @@ describe('early variable-clock inputs', () => {
         expect(player.lastInputSeq).toBe(['restart', 'promotion'].includes(boundary) ? 0 : 1);
     });
 
+    it.each([
+        ['active play', { status: 'prepare' }],
+        ['an unrelated repair', { reason: 'desync_detected' }],
+        ['an expired handshake', { expiresAt: 0 }],
+        ['another player', { inputFencePlayerId: 'P2' }],
+        ['a previous round', { roundGeneration: 0 }],
+        ['more input in flight', { inputFence: 3 }],
+        ['the next spawn', {}, { placement: 4 }],
+        ['a different piece', {}, { drop: 6 }],
+        ['a sequence hole', { inputFence: 3 }, { seq: 3 }],
+        ['a soft drop', {}, { type: 'soft' }],
+        ['a previous drop', {}, { first: 'drop' }],
+        ['a clear', {}, { busy: true }],
+    ])('preserves the independent drop deadline during %s', (_, barrier, options = {}) => {
+        vi.useFakeTimers();
+        try {
+            const { host, player } = makeHost();
+            const {
+                first = 'move', placement = 5, seq = 2, drop = placement, type = 'hard', busy,
+            } = options;
+            Object.assign(host, {
+                isHost: true,
+                gamePhase: 'playing',
+                hostResyncInputBarriers: new Map([['P1', {
+                    status: 'requirement',
+                    reason: 'placement_expired',
+                    inputFencePlayerId: 'P1',
+                    roundGeneration: 1,
+                    inputFence: 2,
+                    expiresAt: Number.MAX_SAFE_INTEGER,
+                    ...barrier,
+                }]]),
+            });
+            deferFfaPlacementInput(host, 'P1', player, first, { placement, seq: 1 });
+            vi.advanceTimersByTime(300);
+            deferFfaPlacementInput(host, 'P1', player, 'drop', { placement: drop, type, seq });
+            player.gameState.isProcessingPhysics = busy;
+            vi.advanceTimersByTime(201);
+            drainFfaPlacementInputs(host);
+            expect(player.lastInputSeq).toBe(1);
+            expect(host._applyValidatedInput).not.toHaveBeenCalled();
+            player.gameState.isProcessingPhysics = false;
+            player.gameState.piecesPlaced = drop;
+            drainFfaPlacementInputs(host);
+            const expected = { placement: drop, type, seq };
+            expect(host._applyValidatedInput).toHaveBeenCalledExactlyOnceWith('P1', 'drop', expected, player);
+            expect(player.lastInputSeq).toBe(seq === 2 ? 2 : 1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['spawn', 'timeout', 'cancel', 'ready again', 'other life'])(
+        'waits for a playable recovery board after a grounded lock (%s)',
+        (outcome) => {
+            vi.useFakeTimers();
+            try {
+                const { host, player, send } = makeHost();
+                const barrier = {
+                    status: 'requirement',
+                    reason: 'placement_expired',
+                    inputFencePlayerId: 'P1',
+                    roundGeneration: 1,
+                    inputFence: 2,
+                    expiresAt: Number.MAX_SAFE_INTEGER,
+                };
+                Object.assign(host, {
+                    isHost: true,
+                    gamePhase: 'playing',
+                    hostResyncInputBarriers: new Map([['P1', barrier]]),
+                });
+                deferFfaPlacementInput(host, 'P1', player, 'move', { placement: 5, seq: 1, direction: -1 });
+                vi.advanceTimersByTime(300);
+                send(2, 5);
+                player.gameState.isGrounded = true;
+                vi.advanceTimersByTime(201);
+                drainFfaPlacementInputs(host);
+                expect(player.lastInputSeq).toBe(1);
+                if (outcome === 'timeout') {
+                    vi.advanceTimersByTime(300);
+                } else {
+                    if (outcome === 'cancel') host.hostResyncInputBarriers.clear();
+                    if (outcome === 'ready again') host.hostResyncInputBarriers.set('P1', { ...barrier });
+                    if (outcome === 'other life') player._respawnSeq++;
+                    player.gameState.isProcessingPhysics = true;
+                    player.gameState.currentPiece = null;
+                    player.gameState.isGrounded = false;
+                    drainFfaPlacementInputs(host);
+                    if (outcome !== 'other life') expect(player.lastInputSeq).toBe(1);
+                    player.gameState.isProcessingPhysics = false;
+                    player.gameState.currentPiece = {};
+                    player.gameState.piecesPlaced++;
+                }
+                drainFfaPlacementInputs(host);
+                expect(player.lastInputSeq).toBe(['cancel', 'ready again'].includes(outcome) ? 1 : 2);
+                expect(host._applyValidatedInput).not.toHaveBeenCalled();
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
+
     it('consumes unreachable or expired targets without touching the current piece', () => {
         vi.useFakeTimers();
         try {

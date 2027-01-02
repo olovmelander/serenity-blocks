@@ -10,6 +10,32 @@ import { synchronizeInfinitySimulationCamera } from './infinity-spawn-policy.js'
 export const INFINITY_EXPANSION_THRESHOLD_ROWS = 30;
 export const INFINITY_EXPANSION_BATCH_ROWS = 10;
 
+// A collision rebuild replaces the row masks. A restore may instead replace
+// the grid while retaining its version. Require both identities, and never
+// cache a partially written board or add derived fields to a replay.
+/** @type {WeakMap<unknown[][], { masks: Uint16Array, top: number, version: number }>} */
+const settledTops = new WeakMap();
+
+/**
+ * @param {import('./game.js').GameState & {boardVersion?: number}} state
+ * @param {unknown[][]} board
+ */
+function simulationTop(state, board) {
+    const masks = state.boardCache;
+    if (board !== state.boardGrid || state.boardCacheDirty !== false || state.isProcessingPhysics
+        || !(masks instanceof Uint16Array) || masks.length !== board.length) {
+        settledTops.delete(board);
+        return findHighestOccupiedRow(board);
+    }
+    const version = state.boardVersion ?? 0;
+    const cached = settledTops.get(board);
+    if (cached?.masks === masks && cached.version === version) return cached.top;
+
+    const top = findHighestOccupiedRow(board);
+    settledTops.set(board, { masks, top, version });
+    return top;
+}
+
 /**
  * @typedef {Object} InfinitySimulationMaintenanceResult
  * @property {number} previousRowCount
@@ -48,7 +74,7 @@ export function maintainInfinitySimulation(gameState) {
         ? configuredMaxRows
         : previousRowCount;
     const wasGameOver = gameState.isGameOver === true;
-    const highestOccupiedRow = findHighestOccupiedRow(board);
+    const highestOccupiedRow = simulationTop(gameState, board);
 
     if (
         !wasGameOver

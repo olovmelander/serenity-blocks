@@ -12,7 +12,7 @@ import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { getLevelRegistry } from './LevelRegistry.js';
 import {
     ODYSSEY_SAVE_VERSION, getOdysseyCompletionThemeIds, migrateOdysseyProgressData,
-    canonicalOdysseyCompletions, supportedOdysseyMetadata,
+    canonicalOdysseyCompletions, normalizeOdysseyCompletion, supportedOdysseyMetadata,
 } from './odyssey-progress-schema.js';
 import {
     claimOdysseyPity, createOdysseyCharmState, dropOdysseyCharms, normalizeOdysseyCharmState, odysseyCharmBagEntries,
@@ -22,6 +22,37 @@ import {
 
 const STORAGE_KEY = 'serenityBlocks_odysseyProgress';
 const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
+
+function freshStatistics() {
+    return {
+        totalPlayTime: 0,
+        totalAttempts: 0,
+        totalLinesCleared: 0,
+        totalScore: 0,
+        highestCombo: 0,
+        maxCascadeDepth: 0,
+        chaptersCompleted: 0,
+        totalStars: 0,
+    };
+}
+
+// A clear can survive normalization even when its best score or other
+// optional fields do not. Keep the original bytes before that repair, too.
+function hasDamagedDetails(data) {
+    const { statistics, onboarding, charms } = data;
+    if (statistics !== undefined && (!isRecord(statistics)
+        || Object.values(statistics).some((value) => !Number.isFinite(value) || value < 0))) return true;
+    if (onboarding !== undefined && (!isRecord(onboarding)
+        || (onboarding.arrivalSeen !== undefined && typeof onboarding.arrivalSeen !== 'boolean'))) return true;
+    if (charms !== undefined && (!isRecord(charms)
+        || (charms.bag !== undefined && !isRecord(charms.bag)))) return true;
+    return Object.values(data.completedLevels ?? {}).some((record) => {
+        const clear = normalizeOdysseyCompletion(record, { minStars: 0 });
+        if (!clear) return true;
+        if (Object.keys(record).some((key) => !Object.hasOwn(clear, key))) return true;
+        return clear.completedBonuses?.some((value, i) => value !== record.completedBonuses[i]);
+    });
+}
 
 // Preserve the existing save API for callers that already use the manager.
 export { migrateOdysseyProgressData };
@@ -70,16 +101,7 @@ export class OdysseyStateManager {
         this.charms = createOdysseyCharmState();
 
         // Statistics
-        this.statistics = {
-            totalPlayTime: 0,
-            totalAttempts: 0,
-            totalLinesCleared: 0,
-            totalScore: 0,
-            highestCombo: 0,
-            maxCascadeDepth: 0,
-            chaptersCompleted: 0,
-            totalStars: 0,
-        };
+        this.statistics = freshStatistics();
 
         // Session tracking (not persisted)
         this.sessionStartTime = null;
@@ -168,7 +190,8 @@ export class OdysseyStateManager {
             // before any in-place repair can discard an unreadable record.
             const malformed = (data.completedLevels !== undefined && !isRecord(data.completedLevels))
                 || (data.retiredCompletions !== undefined && !isRecord(data.retiredCompletions))
-                || (data.unlockedLevels !== undefined && !Array.isArray(data.unlockedLevels));
+                || (data.unlockedLevels !== undefined && !Array.isArray(data.unlockedLevels))
+                || hasDamagedDetails(data);
             const savedClears = malformed ? 0 : Object.keys(data.completedLevels ?? {}).length
                 + Object.keys(data.retiredCompletions ?? {}).length;
 
@@ -185,7 +208,9 @@ export class OdysseyStateManager {
             this.completedLevels = new Map(Object.entries(isRecord(data.completedLevels) ? data.completedLevels : {}));
             this.retiredCompletions = isRecord(data.retiredCompletions) ? { ...data.retiredCompletions } : {};
             this.journeyStartedAt = typeof data.journeyStartedAt === 'string' ? data.journeyStartedAt : null;
-            this.statistics = { ...this.statistics, ...data.statistics };
+            // A replacement journey can omit counters. Never copy them from
+            // the running journey or spread a damaged string into numeric keys.
+            this.statistics = { ...freshStatistics(), ...(isRecord(data.statistics) ? data.statistics : {}) };
             Object.entries(this.statistics).forEach(([key, value]) => {
                 if (!Number.isFinite(value) || value < 0) this.statistics[key] = 0;
             });
@@ -313,16 +338,7 @@ export class OdysseyStateManager {
         this.onboarding = { arrivalSeen: false };
         this.charms = createOdysseyCharmState();
         this._charmsToShow = null;
-        this.statistics = {
-            totalPlayTime: 0,
-            totalAttempts: 0,
-            totalLinesCleared: 0,
-            totalScore: 0,
-            highestCombo: 0,
-            maxCascadeDepth: 0,
-            chaptersCompleted: 0,
-            totalStars: 0,
-        };
+        this.statistics = freshStatistics();
 
         if (this.save()) return true;
         Object.assign(this, previous);

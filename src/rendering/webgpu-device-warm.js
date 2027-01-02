@@ -1,3 +1,5 @@
+// @ts-check
+
 /**
  * @fileoverview A shared, warmed `GPUDevice` (plan item 2.5).
  *
@@ -18,35 +20,36 @@
  * A lost device drops out of the cache so the next caller requests a fresh one.
  */
 
+import { browserGPU } from './webgpu-access.js';
 import { threeFeatureList } from './webgpu-device-features.js';
 
-/** @type {?{promise: Promise<?GPUDevice>, device: ?GPUDevice, powerPreference: string, ms: number}} */
+/** @typedef {import('./webgpu-access.js').WarmDevice} WarmDevice */
+/** @typedef {{ promise: Promise<WarmDevice | null>, device: WarmDevice | null, powerPreference: string, ms: number }} WarmEntry */
+/** @type {WarmEntry | null} */
 let warmed = null;
-
-function hasWebGpu() {
-    return typeof navigator !== 'undefined' && !!navigator.gpu;
-}
 
 /**
  * Start (or join) a device request. Safe to call before anything else exists; resolves to null
  * when WebGPU is unavailable or the request fails, so callers can always fall back to letting
  * three request its own.
  * @param {{powerPreference?: 'high-performance'|'low-power'}} [options]
- * @returns {Promise<?GPUDevice>}
+ * @returns {Promise<WarmDevice | null>}
  */
 export function warmWebGpuDevice({ powerPreference = 'high-performance' } = {}) {
-    if (!hasWebGpu()) return Promise.resolve(null);
+    const gpu = browserGPU();
+    if (!gpu) return Promise.resolve(null);
     // A device is requested for ONE power preference; a caller that wants the other one gets its
     // own (the low-power lane is a diagnostic flag, not a shipping path).
     if (warmed && warmed.powerPreference !== powerPreference) return Promise.resolve(null);
     if (warmed) return warmed.promise;
 
     const startedAt = typeof performance !== 'undefined' ? performance.now() : 0;
+    /** @type {WarmEntry} */
     const entry = {
         promise: null, device: null, powerPreference, ms: 0,
     };
     entry.promise = (async () => {
-        const adapter = await navigator.gpu.requestAdapter({
+        const adapter = await gpu.requestAdapter({
             powerPreference,
             featureLevel: 'compatibility',
             xrCompatible: false,
@@ -80,7 +83,7 @@ export function warmWebGpuDevice({ powerPreference = 'high-performance' } = {}) 
 /**
  * The warmed device if one is ready, else null — never waits.
  * @param {{powerPreference?: string}} [options]
- * @returns {?GPUDevice}
+ * @returns {WarmDevice | null}
  */
 export function getWarmWebGpuDevice({ powerPreference = 'high-performance' } = {}) {
     if (!warmed || warmed.powerPreference !== powerPreference) return null;
@@ -99,7 +102,10 @@ export function warmWebGpuDeviceMs() {
  * the callback kept every disposed renderer alive with its canvas context (swap chain) and render
  * targets: about 70 MB of VRAM per Odyssey visit, measured. Once the renderer is disposed, its
  * canvas is unconfigured and every reference it holds is cut, so the callback keeps only a husk.
- * @param {object | null | undefined} renderer a disposed WebGPURenderer
+ * @param {{
+ *   backend?: { context?: { unconfigure?: () => void } },
+ *   onDeviceLost?: () => void, onError?: () => void
+ * } | null | undefined} renderer a disposed WebGPURenderer
  */
 export function releaseDisposedRenderer(renderer) {
     if (!renderer) return;

@@ -92,6 +92,73 @@ describe('theme device spare', () => {
         expect(getThemeDeviceSpareStats()).toMatchObject({ handedOut: 1, destroyed: 1 });
     });
 
+    it.each(['hold', 'device', 'backend', 'limits', 'initializing', 'initialized', 'preference'])(
+        'retains a pending spare when the target changes before handoff (%s)',
+        async (change) => {
+            vi.useFakeTimers();
+            const { devices } = installFakeGpu();
+            const request = primeThemeDevice();
+            const renderer = fakeRenderer();
+            const originalDispose = renderer.dispose;
+            const params = renderer.backend.parameters;
+            const borrowed = { destroy: vi.fn() };
+            const pending = injectSpareThemeDevice(renderer);
+            if (change === 'hold') holdThemeDeviceSpare(true);
+            if (change === 'device') params.device = borrowed;
+            if (change === 'backend') renderer.backend = fakeRenderer().backend;
+            if (change === 'limits') params.requiredLimits.maxBindGroups = 8;
+            if (change === 'initializing') renderer._initPromise = Promise.resolve();
+            if (change === 'initialized') renderer._initialized = true;
+            if (change === 'preference') params.powerPreference = 'low-power';
+
+            expect(await pending).toBe(false);
+            expect(await request).toBe(devices[0]);
+            expect(renderer.dispose).toBe(originalDispose);
+            expect(params.device).toBe(change === 'device' ? borrowed : undefined);
+            expect(getThemeDeviceSpareStats()).toMatchObject({ held: true, handedOut: 0 });
+            expect(vi.getTimerCount()).toBe(0);
+            holdThemeDeviceSpare(false);
+            const next = fakeRenderer();
+            expect(await injectSpareThemeDevice(next)).toBe(true);
+            await next.dispose();
+            expect(devices[0].destroyed).toBe(true);
+            expect(borrowed.destroy).not.toHaveBeenCalled();
+        },
+    );
+
+    it('keeps a late device available after the renderer stops waiting', async () => {
+        vi.useFakeTimers();
+        const { gpu, adapter, devices } = installFakeGpu();
+        const gate = Promise.withResolvers();
+        gpu.requestAdapter.mockReturnValueOnce(gate.promise);
+        const request = primeThemeDevice();
+        const first = fakeRenderer();
+        const pending = injectSpareThemeDevice(first);
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(await pending).toBe(false);
+        gate.resolve(adapter);
+        await request;
+        expect(first.backend.parameters.device).toBeUndefined();
+        const next = fakeRenderer();
+        expect(await injectSpareThemeDevice(next)).toBe(true);
+        expect(next.backend.parameters.device).toBe(devices[0]);
+        await next.dispose();
+    });
+
+    it('leaves no deadline timers after racing 100 waiters for one pending spare', async () => {
+        vi.useFakeTimers();
+        const { devices } = installFakeGpu();
+        holdThemeDeviceSpare(true, { handOut: true });
+        primeThemeDevice();
+        const targets = Array.from({ length: 100 }, () => fakeRenderer());
+        const results = await Promise.all(targets.map((target) => injectSpareThemeDevice(target)));
+        expect(results.filter(Boolean)).toHaveLength(1);
+        expect(vi.getTimerCount()).toBe(0);
+        await Promise.all(targets.map((target) => target.dispose()));
+        expect(devices).toHaveLength(1);
+        expect(getThemeDeviceSpareStats()).toMatchObject({ handedOut: 1, destroyed: 1 });
+    });
+
     it('releases the injected device once, after a pending r188 disposal settles', async () => {
         const { devices } = installFakeGpu();
         await primeThemeDevice();
@@ -284,6 +351,15 @@ describe('r188 device warm-up', () => {
         expect(await primeThemeDevice()).toBe(devices[1]);
         expect(devices[0].desc.requiredFeatures).toEqual(devices[1].desc.requiredFeatures);
         expect(devices[0].desc.requiredFeatures).not.toContain('not-a-three-feature');
+    });
+
+    it.each(['shared', 'spare'])('can retry the %s request when browser access is restored', async (kind) => {
+        vi.stubGlobal('navigator', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } });
+        const request = kind === 'shared' ? warmWebGpuDevice : primeThemeDevice;
+        expect(await request()).toBeNull();
+        const { gpu, devices } = installFakeGpu();
+        expect(await request()).toBe(devices[0]);
+        expect(gpu.requestAdapter).toHaveBeenCalledOnce();
     });
 
     it('retries an unavailable adapter on the next visit, with no background retries', async () => {

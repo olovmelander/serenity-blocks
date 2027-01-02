@@ -17,8 +17,9 @@
  * the D-pad walks the puzzles, LB and RB the tiers, A plays, B or Select closes.
  */
 import { eventBus, EVENTS } from '../../events/event-bus.js';
-import { mergeStillfallSolves, readStillfallSolves } from '../../core/progression/stillfall-storage.js';
-import { stillfallProgress } from '../../core/stillfall/stillfall-progress.js';
+import {
+    hasPendingSolves, readSolvedStillfall, restoreStillfallProgress, writeSolved,
+} from './stillfall-saves.js';
 import { tierName } from '../../core/stillfall/puzzle-catalog.js';
 import { escapeHtml } from '../../utils/dom-safety.js';
 import { csIcon } from '../components/cosmic-icons.js';
@@ -40,39 +41,7 @@ const PAD = {
 };
 const KEY_LABELS = { ' ': 'Space', Space: 'Space', Backspace: '⌫' };
 
-// A solve can outlive the HUD panel while the device is out of space.
-let pendingSolves = null;
-
-/** @returns {string[]} the puzzles solved on this device */
-export function readSolvedStillfall() {
-    const saved = readStillfallSolves() ?? [];
-    return pendingSolves ? [...new Set([...saved, ...pendingSolves])] : saved;
-}
-
-function retryWhenHidden() {
-    if (document.hidden) writeSolved();
-}
-
-function writeSolved() {
-    const live = stillfallProgress.solvedIds();
-    const ids = pendingSolves ? [...live, ...pendingSolves] : live;
-    const result = mergeStillfallSolves(ids);
-    if (!result) {
-        if (!pendingSolves) {
-            document.addEventListener('visibilitychange', retryWhenHidden);
-            globalThis.window?.addEventListener?.('pagehide', writeSolved);
-        }
-        pendingSolves = new Set(ids);
-        return;
-    }
-    if (pendingSolves) {
-        pendingSolves = null;
-        document.removeEventListener?.('visibilitychange', retryWhenHidden);
-        globalThis.window?.removeEventListener?.('pagehide', writeSolved);
-    }
-    stillfallProgress.restore(result.ids);
-    if (result.changed) eventBus.emit('stillfall:solved');
-}
+export { readSolvedStillfall };
 
 const key = (label) => `<kbd class="sb-kbd" data-key aria-hidden="true">${escapeHtml(label)}</kbd>`;
 const pad = (label) => `<kbd class="sb-kbd" data-pad aria-hidden="true">${label}</kbd>`;
@@ -316,14 +285,14 @@ class StillfallHud {
         this.padPrev = new Map();
         /** The atlas's pad owner while a puzzle is on the board. */
         this.padList = null;
-        stillfallProgress.restore(readSolvedStillfall());
+        restoreStillfallProgress();
         eventBus.on(EVENTS.STILLFALL_STATE, (state) => this.onState(state));
         document.addEventListener('keydown', (event) => this.onKeyDown(event));
     }
 
     onState(state) {
         if (!state?.active) {
-            if (pendingSolves) writeSolved();
+            if (hasPendingSolves()) writeSolved();
             this.hide();
             return;
         }
@@ -332,7 +301,7 @@ class StillfallHud {
         const previousOpen = new Set((previous?.bank || []).filter((e) => e.open).map((e) => e.id));
         const newOutcome = state.outcome !== 'open' && (!samePuzzle || previous.outcome !== state.outcome);
         if (newOutcome) this.outcomeAt = performance.now();
-        if (state.outcome === 'solved' || (pendingSolves && !samePuzzle)) writeSolved();
+        if (state.outcome === 'solved' || (hasPendingSolves() && !samePuzzle)) writeSolved();
         if (state.outcome === 'failed' && newOutcome) {
             this.fails.set(state.puzzle.id, (this.fails.get(state.puzzle.id) || 0) + 1);
         }

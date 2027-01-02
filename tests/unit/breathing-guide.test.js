@@ -274,6 +274,49 @@ describe('breathing guide pause and visibility', () => {
         expect(frames.size).toBe(1);
     });
 
+    it('starts drawing a standalone practice that finished opening in a hidden tab', () => {
+        setHidden(true);
+        guide.setTechnique('ocean-breath');
+        guide.start();
+        expect(frames.size).toBe(0);
+        now += 30000;
+        setHidden(false);
+        expect(frames.size).toBe(1);
+        frame(1000);
+        expect(guide.currentPhase).toBe('inhale');
+        expect(text(guide.count)).toBe('3');
+        expect(frames.size).toBe(1);
+    });
+
+    it('catches up to the session clock when a journey starts while hidden', () => {
+        setHidden(true);
+        guide.setExternalControl(true);
+        guide.start();
+        guide.overridePattern([4, 0, 4, 0]);
+        now += 4500;
+        setHidden(false);
+        expect(guide.currentPhase).toBe('exhale');
+        expect(frames.size).toBe(1);
+        guide.stop();
+        expect(frames.size).toBe(0);
+    });
+
+    it('counts hidden time only once if a new practice pauses before the tab is visible', () => {
+        setHidden(true);
+        guide.setTechnique('ocean-breath');
+        guide.start();
+        now += 2500;
+        guide.pause();
+        now += 60000;
+        setHidden(false);
+        expect(frames.size).toBe(0);
+        guide.resume();
+        frame(1000);
+        expect(guide.currentPhase).toBe('inhale');
+        expect(text(guide.count)).toBe('3');
+        expect(frames.size).toBe(1);
+    });
+
     it('waits for the player when a standalone practice is hidden', () => {
         guide.setTechnique('ocean-breath');
         guide.start();
@@ -396,6 +439,28 @@ describe('breathing guide and its world', () => {
         });
     });
 
+    it('does not drop a replacement stage if an old resume fails after a device loss', async () => {
+        guide.start();
+        await settle();
+        const first = stages[0];
+        let rejectResume;
+        first.start.mockImplementationOnce(() => new Promise((resolve, reject) => {
+            rejectResume = reject;
+        }));
+        guide.pause();
+        guide.resume();
+        first.options.onState('lost');
+        guide.stop();
+        guide.start();
+        await settle();
+        const replacement = stages[1];
+        expect(guide.stage).toBe(replacement);
+        rejectResume(new Error('renderer disposed during init'));
+        await settle();
+        expect(guide.stage).toBe(replacement);
+        expect(replacement.dispose).not.toHaveBeenCalled();
+    });
+
     it('drops a lost stage and builds a fresh one on the next start', async () => {
         guide.start();
         await settle();
@@ -512,6 +577,62 @@ describe('breathing guide and its world', () => {
         await settle();
         expect(stages).toHaveLength(1);
         expect(stages[0].prepare).not.toHaveBeenCalled();
+    });
+
+    it('does not warm a late module after the unused preparation has expired', async () => {
+        guide.prepare('calm-sleep');
+        vi.advanceTimersByTime(60000);
+        await settle();
+        expect(stages).toHaveLength(0);
+        expect(guide.stage).toBeNull();
+    });
+
+    it('warms only the most recent request when the stage code is still loading', async () => {
+        guide.prepare('calm-sleep');
+        guide.prepare('ocean-breath');
+        await settle();
+        expect(stages).toHaveLength(1);
+        expect(stages[0].prepare).toHaveBeenCalledExactlyOnceWith('ocean-breath');
+    });
+
+    it('leaves a parked world stopped when a practice resumes over the theme', async () => {
+        guide.setVeilAllowed(true);
+        guide.start();
+        await settle();
+        guide.setOverTheme(true);
+        guide.pause();
+        guide.resume();
+        expect(stages[0].running).toBe(false);
+        guide.setOverTheme(false);
+        expect(stages[0].running).toBe(true);
+    });
+
+    it('gives each new stay over the theme the full idle time', async () => {
+        guide.setVeilAllowed(true);
+        guide.start();
+        await settle();
+        guide.setOverTheme(true);
+        vi.advanceTimersByTime(44000);
+        guide.setOverTheme(false);
+        guide.setOverTheme(true);
+        vi.advanceTimersByTime(44000);
+        expect(stages[0].dispose).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(2000);
+        expect(stages[0].dispose).toHaveBeenCalledOnce();
+        expect(guide.stage).toBeNull();
+    });
+
+    it('waits for the new world to cover the theme after rapid switches', async () => {
+        guide.setVeilAllowed(true);
+        guide.start();
+        await settle();
+        vi.advanceTimersByTime(1000);
+        guide.setOverTheme(true);
+        guide.setOverTheme(false);
+        vi.advanceTimersByTime(100);
+        expect(win.isThemeCovered).toBe(false);
+        vi.advanceTimersByTime(1000);
+        expect(win.isThemeCovered).toBe(true);
     });
 
     it('leaves a stage being prepared to a practice that starts first', async () => {

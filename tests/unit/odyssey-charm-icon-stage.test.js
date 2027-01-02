@@ -595,6 +595,27 @@ describe('The charm icon stage', () => {
         expect(getOdysseyCharmIconStage()).not.toBe(shared);
     });
 
+    it('starts on WebGL2 when access to WebGPU throws', async () => {
+        vi.stubGlobal('navigator', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } });
+        const init = vi.fn(async () => fakeRenderer());
+        expect(await createOdysseyCharmIconRenderer({ init })).toBeTruthy();
+        expect(init).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it.each([
+        ['?forceWebGL=1', true],
+        ['?forceWebGL=0', false],
+        ['?forceWebGL', true],
+        ['?forceWebGL=On', true],
+        ['', false],
+    ])('respects %s when WebGPU is available', async (search, expected) => {
+        vi.stubGlobal('location', { search });
+        vi.stubGlobal('navigator', { gpu: {} });
+        const init = vi.fn(async () => fakeRenderer());
+        await createOdysseyCharmIconRenderer({ init });
+        expect(init).toHaveBeenCalledExactlyOnceWith(expected);
+    });
+
     it('falls back from WebGPU to the WebGL2 backend, and to nothing', async () => {
         const made = [];
         const init = vi.fn(async (forceWebGL) => {

@@ -16,6 +16,7 @@ import { synchronizeInfinitySimulationCamera } from '../infinity-spawn-policy.js
 import { bindLegacySessionRng, generateSessionSeed } from '../session-rng.js';
 import { drawNextPieces } from '../../rendering/draw.js';
 import { showLocalMatchEnd } from '../../ui/local-match-end-overlay.js';
+import { LocalBoardCountdown } from '../../ui/local-board-countdown.js';
 import { LocalMatchConfigModal } from '../../ui/local-match-config-modal.js';
 import { LocalVersusHud, versusGoal } from '../../ui/local-versus-hud.js';
 import { applyVersusLayout, readVersusViewport, versusLayout } from '../../ui/local-versus-layout.js';
@@ -92,6 +93,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
         this.phaserGames = [];
         this._boardCreationGeneration = 0;
         this._boardResizeFrame = null;
+        this._boardCountdown = new LocalBoardCountdown();
 
         // Canvas references for next pieces
         this.p1NextCanvases = [];
@@ -398,6 +400,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
             return;
         }
 
+        this._boardCountdown?.cancel();
         this._startGeneration += 1;
         const startGeneration = this._startGeneration;
         const ownsStart = () => startGeneration === this._startGeneration && this.isActive && this.isRunning;
@@ -647,6 +650,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
      * Called when game ends
      */
     async onStop() {
+        this._boardCountdown?.cancel();
         this._startGeneration += 1;
         const retiredRound = retireLocalMultiplayerRound(this, { endMatch: true });
         this._pendingTopOuts = null;
@@ -670,6 +674,7 @@ export class LocalMultiplayerMode extends BaseGameMode {
      * Called when mode is deselected
      */
     async onDeactivate() {
+        this._boardCountdown?.cancel();
         this._startGeneration += 1;
         // Retire in-flight board creation before the first teardown await.
         this._boardCreationGeneration += 1;
@@ -1482,28 +1487,11 @@ export class LocalMultiplayerMode extends BaseGameMode {
     }
 
     _hideMultiplayerBoardsForCountdown() {
-        const container = document.getElementById('multiplayer-container');
-        if (!container) return;
-
-        container.style.transition = 'none';
-        container.style.opacity = '0';
+        this._boardCountdown.hide();
     }
 
-    _revealMultiplayerBoardsForCountdown({ fadeMs = 260 } = {}) {
-        const container = document.getElementById('multiplayer-container');
-        if (!container) return;
-
-        container.style.transition = `opacity ${fadeMs}ms ease-out`;
-
-        requestAnimationFrame(() => {
-            container.style.opacity = '1';
-        });
-
-        setTimeout(() => {
-            if (container.isConnected) {
-                container.style.transition = '';
-            }
-        }, fadeMs + 60);
+    _revealMultiplayerBoardsForCountdown(options) {
+        this._boardCountdown.reveal(options);
     }
 
     /**

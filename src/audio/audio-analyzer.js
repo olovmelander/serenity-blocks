@@ -81,11 +81,26 @@ function getOrCreateMediaSourceNode(audioContext, audioElement) {
     }
 
     const sourceNode = audioContext.createMediaElementSource(audioElement);
-    MEDIA_SOURCE_CACHE.set(audioElement, { audioContext, sourceNode });
+    MEDIA_SOURCE_CACHE.set(audioElement, { audioContext, sourceNode, direct: false });
     return sourceNode;
 }
 
 export class AudioAnalyzer {
+    // Binding a media element redirects all playback through its one source node.
+    // If analysis fails, only that existing source needs a temporary speaker route.
+    static setDirectOutput(context, element, enabled) {
+        const entry = MEDIA_SOURCE_CACHE.get(element);
+        if (!entry || entry.audioContext !== context || entry.direct === enabled) return true;
+        try {
+            if (enabled) entry.sourceNode.connect(context.destination);
+            else entry.sourceNode.disconnect(context.destination);
+            entry.direct = enabled;
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     constructor(audioContext, audioElement, options = {}) {
         if (!audioContext) {
             throw new Error('AudioAnalyzer requires an AudioContext');
@@ -151,8 +166,16 @@ export class AudioAnalyzer {
             );
         }
 
-        this.mediaSourceNode.connect(this.analyserNode);
-        this.analyserNode.connect(this.audioContext.destination);
+        try {
+            this.mediaSourceNode.connect(this.analyserNode);
+            this.analyserNode.connect(this.audioContext.destination);
+            if (!AudioAnalyzer.setDirectOutput(audioContext, audioElement, false)) {
+                throw new Error('Could not detach the direct music output');
+            }
+        } catch (error) {
+            this.dispose();
+            throw error;
+        }
     }
 
     decayEnergies(deltaSeconds) {

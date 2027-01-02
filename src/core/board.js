@@ -109,27 +109,28 @@ export function rebuildBoardGridFromPieces(pieces, targetGrid = createBoardGrid(
         const color = piece.color || piece.shapeKey;
         const type = piece.type || piece.shapeKey; // Store piece type for themed rendering
 
-        piece.shape.forEach((row, y) => {
-            row.forEach((cell, x) => {
-                if (cell > 0) {
-                    const boardX = piece.x + x;
-                    // CRITICAL: Floor the Y position to ensure integer indexing
-                    const boardY = Math.floor(piece.y + y);
-
-                    if (boardY >= 0 && boardY < targetGrid.length && boardX >= 0 && boardX < COLS) {
-                        // Defensive check: ensure row exists
-                        if (!targetGrid[boardY]) {
-                            console.warn(
-                                `[Board] Row ${boardY} is undefined in targetGrid`
-                                + ` (length=${targetGrid.length}). Creating row.`,
-                            );
-                            targetGrid[boardY] = Array(COLS).fill(null);
-                        }
-                        targetGrid[boardY][boardX] = gridCell(piece, pieceId, color, type);
-                    }
+        // A tall well can hold thousands of fragments. Clip each shape row
+        // once and avoid creating a callback for every piece and row.
+        const { shape } = piece;
+        for (let y = 0; y < shape.length; y++) {
+            const boardY = Math.floor(piece.y + y);
+            if (!(boardY >= 0 && boardY < targetGrid.length)) continue;
+            const row = shape[y];
+            if (row === undefined && !(y in shape)) continue;
+            for (let x = 0; x < row.length; x++) {
+                if (!(row[x] > 0)) continue;
+                const boardX = piece.x + x;
+                if (!(boardX >= 0 && boardX < COLS)) continue;
+                if (!targetGrid[boardY]) {
+                    console.warn(
+                        `[Board] Row ${boardY} is undefined in targetGrid`
+                        + ` (length=${targetGrid.length}). Creating row.`,
+                    );
+                    targetGrid[boardY] = Array(COLS).fill(null);
                 }
-            });
-        });
+                targetGrid[boardY][boardX] = gridCell(piece, pieceId, color, type);
+            }
+        }
     }
 
     return targetGrid;

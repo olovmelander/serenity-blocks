@@ -1,8 +1,10 @@
 import { GAME_MODES } from '../constants.js';
 
-// These modes mark themselves inactive before their stop promise drains.
-// They still own the shared board, input bindings and layout until onDeactivate returns.
-const SHARED_BOARD_EXITS = new Set([GAME_MODES.SINGLE_PLAYER, GAME_MODES.STILLFALL, GAME_MODES.INFINITY]);
+// These modes can clear isActive while they still own the shared board,
+// input bindings or setup sheet. Local versus can still be fading out its cover.
+const SHARED_BOARD_EXITS = new Set([
+    GAME_MODES.SINGLE_PLAYER, GAME_MODES.STILLFALL, GAME_MODES.INFINITY, GAME_MODES.LOCAL_MULTIPLAYER,
+]);
 
 /**
  * GameModeManager - Central orchestrator for all game modes
@@ -28,6 +30,7 @@ export class GameModeManager {
      * @param {Object} dependencies.settingsManager - Settings manager
      * @param {Object} dependencies.highScoreManager - High score manager
      * @param {Object} dependencies.modalManager - Modal manager
+     * @param {() => Promise<void>} [dependencies.prepareStillfallHud] - Attach puzzle controls before play
      */
     constructor(dependencies) {
         this.deps = dependencies;
@@ -92,7 +95,15 @@ export class GameModeManager {
         this.registerModeFactory(
             GAME_MODES.STILLFALL,
             'Stillfall',
-            async () => (await import('./StillfallMode.js')).StillfallMode,
+            async () => {
+                // Both imports can run in parallel. The first state event is
+                // synchronous, so the HUD must be listening before activation.
+                const [{ StillfallMode }] = await Promise.all([
+                    import('./StillfallMode.js'),
+                    this.deps?.prepareStillfallHud?.(),
+                ]);
+                return StillfallMode;
+            },
         );
     }
 

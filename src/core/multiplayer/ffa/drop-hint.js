@@ -8,6 +8,14 @@ import { outgoingResyncFor } from './join-syncpoint.js';
 // Two ordinary snapshot intervals plus a little slack. A prompt ACK or a
 // synchronous move and drop needs no extra packet. Never delay the input.
 const PENDING_MS = 80;
+// At fast gravity a piece can fall several rows during one reliable
+// retransmission. Race a short run of moves before the final hard drop.
+const FAST_GRAVITY_MS = 120;
+export const MOVEMENT_RUN = 3;
+// A sliding ACK window must not turn every repeat into another copy.
+// Piece objects are pooled. Scope this guard to a guest and its current
+// placement, including the round and life in which it was issued.
+const copiedPlacements = new WeakMap();
 export const MAX_DROP_HINT_COMMANDS = 6;
 
 // The wire timestamp belongs to the wall clock. Keep elapsed time local,
@@ -50,33 +58,54 @@ export function onReliableInputBatch(game, inputs, queued) {
         const time = Math.floor(sessionTimeMs());
         for (const input of inputs) sentTimes.set(input, time);
     }
-    const drop = inputs.at(-1);
-    if (drop?.type !== 'drop' || drop.data?.type !== 'hard') return;
+    const input = inputs.at(-1);
     const history = game.inputHistory;
-    const { placement } = drop.data;
-    if (!Number.isSafeInteger(placement) || history?.at(-1) !== drop) return;
-    const first = issuedTimes.get(history[0]);
-    const last = issuedTimes.get(drop);
-    if (first === undefined || last === undefined || last - first < PENDING_MS) return;
+    if (!Number.isSafeInteger(input?.data?.placement) || history?.at(-1) !== input) return;
+    const movement = input.type === 'move' || input.type === 'rotate';
+    if (movement) {
+        if (!queued || history.length < MOVEMENT_RUN) return;
+        const player = game.getLocalPlayer();
+        const board = player?.gameState;
+        if (!board?.currentPiece || !(board.dropInterval > 0 && board.dropInterval <= FAST_GRAVITY_MS)) return;
+        const previous = copiedPlacements.get(game);
+        if (previous && previous.round === game.roundGeneration && previous.life === (player._respawnSeq ?? 0)
+            && previous.placement === input.data.placement) return;
+    } else {
+        if (input.type !== 'drop' || input.data.type !== 'hard') return;
+        const first = issuedTimes.get(history[0]);
+        const last = issuedTimes.get(input);
+        if (first === undefined || last === undefined || last - first < PENDING_MS) return;
+    }
 
     const { network } = game;
     try {
-        const hint = buildHint(game, drop);
-        network.sendUnreliableNoDelay(network.hostSteamId, MessageTypes.GAME_INPUT_BATCH, hint);
+        // A failed earlier submit must not be sent only on the fast lane.
+        const hint = buildHint(game, input, movement);
+        if (movement) {
+            if (hint.dropHint.length !== MOVEMENT_RUN
+                || hint.dropHint.some(([, type]) => type !== 'move' && type !== 'rotate')) return;
+            copiedPlacements.set(game, {
+                round: hint.roundGeneration, life: hint.life, placement: hint.placement,
+            });
+        }
+        // Older hosts ignore a non-drop suffix. The reliable commands
+        // were already submitted and retain their original sequences.
+        const packet = movement ? { ...hint, moveRun: true } : hint;
+        network.sendUnreliableNoDelay(network.hostSteamId, MessageTypes.GAME_INPUT_BATCH, packet);
     } catch {
         game._recordNetEvent?.('input_drop_hint_failed');
     }
 }
 
-/** @param {any} game @param {any} last @param {boolean} [recovery] */
-function buildHint(game, last, recovery = false) {
+/** @param {any} game @param {any} last @param {boolean} [sentOnly] */
+function buildHint(game, last, sentOnly = false) {
     const { inputHistory: history } = game;
     const { placement } = last.data;
     // Keep the envelope below Steam's 1200-byte unreliable limit. Only
     // these scalar fields belong on the wire, never arbitrary options.
     const dropHint = [];
     for (let i = history.length - 1; i >= 0 && dropHint.length < MAX_DROP_HINT_COMMANDS; i--) {
-        if (recovery && !sentTimes.has(history[i])) break;
+        if (sentOnly && !sentTimes.has(history[i])) break;
         const {
             seq, type, data, timestamp, tick, simTick,
         } = history[i];
@@ -131,9 +160,32 @@ function followsCapture(game, steamId, barrier, first) {
         && capture.inputAck === barrier.inputFence && transfer.cursor > 0 && transfer.cursor === transfer.chunks.length;
 }
 
+// Only a host rejection during this exact PREPARE can identify the
+// previous piece's steering. A guest cannot assert that a piece expired.
+const staleSteering = new WeakMap();
+
 /**
- * Only the live piece can use the shortcut. A late, partial or out-of-life
- * copy must never reserve a future placement or start a recovery.
+ * @param {Record<string, any>} game
+ * @param {string} steamId
+ * @param {string} type
+ * @param {{seq: number, direction: string|number, placement: number}} data
+ */
+export function rememberStaleSteering(game, steamId, type, data) {
+    const barrier = game.hostResyncInputBarriers?.get(steamId);
+    if (barrier?.status !== 'prepare' || barrier.reason !== 'desync_detected'
+        || (type !== 'move' && type !== 'rotate')) return;
+    staleSteering.set(barrier, {
+        seq: data.seq,
+        type,
+        direction: data.direction,
+        placement: data.placement,
+        life: game.players.get(steamId)?._respawnSeq,
+    });
+}
+
+/**
+ * Only the live piece can move. A late, partial or out-of-life copy
+ * must never reserve a future placement or start a recovery.
  * @param {any} game
  * @param {string} steamId
  * @param {any} player
@@ -157,13 +209,28 @@ export function readDropHint(game, steamId, player, packet, ready) {
         || packet.roundGeneration !== game.roundGeneration
         || packet.migrationEpoch !== game.migrationEpoch
         || packet.life !== (player._respawnSeq ?? 0)
-        || !Number.isSafeInteger(placement) || placement !== inputPlacement(state)
+        || !Number.isSafeInteger(placement) || placement < 0
         || !Array.isArray(dropHint) || !dropHint.length || dropHint.length > MAX_DROP_HINT_COMMANDS) return null;
 
     if (barrier !== ready && !preparing && (ready || !followsCapture(game, steamId, barrier, dropHint[0]?.[0]))) {
         return null;
     }
     if (ready && (dropHint.at(-1)?.[0] !== ready.inputFence || player.lastInputSeq >= ready.inputFence)) return null;
+    const current = inputPlacement(state);
+    if (placement !== current) {
+        // A reliable prefix already failed the placement check. Let the
+        // normal validator reject the contiguous suffix the same way, once.
+        const stale = ready && staleSteering.get(ready);
+        if (!stale || stale.life !== player._respawnSeq || stale.seq !== player.lastInputSeq
+            || stale.placement !== placement || placement + 1 !== current
+            || !dropHint.every((c) => c?.[1] === 'move' || c?.[1] === 'rotate')
+            || !dropHint.some((c) => c[0] === stale.seq && c[1] === stale.type && c[2] === stale.direction)) {
+            return null;
+        }
+    }
+    const movement = packet.moveRun === true;
+    if (movement && (ready || dropHint.length !== MOVEMENT_RUN
+        || !(state.dropInterval > 0 && state.dropInterval <= FAST_GRAVITY_MS))) return null;
     const inputs = [];
     for (const command of dropHint) {
         if (!Array.isArray(command) || command.length !== 6) return null;
@@ -171,7 +238,9 @@ export function readDropHint(game, steamId, player, packet, ready) {
         if (!Number.isSafeInteger(seq) || seq < 1 || (inputs.length && seq !== inputs.at(-1).seq + 1)
             || !Number.isSafeInteger(timestamp) || !Number.isSafeInteger(tick)
             || !Number.isSafeInteger(simTick)) return null;
-        if (inputs.length === dropHint.length - 1) {
+        if (movement) {
+            if (type !== 'move' && type !== 'rotate') return null;
+        } else if (inputs.length === dropHint.length - 1) {
             if (!eligibleEnd(type, value, Boolean(ready))) return null;
         } else if (type === 'drop' && value === 'hard') return null;
         const data = type === 'drop' ? { type: value, placement } : { direction: value, placement };

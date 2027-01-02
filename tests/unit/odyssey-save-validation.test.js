@@ -40,6 +40,46 @@ describe('Odyssey save validation', () => {
         expect(recovered.unreadableSaveKey).toBeNull();
     });
 
+    it.each([
+        { statistics: ['corrupt'] },
+        { statistics: { totalScore: '12345' } },
+        { charms: { bag: ['tide'] } },
+        { charms: 'damaged' },
+        { onboarding: { arrivalSeen: 'yes' } },
+        { completedLevels: { 1: { stars: 2, bestScore: '900' } } },
+    ])('protects damaged fields even if every clear survives: %j', (damage) => {
+        const raw = JSON.stringify({
+            version: ODYSSEY_SAVE_VERSION,
+            completedLevels: { 1: { stars: 2 } },
+            ...damage,
+        }, null, 2);
+        localStorage.setItem(STORAGE_KEY, raw);
+        const state = new OdysseyStateManager();
+        expect(state.getTotalStars()).toBe(2);
+        expect(state.save()).toBe(true);
+        expect(localStorage.getItem(state.unreadableSaveKey)).toBe(raw);
+        const recovered = new OdysseyStateManager();
+        expect(recovered.getTotalStars()).toBe(2);
+        expect(recovered.unreadableSaveKey).toBeNull();
+    });
+
+    it('loads a sparse replacement journey without inheriting statistics from the previous one', () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            version: ODYSSEY_SAVE_VERSION,
+            statistics: { totalAttempts: 8, totalScore: 4000, totalPlayTime: 123 },
+        }));
+        const state = new OdysseyStateManager();
+        const raw = JSON.stringify({
+            version: ODYSSEY_SAVE_VERSION,
+            journeyStartedAt: '2026-12-01T10:00:00.000Z',
+            statistics: { totalScore: 12 },
+        });
+        localStorage.setItem(STORAGE_KEY, raw);
+        expect(state.load({ mergedLiveProgress: true })).toBe(true);
+        expect(state.statistics).toEqual(new OdysseyStateManager().statistics);
+        expect(state.unreadableSaveKey).toBeNull();
+    });
+
     it('protects the original when a partial recovery cannot fit a backup', () => {
         const raw = JSON.stringify({ version: 5, completedLevels: [{ stars: 3 }] });
         localStorage.setItem(STORAGE_KEY, raw);
@@ -194,15 +234,27 @@ describe('Odyssey save validation', () => {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             version: ODYSSEY_SAVE_VERSION,
             statistics: {
-                totalAttempts: 'broken', totalScore: 'broken', totalLinesCleared: -50,
-                highestCombo: null, maxCascadeDepth: false, totalPlayTime: 12.5,
+                totalAttempts: 'broken',
+                totalScore: 'broken',
+                totalLinesCleared: -50,
+                highestCombo: null,
+                maxCascadeDepth: false,
+                totalPlayTime: 12.5,
             },
         }));
         const state = new OdysseyStateManager();
-        state.completeLevel(1, { stars: 1, score: 500, lines: 4, combo: 2, maxCascadeDepth: 1 });
+        const beforePlay = localStorage.getItem(STORAGE_KEY);
+        state.completeLevel(1, {
+            stars: 1, score: 500, lines: 4, combo: 2, maxCascadeDepth: 1,
+        });
+        expect(localStorage.getItem(state.unreadableSaveKey)).toBe(beforePlay);
         expect(state.statistics).toMatchObject({
-            totalAttempts: 1, totalScore: 500, totalLinesCleared: 4,
-            highestCombo: 2, maxCascadeDepth: 1, totalPlayTime: 12.5,
+            totalAttempts: 1,
+            totalScore: 500,
+            totalLinesCleared: 4,
+            highestCombo: 2,
+            maxCascadeDepth: 1,
+            totalPlayTime: 12.5,
         });
     });
 

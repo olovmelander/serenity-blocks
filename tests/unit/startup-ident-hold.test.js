@@ -339,6 +339,7 @@ describe('probeWebGPUAdapter → identHoldIsStatic', () => {
         ['requestAdapter throws', { gpu: { requestAdapter: () => { throw new Error('blocked'); } } }],
         ['requestAdapter rejects', { gpu: { requestAdapter: async () => { throw new Error('blocked'); } } }],
         ['there is no navigator.gpu', {}],
+        ['GPU access is denied', { get gpu() { throw new DOMException('Denied', 'SecurityError'); } }],
     ])('never rejects when %s (static)', async (_label, navigatorValue) => {
         vi.stubGlobal('navigator', navigatorValue);
         await expect(probeWebGPUAdapter()).resolves.toBe(false);
