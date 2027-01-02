@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  save recovery, input and audio
-- Current item  check controller access after a background start
-- Last verified code commit  `d2fb6dcb`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  repeat focus and release tests, then measure audio signal recovery in Chromium
-- Remaining at 04:43 CET  3 h 16 min
+- Current item  restore the existing music stream when an analyser rebuild fails
+- Last verified code commit  `0416b91f`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  check signal levels, compatibility and clean teardown, then freeze code for final verification
+- Remaining at 05:02 CET  2 h 57 min
 
 ### Recovery and decision log
 
@@ -98,6 +98,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 04:26 CET · N23 | verified | `eb1d212d` after docs `2457258f`. Six new regressions after N22. One timer owns backdrop cover or idle expiry. Reject late code and stale resume errors. Across 64 sessions and 768 switches, peak timers 24 → 1, hidden starts 768 → 0, visible recoveries 0 → 32/32, 64 of 64 stages disposed, no leaked listeners or frames (stand-ins). Production Chromium stage case kept one renderer, 24 → 1 extra timers, 12 → 0 hidden restarts. Passed 806 targeted, full 34,721 passed plus one skip, all replays, CI, 66 s build and artifact checks. Probe and JSON in the kit. N26 real production Chromium signal level 0.10585 RMS → 0 despite active playback during a synthetic unavailable analyser, volume edit remained silent.
 - N27 | recovery after device loss | BaseTheme restart and Chiral Gold | C pending verification | medium | investigating | Existing three-cycle loss probe on software graphics preserved board identity, level, score, settings, canvas detachment and a drop per cycle. It flagged clock resets on all three recoveries (0.817 → 0.267, 2.000 → 0.367, 2.383 → 0.350 s) and logged deliberate loss diagnostics. Inspect shared restart rules and eligibility. No graphics modifications so far.
 - 04:43 CET · N24 | verified | `d2fb6dcb` after docs `a7de684b`. Tier A. In breathwork-practice-log.js validate known totals, notes, holds and metadata before extending current or legacy history. Retain the original bytes on read trouble. SessionsTab keeps eligible sessions with original timestamps until a confirmed write, refreshes the latest history on retry and flushes on tab entry, visibility, page exit and teardown. This cannot persist a queue if storage stays blocked through exit. Fresh tests failed 19 cases on the original. 21 added, 827 focused green. `node --single-threaded offline/practice.mjs "$BEFORE" "$AFTER"` matched 2,560 healthy requests, including 2,440 writes and 120 short incomplete sessions. Under failures, 732 read and 1,100 write errors, all 1,712 outstanding saves recovered, newest 200 entries retained. Passed all four cadence hashes, CI, full suite 34,742 passed plus one skip, production build 58.52 s and artifact checks.
+- 05:02 CET · N25 | verified | `0416b91f` after docs `b22bc660`. Five new cases including four failures on the original. Enable focus recovery for a denied first read in a background page. Never probe a policy-blocked device. In production Chromium with the original build and then this change, synthetic hidden boots with a held button, 0 → 64/64 recovered, no held-button drops, 0 → 64 intentional presses accepted, 64 clean frame cancellations and no reads after destroy. The single warning matches the intentional denial. 464 focused tests passed plus all 34,747 tests with one existing skip. Replays matched. CI, 60 s build and artifact checks passed. Check physical hotplug and minimize on desktop.
+- N27 | confirmed prior issue, deferred | A fresh production build of 6dfdff2c reset Chiral Gold's clock three times (0.617 → 0.317, 1.850 → 0.317, 2.300 → 0.383 s). Same three losses in Neon Dusk continued its clock. Device recovery in chiral-gold-theme.js:321 calls createScene directly, which reads takeRestartTime(0) at line 270 without a captured run. BaseTheme.watchNodeRendererLoss records the run on the other path. Keep the one-shot fallback, preserve restart data for this live owner only and test pausing during loss. No theme changes here. Needs the AGENTS.md playground and Chrome validation path. See browser/run.sh loss, records/surface-life.
 
 ## 1 January 2027 · Three.js r188 across the game
 
