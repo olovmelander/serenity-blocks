@@ -23,6 +23,8 @@
 - 01:20 CET · Four-player and repeated-round checks completed. All 752 views agreed across 168 matches, with 38→22 long stops. A separate crowd-rule prototype has shown no benefit so far in simulated matches. The 1,280 ms remaining eight-player peak involved three retries of a full board update.
 - 01:36 CET · Committed 82254438. Across 12 matched games with four and eight players the client replaced 59,897 input arrays before and zero after. Every command and network trace matched. Build and CI passed. 40a15106 clears six fixture-only ESLint errors. The source lint baseline stays at 31 until addressed separately.
 - 01:45 CET · All 560 views agreed in 80 fresh matches including 72 rematches. No retained active timers, handlers or pieces after teardown. 20 partition and 458 protocol guards passed again on 82254438. Of 768 fixed schedules, 44 improved and 724 were unchanged. The crowd experiment affected none of 162 simulated matches, so it was discarded.
+- 01:52 CET · The 414-match comparison through afd0f627 has 57→40 pauses over 1 s and 1,699.920→1,628.144 s paused. Board gaps over 1 s rose 531→538. Four-seat late placements rose 50→59. Rechecking all 414 after the allocation change and varying bandwidth on the seven worse profiles. Extended 754/754 passed.
+- 02:01 CET · Full suite through afd0f627 passed 34,698 with one existing skip. Mixed old and new builds agreed on all 320 player views in 56 matches. The seven worse links are a real caveat. Nearby rate tests had 3→7 long pauses despite 5.76% less total time paused.
 
 ## 1 January 2027 · Three.js r188 across the game
 
