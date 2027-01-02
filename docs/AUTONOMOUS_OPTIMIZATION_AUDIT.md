@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  final verification, code frozen
-- Current item  sealed 96-game evaluation followed by repeat of the 414-game panel
+- Current item  attribute the four-player holdout regression at fixed milestones
 - Last verified code commit  `f9ffb76e`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  compare board gaps, late inputs, traffic, rematches and wins, then repeat the suite and package the handoff
-- Remaining at 05:33 CET  2 h 27 min
+- Next action  finish the original 414 and 192 additional four-player games per build, verify all tests and assemble the kit
+- Remaining at 05:41 CET  2 h 19 min
 
 ### Recovery and decision log
 
@@ -105,6 +105,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 05:33 CET · Frozen checkout `96a58b5f` | `git diff --check` clean from start. Reviewed source, staged tests, removed lines and configuration. 18 runtime files. Tightened three architecture caps, one more checked JS file (266). Clean CI and release passed. 416 Three.js API names, boundaries, theme lifecycle, perf budget shape, typecheck and lint ratchet at existing 31 errors and 2,770 warnings. 59.26 s build, 2,499 modules, 11 warnings same as baseline. Main 1,241,928 → 1,244,128 B, initial closure still 3 chunks 12 KB. No release AppID or privacy contact, no new warning gates.
 - Final CPU | Matched five separate processes on CPU 2. 20,000 grid rebuilds, 100,000 histories, 60 render comparisons (26,640 frames and 41,226,105 command words), all hashes and 14,873 placements per cadence matched. Scratch output name collisions were fixed before rerunning the affected checks. At 1,000 rows and 1,920 pieces, 136.995 → 112.518 µs median, p99 378.555 → 232.717 µs. First Standard p99 3.986 → 5.368 µs did not repeat in alternate order (3.735 → 3.616). Infinity 62.353 → 54.531 µs p99. For 200 cascades, trace-gc-nvp median allocated bytes 34,518,720 → 32,570,304, default young-space capacity 8 → 4 MiB, collections 4 → 7. With 4 MiB both sides 8 → 7. Pauses overlap. Six initial board timing outliers did not repeat across fresh alternating processes. One new outlier, two local seats p99.9 at 240 Hz, 32 → 51.4 µs. Follow up before making performance claims.
 - Final browser | 13 normal or targeted cases and both three-loss controls passed in Chromium. Deliberate denial, timeout, analyser and device diagnostics. One local 568.5 ms clock debt warning, a Stillfall upload deferral on unavailable test data and software GL driver warnings in Infinity. No unanticipated page errors. Inspected desktop-scale, compact high-DPI and recovered frames. All six Neon Dusk rebuilds preserved state, clocks advanced, old canvases detached. Lifecycle probes repeated, 1,280 matches, 3,840 boards, 128 Odyssey closes with 635 late callbacks, 768 breathing backdrop switches and 1,024 interrupted audio rebuilds. Results and replay commands in the kit.
+- 05:41 CET · Final network | holdout seal checked | 96 matches at 32 profiles, 64 rematches, all 576 views agreed. 9 → 13 pauses over 1 s, 2 profiles improved, 25 unchanged, 5 worse (all four-player). Total 468.144 → 468.016 s, p99 992 → 1,024 ms and peak unchanged 1,312 ms. Late moves 1,425 → 1,414, board gaps 130 → 129, host bytes +0.12%. The increase survives leaving out any one seed. Do not claim universal improvement. Controlled delivery is more favorable. 384 original schedules identical, 384 stalled-drop schedules 44 faster, 340 tied and zero slower, 110 → 100 above 1 s, aggregate 296.576 → 289.664 s. Both sets verified final boards and command sequences. In the queue and swap controls each 168 → 84. Passed 400 guards, 20 partitions, 229 migration and burst checks per protocol, and 754 extended tests.
+- Diagnosis only | Replaying the 48 four-player holdout games at 6558bc2c, 6da74f73, f8603aba and afd0f627, with original source and test helpers (added missing test fixture to the temporary copy after a setup failure). Also froze a separate follow-up panel at 05:40. 64 previously unused four-player profiles, 16 per protocol and transport combination, three games each at 768 kbps. LCG from 20270102, lists and checksum saved in offline/qa/confirm-seal. No retuning or replacements for the original holdout.
 
 ## 1 January 2027 · Three.js r188 across the game
 
