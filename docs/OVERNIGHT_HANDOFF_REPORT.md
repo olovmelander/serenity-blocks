@@ -44,6 +44,7 @@
 - 06:44 CET · 320 games in 32 new ten-round series per version, 1,280 views agreed. Total pauses −2.90%, peak 1,584 → 1,392 ms. Pauses above one second 32 → 35, long board gaps 100 → 107, late placements 76 → 87. Keep four-player risk open.
 - 07:05 CET · The full suite passed on one worker, 34,753 tests and one existing skip in 1,778 files. A separate archive verification build passed but one repeat of the unchanged canopy timing guard took 658 ms, over 400 ms. Comparing before and after without changing its threshold.
 - 07:25 CET · Portable suite fully green on repeat, 34,753 passed / one existing skip, plus 754 extended recovery tests. All five isolated Rainbark runs passed on the updated version. The original build failed one related timing limit.
+- 07:38 CET · Original production local setup disappeared on the first fast return. The new build recovered 8/8, then both keyboard players and two bots played. Dense Infinity median improvement held at 16.2% with triple the samples.
 
 ## 1 January 2027 · Three.js r188 across the game
 
