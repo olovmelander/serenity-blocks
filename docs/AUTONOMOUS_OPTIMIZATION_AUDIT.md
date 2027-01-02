@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  final verification, code frozen
-- Current item  attribute the four-player holdout regression at fixed milestones
+- Current item  complete the original and additional multiplayer comparisons
 - Last verified code commit  `f9ffb76e`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  finish the original 414 and 192 additional four-player games per build, verify all tests and assemble the kit
-- Remaining at 05:41 CET  2 h 19 min
+- Next action  refresh local frame measurements, repeat the complete test suite and verify archive recovery
+- Remaining at 05:57 CET  2 h 03 min
 
 ### Recovery and decision log
 
@@ -107,6 +107,7 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - Final browser | 13 normal or targeted cases and both three-loss controls passed in Chromium. Deliberate denial, timeout, analyser and device diagnostics. One local 568.5 ms clock debt warning, a Stillfall upload deferral on unavailable test data and software GL driver warnings in Infinity. No unanticipated page errors. Inspected desktop-scale, compact high-DPI and recovered frames. All six Neon Dusk rebuilds preserved state, clocks advanced, old canvases detached. Lifecycle probes repeated, 1,280 matches, 3,840 boards, 128 Odyssey closes with 635 late callbacks, 768 breathing backdrop switches and 1,024 interrupted audio rebuilds. Results and replay commands in the kit.
 - 05:41 CET · Final network | holdout seal checked | 96 matches at 32 profiles, 64 rematches, all 576 views agreed. 9 → 13 pauses over 1 s, 2 profiles improved, 25 unchanged, 5 worse (all four-player). Total 468.144 → 468.016 s, p99 992 → 1,024 ms and peak unchanged 1,312 ms. Late moves 1,425 → 1,414, board gaps 130 → 129, host bytes +0.12%. The increase survives leaving out any one seed. Do not claim universal improvement. Controlled delivery is more favorable. 384 original schedules identical, 384 stalled-drop schedules 44 faster, 340 tied and zero slower, 110 → 100 above 1 s, aggregate 296.576 → 289.664 s. Both sets verified final boards and command sequences. In the queue and swap controls each 168 → 84. Passed 400 guards, 20 partitions, 229 migration and burst checks per protocol, and 754 extended tests.
 - Diagnosis only | Replaying the 48 four-player holdout games at 6558bc2c, 6da74f73, f8603aba and afd0f627, with original source and test helpers (added missing test fixture to the temporary copy after a setup failure). Also froze a separate follow-up panel at 05:40. 64 previously unused four-player profiles, 16 per protocol and transport combination, three games each at 768 kbps. LCG from 20270102, lists and checksum saved in offline/qa/confirm-seal. No retuning or replacements for the original holdout.
+- 05:57 CET · Milestone replay | 48 four-seat holdout matches per snapshot. Starting, pending-drop, heartbeat, steering and lift versions gave 6, 6, 6, 8 and 10 long pauses, 338.128, 336.576, 336.576, 323.792 and 338.000 total paused seconds, and 25, 21, 21, 17 and 14 late actions. All 16 profiles matched the final code exactly from afd0f627 onward. In protocol 2, seed 753522475, round index 2, steering removed a P1 correction (288 ms). A P3 repair still opened at 286136 ms, but its prepare arrived 48 ms later at another placement. The reply waited 167 ms behind a retried board and active time rose 896 → 1,008 ms. No added long pause had an identical start, input sequence and placement to the original. These are whole-match trade-offs on a shared random stream. The original panel gave 54 → 54 → 40 long pauses from heartbeat to steering to lift. Keep both findings visible. Kit records include four-early-difference.json and the per-revision comparisons.
 
 ## 1 January 2027 · Three.js r188 across the game
 

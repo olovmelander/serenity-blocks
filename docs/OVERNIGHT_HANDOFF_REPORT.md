@@ -38,6 +38,7 @@
 - 05:19 CET · The music signal remained at its requested level through a simulated analyser failure. All 1,024 interrupted rebuilds preserved one route. All 34,753 tests passed and one skipped. Check a physical output change, pause and volume on desktop. Code frozen at f9ffb76e.
 - 05:33 CET · Clean frozen build and all 15 browser probes passed. All 60 drawing comparisons matched. Five alternating pairs on the deepest workload saved 17.9% median CPU time. No desktop FPS claim. The independent multiplayer checks are next.
 - 05:41 CET · The untouched 96 games agreed on all 576 views. Pauses above one second worsened 9 → 13, all affected profiles four-player. No overall time penalty. In controlled pending-drop schedules 44 improved, 340 tied and none slowed. Isolating this split before handoff.
+- 05:57 CET · Four-player holdout across revisions, 6 → 6 → 6 → 8 → 10 long pauses. The change begins with steering under garbage and increases with the multi-row fix. A distinct 192-game comparison is running.
 
 ## 1 January 2027 · Three.js r188 across the game
 
