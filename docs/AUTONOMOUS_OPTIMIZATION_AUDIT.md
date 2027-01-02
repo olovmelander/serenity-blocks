@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  final verification, code frozen
-- Current item  clean suite, archive release rehearsal and CPU tail controls
+- Current item  rechecking the Rainbark canopy timing assertion
 - Last verified code commit  `f9ffb76e`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  verify the kit in a fresh directory, then run isolated CPU and production checks
-- Remaining at 06:44 CET  1 h 15 min
+- Next action  repeat the unmodified canopy test on both versions, then verify the portable suite and recovery gate
+- Remaining at 07:05 CET  0 h 55 min
 
 ### Recovery and decision log
 
@@ -115,6 +115,7 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - Recovery rehearsal. First minimal prerequisite omitted unchanged file objects needed by git write-tree. Supplying main trees and the base blobs in touched folders, an isolated repository with no alternates imported 595/595 objects and 75 commits above main. The overnight patch built the same tree. Extracted 457 files, all checksums and fixed-schedule comparisons passed. Portable kit will be rebuilt for final HEAD.
 - 06:44 CET · Verified 38e59962. The extracted archive reproduced peak 944 → 1,584 ms on 1748475270 and matched the JSON exactly. Additional sealed four-seat rematches at 768 kbps passed agreement, cleanup and transfer checks. Each version had 320 games, 288 rematches, 1,280 views and 128 actors shut down. Total active waits 1,054.848 → 1,024.240 s, worst 1,584 → 1,392 ms, p99 1,072 → 1,088 ms. Above one second 32 → 35, v1 18 → 21, v2 14 → 14. Removing any one paired seed leaves 1–5 extra long pauses. Across games 1–5 the count rose 11 → 14, games 6–10 unchanged at 21. Descriptive thresholds from offline/wait-bands.py, above 1.1 s 16 → 16, above 1.25 s 5 → 1. Late actions 1.733 → 1.984 per 10,000, gaps 100 → 107, stale seconds 63.456 → 64.377. These controls miss the secondary targets despite less waiting. No residual timers after simulated drain.
 - Same 320 games at each intermediate revision, starting → 6da74f73 → f8603aba → final. Long waits 32 → 32 → 31 → 35. Gaps 100 → 100 → 107 → 107. Late placements 76 → 75 → 79 → 87. Temporary projections restored touched source and test helpers by object ID because git archive tried to load an unavailable, unrelated artwork-audit object. The primary panel meets limits and controlled delivery tests confirm the targeted benefits. Keep the four-player results separate and require further testing before any release decision. A change to this shared random stream shifts later placements and loss draws.
+- 07:05 CET · Checkpoint 4681e563, working tree clean. Fresh single-worker suite on the frozen source, npm test -- --no-cache --maxWorkers=1 --reporter=dot, 1,778/1,778 files, 34,753 passed / one skipped in 2,247.63 s. A second check from the extracted archive passed typecheck, lint:ci, architecture, lifecycle, budgets, r188 audit, boundaries, release gates, replay, build (56.00 s), boot, IP strings and Pages artifact. Retained closure and main file sizes unchanged since 05:20. The separate group of eight CPU-heavy files passed 300/301. Rainbark at tests/unit/rainbark-bake.test.js:557 took 658.42 ms for the 400 ms crown assertion. This file and all theme code are byte-identical across the session. Preserve this failure and compare five paired runs on one CPU. Remaining suite tests are in progress.
 
 ## 1 January 2027 · Three.js r188 across the game
 
