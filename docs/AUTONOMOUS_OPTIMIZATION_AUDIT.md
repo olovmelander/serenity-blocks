@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  final reporting and recovery verification
-- Current item  repeat portable browser checks and review the full local diff
+- Current phase  verification complete, local handoff
+- Current item  reviewed 41 changed paths, all implementation committed
 - Last verified code commit  `f9ffb76e`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  finish the two reports, verify the extracted kit and remove temporary worktrees
-- Remaining at 07:38 CET  0 h 21 min
+- Next action  use the morning checklist, beginning with physical audio, controller focus and four-seat loss
+- Remaining at 07:54 CET  0 h 06 min
 
 ### Recovery and decision log
 
@@ -120,6 +120,9 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 07:38 CET · Verified 045fbde0. A separate 54.13 s build of 6dfdff2c passed boot, IP strings and artifact checks for the production re-entry control. Chiral Gold High, 740 × 462, real Chromium form submission. During the exit fade the probe called GameModeManager.activateMode while the old mode was inactive but still closing. The original build left no local setup or submit button on attempt one. New version passed all 8 returns with exactly one fresh form, no stale cover, no prior player state. Afterward P1/P2 drops advanced separately from [1,1] to [2,1] to [2,2], with two bots. Observed one fixed clock warning for 443.5 ms requested, 300 retained. Reviewed screenshots of the blank and recovered form. See browser/run.sh reopen and records/reentry.
 - Five matched pairs on CPU 2. First requested workload exceeded the probe’s 100,000-sample ceiling and stopped before timing. Retained the ceiling and used MULTIPLE=12. Standard 96,000-lock p99 7.612 → 4.266 µs reversed the earlier 6.059 → 16.304. Infinity 4,800 locks with 1,920 pieces, median 138.807 → 116.374 µs (−16.16%), p99 ranges overlap. At 960 pieces median 89.103 → 77.626 µs but p99 250.564 → 589.019 µs with overlapping ranges. Original against itself 243.944 → 275.922 µs. Matched 4 and 8 MiB V8 semi-space controls for 960 gave 239.047 → 232.116 and 220.609 → 220.970 µs p99. Dense median fell 15.53% and 11.46%. Treat variable tails as unresolved. No game flags changed.
 - Four-seat 240 Hz stub play, 72,000 measured updates per process, five alternating pairs. First p99.9 96.9 → 126.9 µs, median over budget 0 → 2. Same original build on both sides 138.1 → 106.1 µs, 2 → 2. Repeating before vs after 107.4 → 133.4 µs, 1 → 1, CPU time both 7.4 µs per update. No GPU or responsiveness inference. From the extracted kit, integration repeated 20/20 partitions, no conflicting winners and 229/229 migration, refresh and burst tests on each protocol.
+- 07:54 CET · Checkpoint 43c5f369 verified. On the second archive rehearsal, an isolated repo without shared objects restored all 620 objects and 80 commits above main. The independent index built the identical tree from the patch. A missing parent output directory was created before launching the last browser run. The extracted kit repeated all 15 production checks by 07:46, including eight more valid returns during actual fades, two additional clock-debt warnings (444.5 and 606.7 ms, 300 retained), DPR 2, physical-device simulations and the expected three losses per Neon Dusk path. No unexpected errors or missing resources. Deliberate failure diagnostics remain in records/kit-browser. Actual speaker output, controller hardware, GPU frame time, packaged Electron and Steam remain open.
+- Final portable replay on both revisions. The 1,104 paired fixed, pending-drop and lift schedules matched every stored data file byte for byte. The adverse sample peaked at 944 → 1,344 ms and ordinary links stayed at 3.888 s total, 160 ms peak and 29 late placements, 24 matches per build. Both JSON summaries matched the previous records. Scripts and records in Serenity-Blocks-Overnight-2027-01-02.zip, SHA-256 manifest inside, external .sha256 for the ZIP and standalone morning report. Restore only from a local bundle into a fresh review branch, following its README.
+- No changes to main, remote, lockfile, dependencies, assets, quality, shaders, game rules or test limits. No uncommitted pilots or failed Git checkpoints. Verified a clean tree after each implementation commit. The 18 non-documentation commits end at f9ffb76e. Only dated reports changed afterward. Prior report history verified unchanged. Removed the two clean disposable worktrees and preserved the original checkout. Final local documentation commit is identifiable by git log -1 --oneline and REVISION.txt inside the final bundle. Keep the four-player loss cases open pending live confirmation.
 
 ## 1 January 2027 · Three.js r188 across the game
 

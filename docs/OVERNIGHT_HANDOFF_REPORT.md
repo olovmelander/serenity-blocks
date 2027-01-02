@@ -4,47 +4,116 @@
 
 ### TL;DR
 
-- In progress on `codex/cloud-reliability-2027-01-01` from `6dfdff2c`. Fixed end 08:00 CET. No remote changes authorized.
-- The previous recovery archive verified. Fresh deterministic simulation checks passed. The baseline regression and multiplayer runs are in progress.
-- Next check the 1,264 ms pending drop, then host traffic and the remaining game modes. The full log is in `AUTONOMOUS_OPTIMIZATION_AUDIT.md`.
-- Live Steam, physical inputs, sound output and gaming-PC frame pacing remain hardware checks.
-- 22:53 CET · Committed the offline npm run test:recovery tool in b740a976. All 738 checks passed, including 576 fixed schedules with both protocols. Build, static checks and prior 384 replay comparisons passed.
-- 23:12 CET · Pending hard drop fixed in 6558bc2c. Saved case 1,264→720 ms, 832 ms with the original correction draw. 384 fixed deliveries, 44 faster, none slower. 848 focused tests, both mixed directions, static gates and production build passed. Wider regressions in progress.
-- 23:27 CET · The eight-player pilot cut a 1,280 ms pause to 992 ms, or 1,056 ms under matched loss. Three optional broadcasts saved 21,931 B. Baseline and candidate reruns needed due to concurrent CPU load. CI is in progress.
-- 23:34 CET · Eight-player congestion change committed in 3eb9f977. All 207 targeted tests and offline static gates passed. First 17/17 archived lost-and-blocked events reproduced on the baseline.
-- 23:50 CET · Baseline matched the previous 414 games exactly. Four timeout-sensitive files passed on a dedicated worker. During a long clear a lost heartbeat delayed a correction by 440 ms. A controlled test removed that delay. All 20 partitions and 458 protocol-specific migration, refresh and burst tests passed on the candidate.
-- 00:02 CET · Host heartbeat change 6da74f73 limited to overlapping recoveries. 1,296→944 ms on the recorded link, 864 ms with matched correction loss. 400 tests plus 20 partitions and 458 migration/refresh/burst checks passed. In 21 affected matches, long pauses 12→11. Check the two extra stale-board gaps against the full panel.
-- 00:07 CET · Production build and boot, IP and Pages checks passed. Rejected a keyframe timing experiment. The saved four-player pause fell 208 ms but remained above one second, and more late actions appeared on that link. New traces target why peers ask for corrections.
-- 00:30 CET · Committed f8603aba. Verified pending steering against a detached board and host score. A 1,232 ms freeze disappeared. First 96 games vs 6da74f73 had 28→26 pauses over 1 s, total down 11.76 s, but 5 extra late inputs. All 959 targeted checks and the build passed. Full suite and panels running.
-- 00:43 CET · The first six eight-player profiles showed a trade-off. An earlier input backup reduced late commands 514→492 but added eight board gaps. It stays out of the game pending broader checks. A ten-round test exposed a 1,376 ms recovery after two lost replies.
-- 00:56 CET · Rejected faster input backups. Across 54 eight-player desktop matches they increased late movements by 8.6%. In an isolated replay, a two-row host lift while a steered T was pending explained the ten-round peak. Narrower prototype under test after existing single-row controls failed.
-- 01:04 CET · The steered T regression failed on f8603aba, then passed with the narrower replay. All 337 attack checks, 975 associated checks, isolated ESLint and typecheck passed. Across the first 82 games long pauses fell from 20 to seven, with 11 extra late commands. Wider checks still running.
-- 01:14 CET · Committed afd0f627. On 168 matches vs the start, 38→22 long stops and 1,081.888→1,017.696 s paused, nine extra late actions and eight extra opponent-board gaps. Still running the other links. A memory interruption affected the interim suite and build. The separate build passed. Full suite restarted on one worker.
-- 01:20 CET · Four-player and repeated-round checks completed. All 752 views agreed across 168 matches, with 38→22 long stops. A separate crowd-rule prototype has shown no benefit so far in simulated matches. The 1,280 ms remaining eight-player peak involved three retries of a full board update.
-- 01:36 CET · Committed 82254438. Across 12 matched games with four and eight players the client replaced 59,897 input arrays before and zero after. Every command and network trace matched. Build and CI passed. 40a15106 clears six fixture-only ESLint errors. The source lint baseline stays at 31 until addressed separately.
-- 01:45 CET · All 560 views agreed in 80 fresh matches including 72 rematches. No retained active timers, handlers or pieces after teardown. 20 partition and 458 protocol guards passed again on 82254438. Of 768 fixed schedules, 44 improved and 724 were unchanged. The crowd experiment affected none of 162 simulated matches, so it was discarded.
-- 01:52 CET · The 414-match comparison through afd0f627 has 57→40 pauses over 1 s and 1,699.920→1,628.144 s paused. Board gaps over 1 s rose 531→538. Four-seat late placements rose 50→59. Rechecking all 414 after the allocation change and varying bandwidth on the seven worse profiles. Extended 754/754 passed.
-- 02:01 CET · Full suite through afd0f627 passed 34,698 with one existing skip. Mixed old and new builds agreed on all 320 player views in 56 matches. The seven worse links are a real caveat. Nearby rate tests had 3→7 long pauses despite 5.76% less total time paused.
-- 02:19 CET · The portable kit reproduced the 1,344 ms risk case, 1,104 fixed comparisons and all 478 integration checks. Under 8 Mbps with fixed or mild delay, 24 matches were identical across builds, including all board observations and uploads. Peak 160 ms in both.
-- 02:28 CET · 34,700 passed, one existing skip on 82254438. All 414 matches across 131 profiles confirmed after compaction. 4f544cff fixed the broken online benchmark. New regression and two existing cases passed together. Build, post-build, type and lint gates passed. Starting offline CPU work.
-- 02:51 CET · 355e165b removes nested callbacks when rebuilding the board. Dense 1,000-row no-clear lock median 135.5→115.1 µs in five paired runs, collections 49→35. No p99 claim. 20,000 grids, 14,873 piece locks per cadence and 60 drawing cases matched. Full suite passed 34,702 with one existing skip.
-- 03:11 CET · Collision setup 2ab662ba removed 9,864 grid reads per shallow Infinity lock. Full 34,704 passed with one existing skip after the Rainbark timing rerun. Eight production browser cases passed, with a separate P2 timing failure explained in the log. Two local exit races reproduced.
-- 03:31 CET · Local countdown cleanup committed in 6e00c783. Full suite 34,710 passed, one existing skip. No stale reveals or overwritten fades in 1,280 exits, no retained player states after GC in the harness. Odyssey retired all 128 attempts. Next fix setup reopening and interrupted Breathwork.
-- 03:49 CET · 04c14314 protects the replacement setup screen during a local-versus exit. 34,712 passed, one existing skip. Isolated four-seat production game passed including both input paths and bots with zero warnings. Practice-save and early controller recovery pilots next.
-- 04:06 CET · Fixed the guide freezing when a practice starts behind another tab. Three new cases, 800 focused checks, 34,715 passed and one existing skip. Verified visible animation and a clean stop in the production browser probe.
-- 04:26 CET · The production guide kept one timer instead of 24 and made zero hidden restarts instead of 12. All 34,721 checks passed with one skip. Three forced graphics failures preserved the board but reset Chiral Gold’s motion clock.
-- 04:43 CET · Practice logs survive partial corruption. Fixed retry after temporary storage outages. All 34,742 passed and one skipped. In 2,560 healthy attempts, bytes matched the original. A separate outage probe recovered 1,712 eligible saves. Storage blocked through exit remains a risk.
-- 05:02 CET · After an initial denial in a hidden page, 0 → 64 of 64 synthetic controllers reconnected. No accidental drops, 64 fresh presses accepted. Full suite passed 34,747 with one skip. The animation clock reset is confirmed on the starting revision and remains open.
-- 05:19 CET · The music signal remained at its requested level through a simulated analyser failure. All 1,024 interrupted rebuilds preserved one route. All 34,753 tests passed and one skipped. Check a physical output change, pause and volume on desktop. Code frozen at f9ffb76e.
-- 05:33 CET · Clean frozen build and all 15 browser probes passed. All 60 drawing comparisons matched. Five alternating pairs on the deepest workload saved 17.9% median CPU time. No desktop FPS claim. The independent multiplayer checks are next.
-- 05:41 CET · The untouched 96 games agreed on all 576 views. Pauses above one second worsened 9 → 13, all affected profiles four-player. No overall time penalty. In controlled pending-drop schedules 44 improved, 340 tied and none slowed. Isolating this split before handoff.
-- 05:57 CET · Four-player holdout across revisions, 6 → 6 → 6 → 8 → 10 long pauses. The change begins with steering under garbage and increases with the multi-row fix. A distinct 192-game comparison is running.
-- 06:13 CET · 414-game repeat matched all 131 profiles from the earlier run. The separate 192 four-player games showed 43 → 35 long pauses and 83 → 77 late placements, but the worst pause grew to 1,584 ms. Saved a one-seed reproduction. The ten-round panel regressed on total paused time.
-- 06:27 CET · The 148 primary four-seat pressure matches had 35 → 19 long pauses but 85 → 93 long board gaps. The bundle and patch reconstructed the same revision in a new local repository.
-- 06:44 CET · 320 games in 32 new ten-round series per version, 1,280 views agreed. Total pauses −2.90%, peak 1,584 → 1,392 ms. Pauses above one second 32 → 35, long board gaps 100 → 107, late placements 76 → 87. Keep four-player risk open.
-- 07:05 CET · The full suite passed on one worker, 34,753 tests and one existing skip in 1,778 files. A separate archive verification build passed but one repeat of the unchanged canopy timing guard took 658 ms, over 400 ms. Comparing before and after without changing its threshold.
-- 07:25 CET · Portable suite fully green on repeat, 34,753 passed / one existing skip, plus 754 extended recovery tests. All five isolated Rainbark runs passed on the updated version. The original build failed one related timing limit.
-- 07:38 CET · Original production local setup disappeared on the first fast return. The new build recovered 8/8, then both keyboard players and two bots played. Dense Infinity median improvement held at 16.2% with triple the samples.
+- Across 414 simulated matches, pauses over one second **fell from 57 to 40**. Players spent 71.8 fewer seconds waiting in total. Four-player results varied. Hold a release decision for live playtests.
+- Dense 1,000-row Infinity locks took **17.9% less time in the CPU benchmark** at the median. Matching simulation and draw-command hashes held. Hardware frame pacing is unverified.
+- Local versus now waits for old boards to close. Breathwork resumes correctly and protects existing history. Controller discovery retries on focus. Music has a fallback when analysis fails.
+- **34,753 tests passed, one existing skip.** An unchanged Rainbark timing test failed on one run and passed on repeat. No limits changed.
+- Test physical audio first, then controller focus and four-player recovery. No committed reverts, pushes or deployment.
+
+### Before versus after
+
+Linux cloud worker, Node 24.22.3, four CPUs of quota, 16 GiB RAM. Started 1 Jan at 22:36:26 CET, deadline 2 Jan at 08:00 CET, Europe/Stockholm. Compared the incoming branch with the frozen source through `f9ffb76e`. All results below were measured in this session.
+
+| Check | Start | Retained source | Meaning |
+|---|---:|---:|---|
+| Unique passing tests / skips | 34,611 / 1 | 34,753 / 1 | +142 passes. Four baseline files needed a quiet rerun. |
+| Type-checked files / source lint errors / warnings | 265 / 31 / 2,770 | 266 / 31 / 2,770 | Lint is at the accepted project baseline. Three architecture limits tightened. |
+| Dependency graph modules / edges | 2,695 / 10,244 | 2,696 / 10,246 | No boundary violations. |
+| Vite build | 156 s under load, 54.13 s isolated | 59.26 s, 56.00 s repeat | Insufficient pairs for a speed claim. |
+| Entry / main static closure | 12 / 1,235 KB | 12 / 1,237 KB | Main JS 1,241,928 → 1,244,128 B. Stillfall HUD 16,969 B. |
+| 1,000 rows, 1,920 fragments, median / p99 | 137.00 / 378.56 µs | 112.52 / 232.72 µs | No-clear locks, 1,600 measured per run. GC events 49 → 35. |
+| 1,000 rows, 960 fragments, median | 88.96 µs | 78.57 µs | 3,200 measured locks per run. |
+| Standard, median / p99 tick | 1.031 / 3.735 µs | 1.021 / 3.616 µs | No material change. |
+| Infinity, median / p99 tick | 1.402 / 62.353 µs | 1.412 / 54.531 µs | Only p99 cleared the noise rule. |
+| 200 cascades, median / p99 | 519.99 / 1,605.51 µs | 516.54 / 1,118.62 µs | Ranges overlap. Allocation including the harness 34.52 → 32.57 MB. GC counts 4 → 7 at defaults, 8 → 7 at equal capacity. |
+
+Each CPU comparison alternated two versions across five pairs of fresh processes on one CPU. Treat changes under 10% or with overlapping ranges as noise. Tripling samples confirmed dense Infinity median 138.81 → 116.37 µs (−16.2%). The 24-row p99 slowdown reversed. At 960 fragments the longer p99 moved the other way, 250.56 → 589.02 µs with overlapping ranges. With 4 and 8 MiB V8 semi-space controls the difference was under 3%. The 1,920-fragment median improved 11.5–15.5% in those controls. No runtime flags changed.
+
+The initial two-seat p99.9 slowdown did not repeat over 72,000 frames per run. Four-seat p99.9 varied 73.5–227.5 vs 72.6–290.2 µs and the median count over the 240 Hz budget rose 0 → 2. On repeat both had one frame over budget at the median. Running the same incoming code on both sides also gave variable results. Check with hardware.
+
+#### Online recovery under simulated loss, ordering and constrained uploads
+
+| Matches per version | Pauses >1 s | Total paused seconds | Peak ms | What changed |
+|---|---:|---:|---:|---|
+| Primary 414 | 57 → 40 | 1,699.920 → 1,628.144 | 1,296 → 1,280 | p95 800 → 800, p99 1,072 → 1,024 ms. 14 profiles improved, 110 tied, 7 worse. |
+| First unseen 96 | 9 → 13 | 468.144 → 468.016 | 1,312 → 1,312 | Four seats 6 → 10. Eight seats stayed at 3. |
+| Additional four-seat 192 | 43 → 35 | 1,343.808 → 1,321.344 | 1,536 → 1,584 | Time with boards over a second old rose 3.64%. |
+| Ten-round series, 80 | 2 → 2 | 105.392 → 108.192 | 1,104 → 1,136 | Two of eight profiles changed, both four-seat. Missed time and gap targets. |
+| Fresh four-seat rematches, 320 | 32 → 35 | 1,054.848 → 1,024.240 | 1,584 → 1,392 | Above 1.1 s stayed at 16, above 1.25 s fell 5 → 1. Gaps 100 → 107, late inputs 76 → 87. |
+| Adverse bandwidth neighbours, 42 | 3 → 7 | 290.448 → 273.712 | 1,168 → 1,344 | Selected after seeing poorer results, with bandwidth shifted by ±24 kbps. |
+
+- Primary 131 profiles, 283 rematches and 2,534 agreeing views per version. Late placement rejections 7,549 → 7,496, upload +0.02%, board gaps over 1 s 531 → 538 (+1.32%). The primary aggregate met the planned limits. The four-seat slice alone had 85 → 93 gaps, 1,639 → 1,648 late actions and 35 → 19 long waits across 181 matches.
+- Technical risk remains in `ffa/late-garbage.js`. On the 320-match panel, starting → heartbeat → steering → final produced 32 → 32 → 31 → 35 long waits. A change in message order changes which later packets the simulator loses. These comparisons cannot establish a single bad command.
+- In the 1,584 ms example, player three lost the quick reply, then needed three retries. Seed 1748475270, desktop protocol 1, four seats, 768 kbps. 348 ms to send, 85 ms upload service, 1,147 ms in transit and the next tick. The starting build peaked at 944 ms on those three matches.
+- All 384 fixed controls unchanged. In 384 pending-drop schedules, 44 improved, 340 tied, long waits 110 → 100, payload +78,272 B. Two sets of 168 lift controls halved requests while preserving confirmed outcomes. All 320 views agreed in 56 mixed-build games. All 24 ordinary games per version matched. The portable replay also reproduced the saved 1,344 ms and 1,584 ms examples. No live Steam run.
+
+### Completed improvements
+
+The highest-impact fixes (P1) cover online recovery, local setup, input, audio and practice history. CPU and lifecycle work is P2. Test tooling and fixture cleanup are P3. Tier A was verified by automation. Tier B also needs physical audio confirmation. Detailed source paths, failing cases and exclusions are in the dated audit.
+
+| Commit | Tier | Improvement and evidence |
+|---|---|---|
+| `b740a976` | A | Permanent offline `npm run test:recovery`. Both protocol generations, 576 delivery schedules, 754 checks including supporting tests. |
+| `6558bc2c` | A | Retry a hard drop only after repeated stalled acknowledgements. Saved pause 1,264 → 720 ms, 832 ms with matched correction loss. |
+| `3eb9f977` | A | Leave upload space for overdue repairs. Eight-seat case 1,280 → 992 ms, 1,056 ms under matched loss. |
+| `6da74f73` | A | Keep a heartbeat from delaying overlapping recoveries. 1,296 → 944 ms, 864 ms with matched loss. |
+| `f8603aba` | A | Verify pending steering across incoming clears. Removed a 1,232 ms correction. 17 new cases. |
+| `afd0f627` | A | Verify a multi-row lift across a hard drop. 168 avoidable requests removed in 336 matched controls. |
+| `40a15106`, `82254438` | A | Fixed six fixture lint errors. Reuse acknowledged input history, 59,897 → 0 array replacements over 12 matches. 100,000 randomized comparisons preserved order and identity. |
+| `4f544cff` | A | Repaired online benchmark roster setup. Both versions ran the same fixture. 60 rendering comparisons and 41,226,105 draw-command words matched. |
+| `355e165b`, `2ab662ba` | A | Clip rows once per fragment and check the floor first. Dense shelf callbacks 5,760 → 0. Shallow 1,000-row reads 40,711 → 30,847. 20,000 randomized grids matched. |
+| `6e00c783`, `04c14314` | A | Cancel retired board fades and join local setup teardown. Across 1,280 exits, late reveals and overwritten transitions each fell 640 → 0. 3,840 board owners released. |
+| `fe860ecb`, `eb1d212d` | A | Resume hidden practice, ignore stale stage work. Across 768 switches, hidden stage starts 768 → 0 and peak guide timers 24 → 1. |
+| `d2fb6dcb` | A | Keep unreadable practice logs untouched. Retry interrupted writes without double credit. 2,560 healthy operations identical, 1,712 interrupted eligible operations recovered. |
+| `0416b91f` | A | Recover gamepads after an inactive start. Simulated hidden starts 0 → 64 successful, zero held-button drops. |
+| `f9ffb76e` | B | Preserve music during analyser failure. Missing output 1,024 → 0, no duplicate paths. Chromium calibration RMS at 60% stayed near 0.106 instead of falling to zero. |
+
+### Verification and reproduction
+
+- The full single-worker run passed all 1,778 files in 2,247.63 s. The recovery kit repeated the suite in three groups, all passing in 836 seconds of test time. Another run missed the existing 400 ms Rainbark canopy limit at 658 ms. All five isolated reruns passed on the updated build. The original exceeded its 120 ms leaf limit once. Neither the test nor the theme changed. A build and concurrent tests previously exhausted memory. Both passed separately.
+- Initial local input probes missed a movement under contention. In a separate browser test the original left local setup blank on the first re-entry during a fade. The updated version reopened eight times with one setup each time. Both human players then moved and dropped pieces. Clock warnings on software graphics reached 606.7 ms of requested simulation time against a 300 ms cap.
+- Simulation seed 8088, 10,800 ticks and a 995-step cascade. Standard and Infinity replayed 14,873 placements per cadence at 60, 144, 240 Hz and irregular intervals. All checks matched. The board test used a stub at 1920 × 1080 High. The worker cannot validate desktop FPS.
+- Production Chromium used disposable profiles, 740 × 462, High, Chiral Gold, software WebGPU/WebGL and a 30 FPS cap. Tested startup, unavailable and delayed GPU, single player, Infinity, Stillfall retry and reload, Serenity, Breathwork, local versus with bots, controller, audio and DPR 2. The guide automatically selected Low. All 15 portable probes repeated successfully, including expected loss diagnostics. Neon Dusk recovered across three injected losses per path. Odyssey used 128 hybrid attempts with a mock display and 635 stale callbacks. Journey level switching was inspected, with no full chapter visual certification.
+- All 400 focused checks, 20 winner partitions and 229 migration, refresh and burst tests per protocol passed. Typecheck, lint:ci, architecture, lifecycle, imports, Three.js r188, budgets, deterministic gates, Vite, boot closure, IP strings and Pages artifact passed. Existing large-chunk warnings, release AppID and privacy-contact warnings remain.
+- Reproduce on Linux with installed locked dependencies. See the kit README for `BEFORE`, `AFTER` and `CPUS` setup. Use disposable checkouts.
+
+```bash
+npm test -- --no-cache --maxWorkers=1 --reporter=dot
+npm run test:recovery -- --no-cache --reporter=dot
+# From the extracted kit
+bash checks.sh ci release full recovery
+for panel in integration fixed mixed regular main holdout fourconfirm lifepanel rematches adjacent sample peak; do
+    bash offline/replay.sh "$panel" || exit 1
+done
+taskset -c "${CPUS%%,*}" bash offline/paired.sh "$TMPDIR/locks"
+MULTIPLE=12 taskset -c "${CPUS%%,*}" bash offline/paired.sh "$TMPDIR/longer"
+taskset -c "${CPUS%%,*}" python3 -B offline/canopy-test.py
+bash browser/run.sh "$AFTER" "$TMPDIR/reopen" reopen
+```
+
+### Morning checks on a gaming PC · 15 minutes
+
+1. **0–3 min, audio, Tier B.** Start Single Player with Chiral Gold and music at 60%. Switch from speakers to headphones and back, pause, resume, set 30%, mute, restore. Expect continuous playback, no doubled sound, responsive volume. If playback regresses, test `git revert f9ffb76e` on a review branch.
+2. **3–6 min, controls and local play.** Open in the background with a connected pad. Hold drop, focus, release and press again. Only the fresh press should drop. Reopen local setup during loading and start four seats with two bots. Confirm one setup, one countdown and independent controls.
+3. **6–9 min, practice.** In Serenity start Breathwork, hide and restore, switch backgrounds, leave and return. Confirm one guide, continuous phases, a single saved practice and unchanged older entries.
+4. **9–12 min, rendering.** Use the usual High settings. Move from Standard to Infinity and alternate Neon Dusk and Chiral Gold. Resize, toggle fullscreen and inspect p99 frame time on the same board. Look for clock jumps, frame spikes and stale pieces.
+5. **12–15 min, online if four devices are ready.** Play a short round and a rematch. Drop and rotate while opponents attack. Compare all winner screens, board freshness and final places. Save the match seed and transport trace for any pause. Otherwise run the kit’s peak replay locally.
+
+### Remaining work and recommendations
+
+1. **Four-player loss.** Pair loss by logical message in the harness. Compare the holdout, ten-round and adverse bandwidth scenarios with traces from live Steam. Inspect `src/core/multiplayer/ffa/late-garbage.js` and `resync-input-barrier-adapter.js`. Require once-only commands, correct winners and no sustained rise in late moves before rollout.
+2. **Chiral Gold, Tier C.** The original and updated builds reset motion on all three injected losses. `src/themes/chiral-gold/chiral-gold-theme.js` calls `createScene` without preserving elapsed time on one path. Evaluate capturing time from the active owner only. Verify in the required playground and Chrome, paused and running, against Neon Dusk. Guard against duplicate restart and incorrect phase. No theme edits.
+3. **Frame pacing, Tier C.** Profile `scripts/bench-board-frames.mjs` alongside hardware traces of four-seat effects and medium and deep Infinity shelves at 144/240 Hz. Separate CPU scheduling, GC and GPU passes before considering batching. Keep draw order and pixels unchanged.
+4. **Player data and UX proposals only.** In `src/ui/serenity-hub/SessionsTab.js`, consider a discreet unsaved indicator and a retry action. Persistent denial through exit loses pending entries. On disposable storage, deny, restore, then reopen. Check one entry per eligible session and no overwrites or distracting prompts.
+5. **Platform and CI.** Verify packaged Electron paths, physical gamepad hotplug, audio device changes and real Steam on supported hardware. Investigate Rainbark timing variation before changing its workload. The Electron binary was unavailable offline. Gameplay rules, visual settings, shaders, dependencies and lockfile stayed unchanged. Uncommitted pilots N05, N07 and N09 were discarded after adverse or inconclusive results.
+
+### Recovery
+
+Branch `codex/cloud-reliability-2027-01-01` from `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`. There are 49 local session commits, including 18 for code, fixtures and tests. Last verified runtime commit `f9ffb76e95523c5f3a52c5aa5a865f84a04d9db6`. See `git log -1 --oneline` or the kit's `REVISION.txt` for the final documentation commit. The local kit contains a Git bundle based on `4bc62a7d`, an overnight-only patch, checksums and reproduction scripts. Restore into a new review branch using its README. Main stayed untouched. No incomplete edits or failed Git checkpoints remain.
+
+| Night ending | Tests passed / skipped | Entry / main KB | Long pauses, primary | Dense Infinity median |
+|---|---:|---:|---:|---:|
+| 2 Jan 2027 | 34,753 / 1 | 12 / 1,237 | 57 → 40 | 137.00 → 112.52 µs |
 
 ## 1 January 2027 · Three.js r188 across the game
 
