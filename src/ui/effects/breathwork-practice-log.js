@@ -59,8 +59,25 @@ const emptyLog = () => ({
     v: 2, count: 0, seconds: 0, last: null, entries: [],
 });
 
+// Older saves can omit newer fields. Keep showing any readable portions,
+// but do not save a normalized view over damaged totals or sitting notes.
+function canExtendLog(raw) {
+    const number = (value) => value === undefined || (Number.isFinite(value) && value >= 0);
+    const validHold = (hold) => hold && typeof hold === 'object' && !Array.isArray(hold)
+        && number(hold.round) && number(hold.seconds) && number(hold.suggested)
+        && [undefined, 'timed', 'open'].includes(hold.mode);
+    const validEntry = (entry) => typeof entry?.id === 'string' && number(entry.at) && number(entry.seconds)
+        && number(entry.rounds) && number(entry.breaths)
+        && (entry.completed === undefined || typeof entry.completed === 'boolean')
+        && (entry.intention == null || typeof entry.intention === 'string')
+        && (entry.holds === undefined || (Array.isArray(entry.holds) && entry.holds.every(validHold)));
+    return number(raw.count) && number(raw.seconds)
+        && (raw.last == null || (typeof raw.last.id === 'string' && number(raw.last.at)))
+        && (raw.entries === undefined || raw.entries.every(validEntry));
+}
+
 /** An empty display is safe on read failure. Starting a new log there would erase history. */
-function loadPracticeLog(storage) {
+function loadPracticeLog(storage, { forWrite = false } = {}) {
     try {
         const current = storage.getItem(PRACTICE_KEY);
         const saved = current ?? storage.getItem(LEGACY_PRACTICE_KEY);
@@ -68,6 +85,7 @@ function loadPracticeLog(storage) {
         const raw = JSON.parse(saved);
         if (!Number.isFinite(raw?.count) || ![undefined, 1, 2].includes(raw.v)
             || (raw.entries !== undefined && !Array.isArray(raw.entries))) return null;
+        if (forWrite && !canExtendLog(raw)) return null;
         const log = {
             v: 2,
             count: Math.max(0, Math.round(raw.count)),
@@ -143,23 +161,58 @@ export function summarizePractice(log, now = Date.now()) {
  * @returns {{recorded: boolean, log: ReturnType<typeof readPracticeLog>}}
  */
 export function recordPractice(entry, storage = defaultStorage(), now = Date.now()) {
-    const saved = loadPracticeLog(storage);
+    return savePractice(cleanEntry({ at: now, ...entry }), storage);
+}
+
+function eligible(entry) {
+    return entry && (entry.completed || entry.seconds >= MIN_PRACTICE_SECONDS);
+}
+
+function savePractice(clean, storage) {
+    const saved = loadPracticeLog(storage, { forWrite: true });
     if (!saved) return { recorded: false, log: emptyLog() };
     const { log, legacy } = saved;
-    const clean = cleanEntry({ at: now, ...entry });
     const result = { recorded: false, log };
-    if (!clean || (!clean.completed && clean.seconds < MIN_PRACTICE_SECONDS)) return result;
-    log.entries.push(clean);
+    if (!eligible(clean)) return result;
+    // A retry can predate a sitting already committed by another tab.
+    const newer = log.entries.findIndex((entry) => entry.at > clean.at);
+    if (newer < 0) log.entries.push(clean);
+    else log.entries.splice(newer, 0, clean);
     if (log.entries.length > MAX_ENTRIES) log.entries.splice(0, log.entries.length - MAX_ENTRIES);
     if (clean.completed) log.count += 1;
     log.seconds += clean.seconds;
-    log.last = { id: clean.id, at: clean.at };
+    if (!log.last || log.last.at <= clean.at) log.last = { id: clean.id, at: clean.at };
     try {
         storage.setItem(PRACTICE_KEY, JSON.stringify(log));
         result.recorded = true;
         if (legacy) storage.removeItem?.(LEGACY_PRACTICE_KEY);
     } catch { /* private browsing: the practice still happened */ }
     return result;
+}
+
+/** Keep eligible sittings in this Hub until storage recovers. Always append to the latest history. */
+export function createPracticeRecorder(getStorage = defaultStorage) {
+    const pending = [];
+    function flush() {
+        let result;
+        while (pending.length) {
+            result = savePractice(pending[0], getStorage());
+            if (!result.recorded) break;
+            pending.shift();
+        }
+        return result;
+    }
+
+    return {
+        flush,
+        record(entry) {
+            // Capture the original day and copy the hold notes before the next session starts.
+            const sitting = cleanEntry(entry);
+            if (!eligible(sitting)) return { recorded: false, log: readPracticeLog(getStorage()) };
+            pending.push(sitting);
+            return flush();
+        },
+    };
 }
 
 /** "4 h 10 min", "26 min", "45 sec". */

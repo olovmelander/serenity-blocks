@@ -615,6 +615,100 @@ describe('Sukha results and your practice', () => {
         round: index + 1, seconds: value, suggested: 60, mode: 'open',
     }));
 
+    it.each(['getItem', 'setItem'])('saves a completed practice once when %s recovers before pagehide', (method) => {
+        const key = 'serenity.sukhaSessions';
+        const store = window.localStorage;
+        const original = store[method];
+        store[method] = (name, value) => {
+            if (name === key) throw new Error('temporary outage');
+            return original(name, value);
+        };
+        const at = Date.now();
+        const notes = holds(72);
+        tab.startSession('BASE');
+        manager.startSession.mock.calls[0][2]({
+            totalDuration: 1500, rounds: 1, breaths: 80, holds: notes,
+        });
+        expect(stored.has(key)).toBe(false);
+        notes[0].seconds = 0;
+        vi.advanceTimersByTime(60000);
+        store[method] = original;
+        stored.set(key, JSON.stringify({ count: 2, seconds: 1200 }));
+        window.dispatchEvent(new Event('pagehide'));
+        window.dispatchEvent(new Event('pagehide'));
+        expect(JSON.parse(stored.get(key))).toMatchObject({
+            count: 3, seconds: 2700, last: { id: 'BASE', at }, entries: [{ at, holds: holds(72) }],
+        });
+        tab.destroy();
+        expect(window.listenerCount('pagehide')).toBe(0);
+    });
+
+    it('retries an interrupted sitting before appending a later completion after a repair', () => {
+        const key = 'serenity.sukhaSessions';
+        const raw = '{"count":5,"seconds":1000,"entries":[null]}';
+        stored.set(key, raw);
+        manager.snapshot = vi.fn(() => ({
+            sessionId: 'ELIXIR', totalDuration: 420, rounds: 1, breaths: 70, holds: holds(80), intention: null,
+        }));
+        tab.startSession('ELIXIR');
+        manager.onEndRequested();
+        expect(stored.get(key)).toBe(raw);
+        stored.set(key, JSON.stringify({ count: 5, seconds: 1000 }));
+        tab.startSession('BASE');
+        manager.startSession.mock.calls[1][2]({
+            totalDuration: 1500, rounds: 1, breaths: 80, holds: [],
+        });
+        tab.destroy();
+        expect(JSON.parse(stored.get(key))).toMatchObject({
+            count: 6,
+            seconds: 2920,
+            entries: [{ id: 'ELIXIR', completed: false }, { id: 'BASE', completed: true }],
+        });
+    });
+
+    it('keeps the most recent sitting last if another tab saved while this one was offline', () => {
+        const key = 'serenity.sukhaSessions';
+        const at = Date.now();
+        stored.set(key, '{');
+        tab.startSession('BASE');
+        manager.startSession.mock.calls[0][2]({
+            totalDuration: 1500, rounds: 1, breaths: 80, holds: [],
+        });
+        const later = { id: 'REST', at: at + 86400000 };
+        stored.set(key, JSON.stringify({
+            v: 2, count: 1, seconds: 600, last: later, entries: [{ ...later, seconds: 600 }],
+        }));
+        tab.setActive(true);
+        expect(JSON.parse(stored.get(key))).toMatchObject({
+            count: 2, seconds: 2100, last: later, entries: [{ id: 'BASE', at }, later],
+        });
+    });
+
+    it('retries only the unsaved tail when storage fails partway through a recovery', () => {
+        const key = 'serenity.sukhaSessions';
+        const store = window.localStorage;
+        const original = store.setItem;
+        let allowed = 0;
+        store.setItem = (name, value) => {
+            if (name === key && allowed-- <= 0) throw new Error('quota');
+            original(name, value);
+        };
+        for (const [i, id] of ['BASE', 'ELIXIR'].entries()) {
+            tab.startSession(id);
+            manager.startSession.mock.calls[i][2]({
+                totalDuration: 1200, rounds: 1, breaths: 80, holds: [],
+            });
+        }
+        allowed = 1;
+        tab.cancelForModeChange();
+        expect(JSON.parse(stored.get(key))).toMatchObject({ count: 1, entries: [{ id: 'BASE' }] });
+        store.setItem = original;
+        tab.destroy();
+        expect(JSON.parse(stored.get(key))).toMatchObject({
+            count: 2, seconds: 2400, entries: [{ id: 'BASE' }, { id: 'ELIXIR' }],
+        });
+    });
+
     it('counts your holds and shows no hold time at all: no chart, no best, no time to beat', () => {
         tab.startSession('BASE');
         manager.startSession.mock.calls[0][2]({

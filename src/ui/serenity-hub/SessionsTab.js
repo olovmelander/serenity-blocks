@@ -20,7 +20,7 @@ import {
 } from '../effects/breathing/breath-safety.js';
 import { THEME_LOCK_ICON } from './ThemeCollectionView.js';
 import {
-    MIN_PRACTICE_SECONDS, formatPracticeTime, readPracticeLog, recordPractice,
+    MIN_PRACTICE_SECONDS, formatPracticeTime, readPracticeLog, createPracticeRecorder,
     summarizePractice,
 } from '../effects/breathwork-practice-log.js';
 
@@ -237,6 +237,7 @@ export class SessionsTab {
         this.hub = hub;
         this.preview = new VoicePreview();
         this.sessionManager = sessionManager;
+        this.practiceRecorder = createPracticeRecorder(storage);
         this.container = hub.panel.querySelector('#tab-sessions');
         this.active = false;
         this.destroyed = false;
@@ -611,7 +612,9 @@ export class SessionsTab {
             setBreathSafetyRead(read, storage());
             this.updateBegin();
         });
+        this.listen(window, 'pagehide', this.practiceRecorder.flush);
         this.listen(document, 'visibilitychange', () => {
+            this.practiceRecorder.flush();
             if (document.hidden && this.step === 'prepare') this.stopPreviews();
             if (document.hidden && this.step === 'countdown') this.back();
         });
@@ -976,7 +979,7 @@ export class SessionsTab {
         this.cancelPendingUI();
         this.sessionManager.stopSession();
         if (practised && practised.totalDuration >= MIN_PRACTICE_SECONDS) {
-            recordPractice({
+            this.practiceRecorder.record({
                 id: practised.sessionId,
                 seconds: practised.totalDuration,
                 completed: false,
@@ -984,7 +987,7 @@ export class SessionsTab {
                 breaths: practised.breaths,
                 holds: practised.holds,
                 intention: practised.intention,
-            }, storage());
+            });
         }
         this.activeSessionData = null;
         this.updateLive(null);
@@ -998,6 +1001,7 @@ export class SessionsTab {
     /** Cancel every session surface without returning focus to the previous mode. */
     cancelForModeChange() {
         if (this.destroyed) return;
+        this.practiceRecorder?.flush();
         this.sessionGeneration += 1;
         this.sessionRunning = false;
         this.cancelPendingUI();
@@ -1015,6 +1019,7 @@ export class SessionsTab {
     setActive(active) {
         this.active = Boolean(active) && !this.destroyed;
         if (this.active) {
+            this.practiceRecorder.flush();
             // Open what the evidence now says (a chapter finished, practice), quietly.
             this.collection.reconcile({ silent: true });
             this.renderPractice();
@@ -1046,7 +1051,7 @@ export class SessionsTab {
         const info = this.getSessionDetails(stats.sessionId) || {};
         this.completedSession = stats;
         const holds = Array.isArray(stats.holds) ? stats.holds : [];
-        const record = recordPractice({
+        const record = this.practiceRecorder.record({
             id: stats.sessionId,
             seconds: stats.totalDuration,
             completed: true,
@@ -1054,7 +1059,7 @@ export class SessionsTab {
             breaths: stats.breaths ?? info.breaths,
             holds,
             intention: stats.intention ?? this.selectedIntention?.label ?? null,
-        }, storage());
+        });
         const { flow } = this;
         flow.dataset.session = stats.sessionId || '';
         if (info.poster) flow.querySelector('.sukha-flow__art').style.backgroundImage = `url('${info.poster}')`;
@@ -1113,6 +1118,7 @@ export class SessionsTab {
     destroy() {
         if (this.destroyed) return;
         this.destroyed = true;
+        this.practiceRecorder.flush();
         this.active = false;
         this.sessionRunning = false;
         this.sessionGeneration += 1;
