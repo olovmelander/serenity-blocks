@@ -36,6 +36,7 @@
 - 04:43 CET · Practice logs survive partial corruption. Fixed retry after temporary storage outages. All 34,742 passed and one skipped. In 2,560 healthy attempts, bytes matched the original. A separate outage probe recovered 1,712 eligible saves. Storage blocked through exit remains a risk.
 - 05:02 CET · After an initial denial in a hidden page, 0 → 64 of 64 synthetic controllers reconnected. No accidental drops, 64 fresh presses accepted. Full suite passed 34,747 with one skip. The animation clock reset is confirmed on the starting revision and remains open.
 - 05:19 CET · The music signal remained at its requested level through a simulated analyser failure. All 1,024 interrupted rebuilds preserved one route. All 34,753 tests passed and one skipped. Check a physical output change, pause and volume on desktop. Code frozen at f9ffb76e.
+- 05:33 CET · Clean frozen build and all 15 browser probes passed. All 60 drawing comparisons matched. Five alternating pairs on the deepest workload saved 17.9% median CPU time. No desktop FPS claim. The independent multiplayer checks are next.
 
 ## 1 January 2027 · Three.js r188 across the game
 
