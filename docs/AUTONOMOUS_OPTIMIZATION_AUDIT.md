@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  long-session stability and resource ownership
-- Current item  retire surplus stage timers and cover callbacks
-- Last verified code commit  `fe860ecb`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  recheck stage ownership after 768 swaps, then protect saves, controllers and audio
-- Remaining at 04:06 CET  3 h 54 min
+- Current phase  save recovery, input and audio
+- Current item  protect practice history through failed reads and writes
+- Last verified code commit  `eb1d212d`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  verify retry order and legacy fixtures, then check controller focus and output devices
+- Remaining at 04:26 CET  3 h 34 min
 
 ### Recovery and decision log
 
@@ -95,6 +95,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - N25 | gamepad input | gamepad-controller.js initialize | A | low | pilot | A denied first read in a hidden document leaves no way for a connected pad to recover on focus. Four failures across window, document, runtime and delayed enable. Arm focus recovery only for an inactive boot, preserve the policy gate and wait for button release. 143 checks passed in the prototype. Physical controllers remain a local check.
 - 04:06 CET · N22 | verified | `fe860ecb` after docs `98db364a`. Hidden standalone practice now holds its initial phase and guided journeys retain their separate clock. Baseline failed three tests. Passed 800 focused, four cadence replays, static gates, 61 s build, boot/IP/Pages and all 34,715 tests with one existing skip. Chromium production High app, software WebGPU selected Low automatically for the guide. Synthetic hidden start in a disposable profile, real visibility handler and rendering, frame null → 619 → 689 → null on stop, no console warnings, screenshot inspected. Reproduce with the archive browser/run.sh hidden case.
 - N26 | audio | SoundManager.ensureAudioAnalysisReady and AudioAnalyzer | B | medium | pilot | A failed device rebuild leaves a bound element playing without a speaker path. Five failures covering active, paused, both connections and retry. A scoped fallback through the existing media source passed 149 targeted checks in isolation. Check actual sample levels on the production graph before retaining it.
+- 04:26 CET · N23 | verified | `eb1d212d` after docs `2457258f`. Six new regressions after N22. One timer owns backdrop cover or idle expiry. Reject late code and stale resume errors. Across 64 sessions and 768 switches, peak timers 24 → 1, hidden starts 768 → 0, visible recoveries 0 → 32/32, 64 of 64 stages disposed, no leaked listeners or frames (stand-ins). Production Chromium stage case kept one renderer, 24 → 1 extra timers, 12 → 0 hidden restarts. Passed 806 targeted, full 34,721 passed plus one skip, all replays, CI, 66 s build and artifact checks. Probe and JSON in the kit. N26 real production Chromium signal level 0.10585 RMS → 0 despite active playback during a synthetic unavailable analyser, volume edit remained silent.
+- N27 | recovery after device loss | BaseTheme restart and Chiral Gold | C pending verification | medium | investigating | Existing three-cycle loss probe on software graphics preserved board identity, level, score, settings, canvas detachment and a drop per cycle. It flagged clock resets on all three recoveries (0.817 → 0.267, 2.000 → 0.367, 2.383 → 0.350 s) and logged deliberate loss diagnostics. Inspect shared restart rules and eligibility. No graphics modifications so far.
 
 ## 1 January 2027 · Three.js r188 across the game
 

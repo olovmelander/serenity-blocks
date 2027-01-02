@@ -32,6 +32,7 @@
 - 03:31 CET · Local countdown cleanup committed in 6e00c783. Full suite 34,710 passed, one existing skip. No stale reveals or overwritten fades in 1,280 exits, no retained player states after GC in the harness. Odyssey retired all 128 attempts. Next fix setup reopening and interrupted Breathwork.
 - 03:49 CET · 04c14314 protects the replacement setup screen during a local-versus exit. 34,712 passed, one existing skip. Isolated four-seat production game passed including both input paths and bots with zero warnings. Practice-save and early controller recovery pilots next.
 - 04:06 CET · Fixed the guide freezing when a practice starts behind another tab. Three new cases, 800 focused checks, 34,715 passed and one existing skip. Verified visible animation and a clean stop in the production browser probe.
+- 04:26 CET · The production guide kept one timer instead of 24 and made zero hidden restarts instead of 12. All 34,721 checks passed with one skip. Three forced graphics failures preserved the board but reset Chiral Gold’s motion clock.
 
 ## 1 January 2027 · Three.js r188 across the game
 
