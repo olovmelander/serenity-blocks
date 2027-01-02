@@ -59,6 +59,23 @@ export function lastFfaFixedInputTick(game) {
     return input?.seq === game.inputSequence && Number.isSafeInteger(input.fixedTickOrdinal) ? input.simTick : 0;
 }
 
+// The producer owns this array. Pending batches and the fixed-clock
+// migration backup have separate arrays, but share the command objects.
+// Keep those objects in order even when there are gaps after a handoff.
+export function pruneFfaInputHistory(game, lastInputSeq) {
+    game.inputHistory ??= [];
+    const history = game.inputHistory;
+    let kept = 0;
+    for (let i = 0; i < history.length; i++) {
+        const input = history[i];
+        if (input.seq > lastInputSeq) {
+            if (i !== kept) history[kept] = input;
+            kept++;
+        }
+    }
+    if (kept !== history.length) history.length = kept;
+}
+
 export function handOffFfaInputs(game, previousHostId, newHostId, source) {
     if (!previousHostId || game.isSpectator || game.gamePhase !== 'playing') return;
     const saved = fixedProducer.get(game);
