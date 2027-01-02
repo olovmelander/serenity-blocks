@@ -326,13 +326,15 @@ export class GamepadController {
         this.handleWindowFocus = () => {
             // An inactive document can deny a read and stop polling. A pad
             // that never physically disconnected may send no new event.
-            if (this.enabled && this.isInitialized && this.pollInterval === null) this.rescan();
+            if (!this.enabled || this.pollInterval !== null) return;
+            if (this.isInitialized || (this.awaitingForeground && !this.isBackground())) this.rescan();
         };
         this.handleVisibilityChange = () => {
             if (document.hidden) this.handleWindowBlur();
             else this.handleWindowFocus();
         };
         this.isInitialized = false;
+        this.awaitingForeground = false;
         // Gate menu toggles until Start is released after a press
         this.waitingForStartRelease = [false, false, false, false];
 
@@ -347,6 +349,13 @@ export class GamepadController {
         const pads = readGamepads();
         if (!pads) {
             if (this.isInitialized) this.checkConnectedGamepads([]);
+            else if (!this.awaitingForeground && this.isBackground()) {
+                // Initialization can run while the page is inactive. No hotplug
+                // event is guaranteed for a pad that was already connected.
+                this.windowUnfocused = true;
+                this.awaitingForeground = true;
+                this.listenForFocus();
+            }
             console.warn('[Gamepad] Controller input unavailable in this document');
             return false;
         }
@@ -360,10 +369,8 @@ export class GamepadController {
         window.addEventListener('gamepadconnected', this.handleGamepadConnected);
         window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
 
-        // Clear DAS timers when tab loses focus (gamepad polling stops but timers persist)
-        window.addEventListener('blur', this.handleWindowBlur);
-        window.addEventListener('focus', this.handleWindowFocus);
-        document.addEventListener('visibilitychange', this.handleVisibilityChange);
+        if (!this.awaitingForeground) this.listenForFocus();
+        this.awaitingForeground = false;
 
         // Check for already connected gamepads
         this.checkConnectedGamepads(pads);
@@ -371,6 +378,18 @@ export class GamepadController {
         this.isInitialized = true;
         console.log('[Gamepad] Gamepad support initialized');
         return true;
+    }
+
+    listenForFocus() {
+        // Clear DAS timers when tab loses focus (gamepad polling stops but timers persist)
+        window.addEventListener('blur', this.handleWindowBlur);
+        window.addEventListener('focus', this.handleWindowFocus);
+        document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+
+    isBackground() {
+        return this.runtimeUnfocused || (typeof document !== 'undefined'
+            && (document.hidden || document.hasFocus?.() === false));
     }
 
     /**
@@ -753,6 +772,7 @@ export class GamepadController {
      */
     enable() {
         this.enabled = true;
+        if (this.awaitingForeground) this.handleWindowFocus();
         if (this.connected.some(Boolean) && !this.pollInterval) {
             this.startPolling();
         }
@@ -829,9 +849,7 @@ export class GamepadController {
         // made in another app moved pieces and closed the pause sheet. While unfocused
         // nothing acts and held input lets go; back in focus, what is still held waits
         // for its release.
-        const background = this.runtimeUnfocused || (typeof document !== 'undefined'
-            && (document.hidden || document.hasFocus?.() === false));
-        if (background) {
+        if (this.isBackground()) {
             if (!this.windowUnfocused) this.handleWindowBlur();
             return;
         }
@@ -3249,6 +3267,7 @@ export class GamepadController {
         window.removeEventListener('focus', this.handleWindowFocus);
         document.removeEventListener('visibilitychange', this.handleVisibilityChange);
         this.isInitialized = false;
+        this.awaitingForeground = false;
         console.log('[Gamepad] Controller manager destroyed');
     }
 }

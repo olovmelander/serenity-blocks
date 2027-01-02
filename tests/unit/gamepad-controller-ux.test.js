@@ -115,6 +115,85 @@ describe('optional browser gamepad access', () => {
         expect(controller.pollInterval).toBeNull();
     });
 
+    function bootWhileHidden() {
+        const gamepad = pad();
+        const doc = Object.assign(new EventTarget(), stubDocument(), {
+            hidden: true,
+            addEventListener: EventTarget.prototype.addEventListener,
+            removeEventListener: EventTarget.prototype.removeEventListener,
+        });
+        const getGamepads = vi.fn(() => {
+            if (doc.hidden) throw new DOMException('Inactive', 'SecurityError');
+            return [gamepad];
+        });
+        vi.stubGlobal('navigator', { getGamepads });
+        vi.stubGlobal('window', new EventTarget());
+        vi.stubGlobal('document', doc);
+        const frame = vi.fn(() => 0);
+        vi.stubGlobal('requestAnimationFrame', frame);
+        const controller = new GamepadController();
+        const hardDrop = vi.fn();
+        controller.setGameActions({ hardDrop });
+        expect(controller.initialize()).toBe(false);
+        expect(controller.isInitialized).toBe(false);
+        return {
+            controller, doc, gamepad, getGamepads, hardDrop, frame,
+        };
+    }
+
+    it.each(['focus', 'visibilitychange', 'runtime'])('recovers a hidden boot on %s and waits for release', (route) => {
+        const {
+            controller, doc, gamepad, getGamepads, hardDrop, frame,
+        } = bootWhileHidden();
+        controller.enable();
+        expect(frame).not.toHaveBeenCalled();
+        hold(gamepad, BUTTON.B);
+        doc.hidden = false;
+        const foreground = () => {
+            if (route === 'runtime') controller.setRuntimeFocused(true);
+            else (route === 'focus' ? window : document).dispatchEvent(new Event(route));
+        };
+        foreground();
+        foreground();
+        expect(controller.isInitialized).toBe(true);
+        expect(controller.connected[0]).toBe(true);
+        expect(frame).toHaveBeenCalledOnce();
+        expect(getGamepads).toHaveBeenCalledTimes(2);
+        controller.poll();
+        controller.poll();
+        expect(hardDrop).not.toHaveBeenCalled();
+        hold(gamepad);
+        controller.poll();
+        hold(gamepad, BUTTON.B);
+        controller.poll();
+        expect(hardDrop).toHaveBeenCalledOnce();
+        controller.destroy();
+    });
+
+    it('can enable after the foreground event without probing while disabled', () => {
+        const { controller, doc, getGamepads } = bootWhileHidden();
+        doc.hidden = false;
+        window.dispatchEvent(new Event('focus'));
+        expect(getGamepads).toHaveBeenCalledOnce();
+        controller.enable();
+        expect(controller.connected[0]).toBe(true);
+        controller.destroy();
+    });
+
+    it('removes pending recovery on destroy and never reads a policy-blocked device', () => {
+        const { controller, doc, getGamepads } = bootWhileHidden();
+        controller.enable();
+        doc.hidden = false;
+        doc.permissionsPolicy = { allowsFeature: () => false };
+        window.dispatchEvent(new Event('focus'));
+        expect(getGamepads).toHaveBeenCalledOnce();
+        controller.destroy();
+        delete doc.permissionsPolicy;
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(getGamepads).toHaveBeenCalledOnce();
+    });
+
     it('reinstalls hotplug handling on a successful manual rescan after boot denial', () => {
         const getGamepads = vi.fn(() => []);
         getGamepads.mockImplementationOnce(() => { throw new DOMException('Denied', 'SecurityError'); });
