@@ -964,6 +964,30 @@ function matchesNextSpawn(game, board, view, trial, ack) {
 }
 
 /**
+ * A complete burst can pass between snapshots while our drop is in flight.
+ * Require the reliable notice on the newly dealt piece and every row visible
+ * in this exact frame. A single row may be waiting for our own attack echo.
+ * @param {Record<string, any>} game
+ * @param {Record<string, any>} state
+ * @param {Record<string, any>} player
+ */
+function witnessedLift(game, state, player) {
+    const notice = announcements.get(player);
+    const board = player.gameState;
+    if (!notice || notice.rows.length < 2 || notice.followedBySelf !== undefined
+        || notice.liftSnapshot !== state.snapshotSeq || notice.liftSequence !== state.attackSeq
+        || notice.first !== notice.sequence || notice.sequence !== state.attackSeq
+        || state.attackSeq !== game._attackSeq + 1 || notice.host !== game.network.hostSteamId
+        || notice.epoch !== game.migrationEpoch || notice.round !== game.roundGeneration
+        || notice.life !== player._respawnSeq || notice.piece !== board.currentPiece
+        || notice.input !== game.inputSequence || notice.placement !== board.piecesPlaced
+        || notice.lines !== board.lines) return null;
+    return notice.rows.map((row, lineIndex) => ({
+        ...row, lineIndex, attackSeq: notice.sequence, attackerId: notice.attacker, variant: 'normal',
+    }));
+}
+
+/**
  * The host inserted queued garbage before our drop. We either missed
  * a rigid lift entirely or already spent the first of two bursts.
  * Require the same landing and deal, and never credit a settle twice.
@@ -977,7 +1001,9 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
     const board = player.gameState;
     const combo = board.comboState;
     const saved = partialSettles.get(combo);
-    const rows = counter?.rows ?? player.garbageQueue?.entries;
+    const queued = counter?.rows ?? player.garbageQueue?.entries;
+    const skipped = !counter && !saved && queued?.length === 0 ? witnessedLift(game, state, player) : null;
+    const rows = skipped ?? queued;
     const pose = view.currentPiece;
     if (!combo || !rows?.length || !game._garbageDrainAll || !game._garbageIdempotentEnabled || game._desyncCount
         || view.garbagePending !== 0 || view.garbageEntries?.length !== 0
@@ -996,7 +1022,7 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
     const turn = saved ?? board;
     const piece = turn.lockedPieces?.at(-1);
     if (!piece || piece.type !== pose.type || combo.sourcePiece !== piece.type
-        || piece.type === 'T' || combo.depth !== 0 || combo.complexity !== 0 || combo.twist
+        || (piece.type === 'T' && !skipped) || combo.depth !== 0 || combo.complexity !== 0 || combo.twist
         || piece.pieceId !== board._pieceIdCounter || !Number.isInteger(pose.y) || pose.y < 0 || pose.y >= piece.y
         || drop?.type !== 'drop' || drop.data?.type !== 'hard'
         || drop.data.placement !== view.piecesPlaced || drop.seq !== game.inputSequence) return false;
@@ -1012,11 +1038,12 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
             || saved.placement !== view.piecesPlaced || state.attackSeq !== game._attackSeq + 1
             || board.lines !== saved.lines + 2 || game._peerConsumedBursts?.size !== saved.rows.length
             || !saved.rows.every((row) => game._peerConsumedBursts.has(garbageBurstKey(row)))) return false;
-    } else if (!counter && (game._peerConsumedBursts?.size !== 0 || state.attackSeq !== game._attackSeq)) return false;
+    } else if (!counter && (game._peerConsumedBursts?.size !== 0
+        || (!skipped && state.attackSeq !== game._attackSeq))) return false;
     const pending = saved ? [...saved.rows, rows[0]] : rows;
     const sequence = pending.at(-1)?.attackSeq;
     if (!completeQueue(game, pending, sequence)) return false;
-    const echoed = sequence !== game._attackSeq;
+    const echoed = !skipped && sequence !== game._attackSeq;
     const notice = echoed ? announcements.get(player) : null;
     if (echoed) {
         // Our own reply advances the global attack number without putting
@@ -1070,8 +1097,9 @@ function replayLiftBeforeDrop(game, state, player, view, counter = null) {
     }
 
     const taps = game.inputHistory.slice(-gap - 1, -1);
-    // Only the drop remains after these taps. A T twist would depend on
-    // the corners at lock time, so that case goes through exact recovery.
+    // A twist depends on the corners at lock. Require a successful
+    // horizontal move last in the replay so the rotation flag is off.
+    if (piece.type === 'T' && taps.at(-1)?.type !== 'move') return false;
     if (!matchesPredictedPose(view, { ...piece, y: pose.y }, host, taps, gap)) return false;
     const y = getGhostLandingY(host);
     if (y <= pose.y || (!saved && y !== piece.y - rows.length)) return false;
