@@ -19,6 +19,8 @@
 - 00:43 CET · The first six eight-player profiles showed a trade-off. An earlier input backup reduced late commands 514→492 but added eight board gaps. It stays out of the game pending broader checks. A ten-round test exposed a 1,376 ms recovery after two lost replies.
 - 00:56 CET · Rejected faster input backups. Across 54 eight-player desktop matches they increased late movements by 8.6%. In an isolated replay, a two-row host lift while a steered T was pending explained the ten-round peak. Narrower prototype under test after existing single-row controls failed.
 - 01:04 CET · The steered T regression failed on f8603aba, then passed with the narrower replay. All 337 attack checks, 975 associated checks, isolated ESLint and typecheck passed. Across the first 82 games long pauses fell from 20 to seven, with 11 extra late commands. Wider checks still running.
+- 01:14 CET · Committed afd0f627. On 168 matches vs the start, 38→22 long stops and 1,081.888→1,017.696 s paused, nine extra late actions and eight extra opponent-board gaps. Still running the other links. A memory interruption affected the interim suite and build. The separate build passed. Full suite restarted on one worker.
+- 01:20 CET · Four-player and repeated-round checks completed. All 752 views agreed across 168 matches, with 38→22 long stops. A separate crowd-rule prototype has shown no benefit so far in simulated matches. The 1,280 ms remaining eight-player peak involved three retries of a full board update.
 
 ## 1 January 2027 · Three.js r188 across the game
 
