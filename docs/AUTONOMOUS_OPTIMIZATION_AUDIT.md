@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  final verification, code frozen
-- Current item  independent rematch sample and single-worker suite
+- Current item  clean suite, archive release rehearsal and CPU tail controls
 - Last verified code commit  `f9ffb76e`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  test replay and release commands from an extracted archive
-- Remaining at 06:27 CET  1 h 33 min
+- Next action  verify the kit in a fresh directory, then run isolated CPU and production checks
+- Remaining at 06:44 CET  1 h 15 min
 
 ### Recovery and decision log
 
@@ -113,6 +113,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 06:27 CET · Checkpoint b136652c. Grouping by actual result views per match rather than the label changes the four-seat denominator. The 50 → 59 late actions at 06:13 cover only group G (148 games). W includes 33 additional four-seat gravity games and nine two-seat games. All 181 four-seat games combined had 35 → 19 waits above 1 s, 1,639 → 1,648 late actions, 85 → 93 gaps, stale seconds 64.964 → 68.469 and paused seconds 1,166.160 → 1,101.968. All 224 eight-seat games had 22 → 21 long waits and 444 → 443 gaps. Two seats unchanged. Reproduce with offline/by-seats.py from each panel directory.
 - Ten-round seed 1187433563, v1, round index 6, P2, rib_9s08_1h. Two retries of an earlier movement batch added 557 ms behind it on the first READY, 741 ms in all. Second READY arrived at the same time. 11 ms to respond, 381 ms return and 3 ms to tick, 1,136 ms total. Six eight-seat profiles unchanged. The two four-seat profiles differed by +4.976 s v1 and −2.176 s v2. Both versions recorded 23 immediate fake timers after disposal and zero at 20 simulated seconds. New rematches verification sealed before starting at 06:19, Python Random(202701020618), 16 independent paired four-seat links per protocol, ten one-minute games each. No tuning on this set.
 - Recovery rehearsal. First minimal prerequisite omitted unchanged file objects needed by git write-tree. Supplying main trees and the base blobs in touched folders, an isolated repository with no alternates imported 595/595 objects and 75 commits above main. The overnight patch built the same tree. Extracted 457 files, all checksums and fixed-schedule comparisons passed. Portable kit will be rebuilt for final HEAD.
+- 06:44 CET · Verified 38e59962. The extracted archive reproduced peak 944 → 1,584 ms on 1748475270 and matched the JSON exactly. Additional sealed four-seat rematches at 768 kbps passed agreement, cleanup and transfer checks. Each version had 320 games, 288 rematches, 1,280 views and 128 actors shut down. Total active waits 1,054.848 → 1,024.240 s, worst 1,584 → 1,392 ms, p99 1,072 → 1,088 ms. Above one second 32 → 35, v1 18 → 21, v2 14 → 14. Removing any one paired seed leaves 1–5 extra long pauses. Across games 1–5 the count rose 11 → 14, games 6–10 unchanged at 21. Descriptive thresholds from offline/wait-bands.py, above 1.1 s 16 → 16, above 1.25 s 5 → 1. Late actions 1.733 → 1.984 per 10,000, gaps 100 → 107, stale seconds 63.456 → 64.377. These controls miss the secondary targets despite less waiting. No residual timers after simulated drain.
+- Same 320 games at each intermediate revision, starting → 6da74f73 → f8603aba → final. Long waits 32 → 32 → 31 → 35. Gaps 100 → 100 → 107 → 107. Late placements 76 → 75 → 79 → 87. Temporary projections restored touched source and test helpers by object ID because git archive tried to load an unavailable, unrelated artwork-audit object. The primary panel meets limits and controlled delivery tests confirm the targeted benefits. Keep the four-player results separate and require further testing before any release decision. A change to this shared random stream shifts later placements and loss draws.
 
 ## 1 January 2027 · Three.js r188 across the game
 

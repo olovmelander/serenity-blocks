@@ -41,6 +41,7 @@
 - 05:57 CET · Four-player holdout across revisions, 6 → 6 → 6 → 8 → 10 long pauses. The change begins with steering under garbage and increases with the multi-row fix. A distinct 192-game comparison is running.
 - 06:13 CET · 414-game repeat matched all 131 profiles from the earlier run. The separate 192 four-player games showed 43 → 35 long pauses and 83 → 77 late placements, but the worst pause grew to 1,584 ms. Saved a one-seed reproduction. The ten-round panel regressed on total paused time.
 - 06:27 CET · The 148 primary four-seat pressure matches had 35 → 19 long pauses but 85 → 93 long board gaps. The bundle and patch reconstructed the same revision in a new local repository.
+- 06:44 CET · 320 games in 32 new ten-round series per version, 1,280 views agreed. Total pauses −2.90%, peak 1,584 → 1,392 ms. Pauses above one second 32 → 35, long board gaps 100 → 107, late placements 76 → 87. Keep four-player risk open.
 
 ## 1 January 2027 · Three.js r188 across the game
 
