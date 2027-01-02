@@ -237,6 +237,7 @@
     "src/ui/keyboard-menu-navigation.js",
     "src/ui/keystone/world-key-root.js",
     "src/ui/keystone/world-key.js",
+    "src/ui/local-board-countdown.js",
     "src/ui/local-versus-layout.js",
     "src/ui/main-menu/menu-walk.js",
     "src/ui/odyssey/odyssey-cover-paint.js",
