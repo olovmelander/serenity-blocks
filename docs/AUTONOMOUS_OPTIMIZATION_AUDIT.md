@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  online verification, risk analysis and repeatability
-- Current item  compare adjacent rates by version and finish the 82254438 full suite and network panel
+- Current phase  online verification and handover to local modes
+- Current item  finish the 82254438 full suite and comparison in parallel with offline CPU preparation
 - Last verified code commit  `82254438`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  keep a fixed holdout, profile offline simulation, Infinity and frame work from 02:30
-- Remaining at 02:01 CET  5 h 58 min
+- Next action  begin matched simulation and CPU measurements, then local and solo stability checks. Keep holdout sealed for final verification
+- Remaining at 02:19 CET  5 h 40 min
 
 ### Recovery and decision log
 
@@ -75,6 +75,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 02:01 CET · N14 | rolling compatibility and full checks | 82254438/6dfdff2c as host and as guests on both protocols (desktop and standard simulated transport). Per direction 7 links, 28 matches, 21 rematches and 160/160 views agreed. 6 stops >1 s with older guests, 3 with updated guests. No send, decode or teardown failures. Full suite on afd0f627 completed 01:58 on one worker, disjoint groups 1+301+34,396 passed, 1 existing skip, 1,776 files. This rerun covers the earlier interrupted group. Second suite on 82254438 under way.
 - N15 | stress risk | adjacent.txt varies only upload by ±24 kbps for the seven worse links selected after inspecting the 414-match comparison. Diagnostic sample, biased toward affected connections. 42 matches per version, 192 views agreed, no send or decode failures. 3→7 pauses >1 s, total 290.448→273.712 s, 1,168→1,344 ms worst, 976→1,056 ms p99. Late placements 181→187 on 129,979→130,170 inputs, gaps 30→32. Preserve this failure set separately from the acceptance test. game4x112982094 v1 desktop at 744 kbps P1 rib_3tww_j ordered 178736, frozen at 178880. First fast READY lost. Reliable reply delivered behind a retried batch at 179360. Host replied then, after a periodic update sent at 179059 that retried three times, costing another 584 ms in order.
 - In the 414-match comparison, 11/12 severe stalls behind a board were blocked by an update already in flight before the host received the input fence (4,012 of 4,287 ms). Same for 4/4 in adjacent.txt (2,281 ms). Updating a timer after READY cannot address these. Preserve the shared reliable baseline and document these links for the next experiment. Do not select connection-specific timing.
+- 02:19 CET · Checkpoint 70a7a178 verified. N15 attribution at ±24 kbps, 42 additional matches per revision. B→6da74f73→f8603aba→82254438, >1 s 3→2→5→7, paused 290.448→281.072→272.400→273.712 s, late 181→181→177→187. At 744 kbps P1's 1,344 ms stop also occurs before N08. Comparing the baseline to f8603aba, the first 12,571 host submissions match, then P3 no longer needs a 704 ms repair at 153488. This changes subsequent loss draws. P1 freezes at 178880. An intervening simulated delay is not proof of a missed command or a failed repair. The cost in this selected stress subset remains an open risk. No further changes based on these seeds.
+- N16 | offline replay kit | portable runner in recovery archive | A | outside game | from fresh output folders, sample reproduced both new long pauses at 744 kbps on the affected link. 20 partition and 2×229 integration checks passed. Fixed schedule repeats 768 (44 faster, 724 unchanged), lift controls 336 (168 fewer requests across both orders, 168 unchanged with eight seats). Independent summary check passed. Fixed-delay 65 ms and mild 15–60 ms, 1% loss / 1% duplicate / 2% reorder, 8 Mbps desktop, both protocols, 4 and 8 seats. 24 matches each, all 144 views agreed, 31 recovery windows, 3.888 s total, 160 ms peak and 29 late placements each. All eight paired detail, view and upload traces equal. First 258 allocation reruns also identical. Continue the larger run while preparing CPU work.
 
 ## 1 January 2027 · Three.js r188 across the game
 
