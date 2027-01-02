@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  long-session stability and resource ownership
-- Current item  protect local match setup from a previous exit
-- Last verified code commit  `6e00c783`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  verify the replacement sheet, then address hidden breathing sessions and delayed renderer work
-- Remaining at 03:31 CET  4 h 28 min
+- Current item  restore the breath clock after a hidden start
+- Last verified code commit  `04c14314`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  verify stage lifetime under switching, then guided saves and controller recovery
+- Remaining at 03:49 CET  4 h 11 min
 
 ### Recovery and decision log
 
@@ -90,6 +90,9 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 1,280 local starts with real player state objects, fake renderer owners and controlled time per version (`SOAK_BATCHES=20 bash offline/local-life.sh`). Late frames, fade timers, reveals and transition overwrites each 640→0. All 3,840 hosts, board effects and pieces released, 1,280 bot managers retired and 2,560 seat hooks removed. After yielding between batches and forcing GC, V8 found 0 MultiPlayerState, GameState or GarbageQueue instances at 64/640/1,280 exits. Before/after retained heap at 640→1,280 differed by +16,400/+18,232 bytes. No leak conclusion from heap sizes alone. An initial probe kept the last bot manager in scope until the sample and one before it omitted the event-loop turn. Removed those harness references. No GPU measurement.
 - Odyssey probe with a seeded standard level fixture and mock display built 128 fresh hybrid sessions. All 128 outcome handlers, frames and pieces released and 635 expired callbacks had no effect on a new level on either revision. The first probe omitted the production queue fill, corrected before comparison. The existing 500-switch / 1,002-restart solo, Stillfall and Infinity test passed.
 - N22 | breathing guide start | breathing-guide.js | A | low | three failing hidden starts | An inactive frame has no visibility timestamp. Set it at start for standalone practice and preserve the independent session clock. N23 | same guide, stage lifecycle | A | low | six failures | Fence expired preparations and rejected resumes, keep one cover or idle timer and leave the hidden stage stopped. Both fixes passed a pilot with 64 practices, 768 toggles. N24 | guided practice persistence | SessionsTab and breathwork-practice-log.js | A | medium | hypothesis | incomplete history can be normalized over the original and a denied write has no retry. Exercise disposable current and legacy fixtures.
+- 03:49 CET · N21 | verified | `04c14314` after docs `5f880a50`. Both reproduction cases in local-multiplayer-departure.test.js passed after joining the current exit in GameModeManager. Passed 396 focused checks, four long timing tapes, static gates and 34,712 unique tests, one existing skip. 62 s build with 1,242,049 B main (+20 B), boot/IP/Pages passed. Under simultaneous full-suite load both first pieces settled before the P2 movement sample, invalidating P2 and the initial drop-count assumptions. Retained the failed JSON. The original 740×462 Chiral Gold High test on its own passed, zero warnings, locks [1,1,1,1]→[2,2,4,3], screenshot showed all four boards.
+- N24 | confirmed | 19 failures for malformed histories, withheld writes, retry order and early exit. Prototype extends the existing policy of leaving damaged storage untouched, captures eligible notes and times for retry, preserves later entries and avoids double credit. 2,560 healthy operations byte-identical across four fixtures, 1,712 interrupted eligible operations recovered in a separate run. A prototype assumed a recorder on a partial test instance during cancellation. Made that teardown safe and 120/120 related tests passed. Rerun on the retained revision.
+- N25 | gamepad input | gamepad-controller.js initialize | A | low | pilot | A denied first read in a hidden document leaves no way for a connected pad to recover on focus. Four failures across window, document, runtime and delayed enable. Arm focus recovery only for an inactive boot, preserve the policy gate and wait for button release. 143 checks passed in the prototype. Physical controllers remain a local check.
 
 ## 1 January 2027 · Three.js r188 across the game
 
