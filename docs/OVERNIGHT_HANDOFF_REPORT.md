@@ -26,6 +26,7 @@
 - 01:52 CET · The 414-match comparison through afd0f627 has 57→40 pauses over 1 s and 1,699.920→1,628.144 s paused. Board gaps over 1 s rose 531→538. Four-seat late placements rose 50→59. Rechecking all 414 after the allocation change and varying bandwidth on the seven worse profiles. Extended 754/754 passed.
 - 02:01 CET · Full suite through afd0f627 passed 34,698 with one existing skip. Mixed old and new builds agreed on all 320 player views in 56 matches. The seven worse links are a real caveat. Nearby rate tests had 3→7 long pauses despite 5.76% less total time paused.
 - 02:19 CET · The portable kit reproduced the 1,344 ms risk case, 1,104 fixed comparisons and all 478 integration checks. Under 8 Mbps with fixed or mild delay, 24 matches were identical across builds, including all board observations and uploads. Peak 160 ms in both.
+- 02:28 CET · 34,700 passed, one existing skip on 82254438. All 414 matches across 131 profiles confirmed after compaction. 4f544cff fixed the broken online benchmark. New regression and two existing cases passed together. Build, post-build, type and lint gates passed. Starting offline CPU work.
 
 ## 1 January 2027 · Three.js r188 across the game
 

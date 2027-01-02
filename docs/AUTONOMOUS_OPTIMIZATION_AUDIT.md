@@ -4,11 +4,11 @@
 
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
-- Current phase  online verification and handover to local modes
-- Current item  finish the 82254438 full suite and comparison in parallel with offline CPU preparation
-- Last verified code commit  `82254438`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  begin matched simulation and CPU measurements, then local and solo stability checks. Keep holdout sealed for final verification
-- Remaining at 02:19 CET  5 h 40 min
+- Current phase  whole-game simulation and local CPU work
+- Current item  quiet baseline on CPU 2 for 10,800 ticks, 1,000-row cascade and board benchmarks
+- Last verified code commit  `4f544cff`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  rank operations, check equivalence against 6dfdff2c and verify solo/local/Infinity before lifecycle work
+- Remaining at 02:28 CET  5 h 31 min
 
 ### Recovery and decision log
 
@@ -77,6 +77,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - In the 414-match comparison, 11/12 severe stalls behind a board were blocked by an update already in flight before the host received the input fence (4,012 of 4,287 ms). Same for 4/4 in adjacent.txt (2,281 ms). Updating a timer after READY cannot address these. Preserve the shared reliable baseline and document these links for the next experiment. Do not select connection-specific timing.
 - 02:19 CET · Checkpoint 70a7a178 verified. N15 attribution at ±24 kbps, 42 additional matches per revision. B→6da74f73→f8603aba→82254438, >1 s 3→2→5→7, paused 290.448→281.072→272.400→273.712 s, late 181→181→177→187. At 744 kbps P1's 1,344 ms stop also occurs before N08. Comparing the baseline to f8603aba, the first 12,571 host submissions match, then P3 no longer needs a 704 ms repair at 153488. This changes subsequent loss draws. P1 freezes at 178880. An intervening simulated delay is not proof of a missed command or a failed repair. The cost in this selected stress subset remains an open risk. No further changes based on these seeds.
 - N16 | offline replay kit | portable runner in recovery archive | A | outside game | from fresh output folders, sample reproduced both new long pauses at 744 kbps on the affected link. 20 partition and 2×229 integration checks passed. Fixed schedule repeats 768 (44 faster, 724 unchanged), lift controls 336 (168 fewer requests across both orders, 168 unchanged with eight seats). Independent summary check passed. Fixed-delay 65 ms and mild 15–60 ms, 1% loss / 1% duplicate / 2% reorder, 8 Mbps desktop, both protocols, 4 and 8 seats. 24 matches each, all 144 views agreed, 31 recovery windows, 3.888 s total, 160 ms peak and 29 late placements each. All eight paired detail, view and upload traces equal. First 258 allocation reruns also identical. Continue the larger run while preparing CPU work.
+- 02:28 CET · Checkpoint c602db91 confirmed. 82254438 full suite 1+301+34,398 = 34,700 passed, 1 skipped, 1,776 files. All 131 profiles in the 414-match comparison equal to afd0f627 in the checked metrics. Instrumented late command classification found 2,425 of 7,496 sent after host advancement. Among 2,018 sent at least 200 ms before the observed host transition, 1,036 had no successful fast copy, 500 no copy, 441 copies too late and 41 early. This heuristic does not model every transport. The early cases need investigation. No validation changes. A separate 100,000-case randomized comparison of both real reconciliation functions (seed 5767696, 1,144,957 commands, 502,385 retained) confirmed command identity and order, 100,000→0 replacements.
+- N17 | benchmark failure | scripts/lib/board-frame-fixture.mjs install | both starting and updated games threw TypeError before online frames. d048907c removed _buildAutoSignature. a3ffb2ed removed lastNextPieceIds. | A | test only | use autoSelectOpponents on the already prepared roster and remove the obsolete field. tests/unit/offline-board-frame-digest.test.js failed as expected, then 3/3 including new online4 and online8 repeated idle, play and fx. Direct lint clean. 60 paired synchronized/staggered 60, 144 and 240 Hz cases, one warm and three measured seconds. Same repaired script loaded both checkouts. 26,640 frames, 41,226,105 offline Phaser command words and 5,214 opponent paints. Drawing hashes and work counts matched. Typecheck, lint:ci (31/2,770), replay, architecture, lifecycle and gates passed. Reused the complete 82254438 suite for unchanged files and reran the only affected test file. Vite 65 s, main 1,241,928 B, Stillfall HUD 16,969 B, boot, IP, Pages passed. Verified 4f544cff clean. No runtime change.
 
 ## 1 January 2027 · Three.js r188 across the game
 
