@@ -202,7 +202,7 @@
   "dependencies": {
     "fflate": "0.8.4",
     "koffi": "3.3.5",
-    "phaser": "4.2.1",
+    "phaser": "4.3.0",
     "steamworks.js": "npm:@pipelab/steamworks.js@0.12.2",
     "three": "0.188.0"
   },
