@@ -149,7 +149,9 @@ describe('Local-piece ownership — _reconcileLocalPlayer (prune-only) + _reconc
     const reconcilePiece = (gs, host) => FFAGameStateP2P.prototype._reconcileLocalPiece.call({}, gs, host);
 
     it('keeps the local piece when the host shows no active piece (mid-lock / line-clear)', () => {
-        const local = { type: 'T', x: 4, y: 6, rotation: 1 };
+        const local = {
+            type: 'T', x: 4, y: 6, rotation: 1,
+        };
         const gs = { currentPiece: local };
         reconcilePiece(gs, null);
         expect(gs.currentPiece).toBe(local); // untouched — no snap
@@ -162,8 +164,14 @@ describe('Local-piece ownership — _reconcileLocalPlayer (prune-only) + _reconc
     });
 
     it('adopts the host piece on a type change (a lock happened → fresh spawn, nothing to snap)', () => {
-        const gs = { currentPiece: { type: 'T', x: 4, y: 8, rotation: 2 } };
-        reconcilePiece(gs, { type: 'I', x: 4, y: 0, rotation: 0 });
+        const gs = {
+            currentPiece: {
+                type: 'T', x: 4, y: 8, rotation: 2,
+            },
+        };
+        reconcilePiece(gs, {
+            type: 'I', x: 4, y: 0, rotation: 0,
+        });
         expect(gs.currentPiece).toMatchObject({ type: 'I', y: 0 });
     });
 });
