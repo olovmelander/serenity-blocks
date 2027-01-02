@@ -67,6 +67,29 @@ describe('collision snapshot', () => {
         expect(read).not.toHaveBeenCalled();
     });
 
+    it('reads the empty part of a tall well once when caching a settled stack', () => {
+        const state = new GameState({ isInfinityMode: true, initialInfinityRows: 1000 });
+        const read = vi.fn(() => null);
+        Object.defineProperty(state.boardGrid[512], 0, { get: read });
+        state.lockedPieces.push({ ...block, x: 9, y: 999 });
+        state.boardGrid[999][9] = { id: 0 };
+        expect(canPlacePiece(state, block, 9, 999)).toBe(false);
+        expect(canPlacePiece(state, block, 9, 998)).toBe(true);
+        expect(read).toHaveBeenCalledOnce();
+    });
+
+    it('respects floating cells and still restores an entirely empty grid from pieces', () => {
+        const state = new GameState();
+        state.lockedPieces.push({ ...block, x: 0, y: 2 });
+        state.boardGrid[1][3] = { id: 0 };
+        expect(canPlacePiece(state, block, 3, 1)).toBe(false);
+        expect(canPlacePiece(state, block, 0, 2)).toBe(true);
+        state.boardGrid[1][3] = null;
+        markBoardDirty(state);
+        expect(canPlacePiece(state, block, 0, 2)).toBe(false);
+        expect(canPlacePiece(state, block, 3, 1)).toBe(true);
+    });
+
     it('rebuilds the derived cache when a JSON round trip strips its type', () => {
         const state = new GameState();
         state.boardGrid[1][1] = { id: 1 };
