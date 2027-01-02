@@ -562,6 +562,7 @@ export class SoundManager {
     }
 
     disposeAudioAnalysis() {
+        AudioAnalyzer.setDirectOutput(this.audioContext, this.audioElement, false);
         if (this.audioAnalyzer?.dispose) {
             try {
                 this.audioAnalyzer.dispose();
@@ -678,6 +679,8 @@ export class SoundManager {
                     }
                 }
             } catch (error) {
+                if (this.audioAnalyzer) this.disposeAudioAnalysis();
+                AudioAnalyzer.setDirectOutput(this.audioContext, this.audioElement, true);
                 const message = error?.message || String(error);
                 if (this.lastAnalyzerBootstrapError !== message) {
                     console.warn('[SoundManager] Audio analyzer unavailable:', message);

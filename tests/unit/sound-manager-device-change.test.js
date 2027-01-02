@@ -218,6 +218,98 @@ describe('music after an audio device change', () => {
         expect(reachesSpeakers(source, manager.audioContext.destination)).toBe(true);
     });
 
+    it.each(['playing', 'paused'])('keeps %s music audible if rebuilding the analyser fails', async (state) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        const { audioContext } = manager;
+        const createSource = vi.spyOn(audioContext, 'createMediaElementSource');
+        const createAnalyser = vi.spyOn(audioContext, 'createAnalyser');
+        manager.setTrack(DEFAULT_MUSIC_TRACK);
+        await manager.trackSwitchPromise;
+        manager.setMusicVolume(0.35);
+        const first = manager.audioAnalyzer;
+        const source = first.mediaSourceNode;
+        if (state === 'paused') manager.pauseAudioElement(false);
+        createAnalyser.mockImplementation(() => { throw new Error('device busy'); });
+        manager.handleAudioDeviceChange();
+        if (state === 'paused') expect(await manager.resumeBackgroundMusic()).toBe(true);
+        expect(manager.audioElement.paused).toBe(false);
+        expect(first.disposed).toBe(true);
+        expect(manager.audioAnalyzer).toBeNull();
+        expect(manager.audioElement.volume).toBeCloseTo(0.35);
+        expect(source.outputs).toEqual(new Set([audioContext.destination]));
+
+        manager.ensureAudioAnalysisReady({ force: true });
+        manager.setMusicVolume(0.2);
+        expect(manager.audioElement.volume).toBeCloseTo(0.2);
+        expect(source.outputs).toEqual(new Set([audioContext.destination]));
+        createAnalyser.mockRestore();
+        const restored = manager.ensureAudioAnalysisReady({ force: true });
+        expect(source.outputs).toEqual(new Set([restored.analyserNode]));
+        expect(createSource).toHaveBeenCalledOnce();
+        expect(reachesSpeakers(source, audioContext.destination)).toBe(true);
+        expect(manager.audioElement.volume).toBe(1);
+        expect(manager.musicGainNode.gain.value).toBeCloseTo(0.2);
+        manager.cleanup();
+        expect(source.outputs.size).toBe(0);
+    });
+
+    it.each(['input', 'output'])('cleans up a broken analyser %s and keeps one audible route', (link) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        manager.audioElement = new MusicElement();
+        manager.setMusicVolume(0.4);
+        const { audioContext } = manager;
+        const source = graphNode();
+        const node = audioContext.createAnalyser();
+        audioContext.createMediaElementSource = () => source;
+        audioContext.createAnalyser = () => node;
+        const broken = link === 'input' ? source : node;
+        vi.spyOn(broken, 'connect').mockImplementationOnce(() => { throw new Error('device busy'); });
+        expect(manager.ensureAudioAnalysisReady({ force: true })).toBeNull();
+        expect(node.outputs.size).toBe(0);
+        expect(source.outputs).toEqual(new Set([audioContext.destination]));
+        expect(manager.audioElement.volume).toBeCloseTo(0.4);
+        manager.cleanup();
+        expect(source.outputs.size).toBe(0);
+    });
+
+    it('does not capture a native player when the analyser is unavailable on first attach', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        manager.audioElement = new MusicElement();
+        manager.setMusicVolume(0.45);
+        const bind = vi.spyOn(manager.audioContext, 'createMediaElementSource');
+        manager.audioContext.createAnalyser = () => { throw new Error('device busy'); };
+        expect(manager.ensureAudioAnalysisReady({ force: true })).toBeNull();
+        expect(bind).not.toHaveBeenCalled();
+        expect(manager.audioElement.volume).toBeCloseTo(0.45);
+    });
+
+    it('never doubles the output when removing a recovery route fails', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const manager = createManager();
+        manager.setTrack(DEFAULT_MUSIC_TRACK);
+        await manager.trackSwitchPromise;
+        const { audioContext } = manager;
+        const source = manager.audioAnalyzer.mediaSourceNode;
+        vi.spyOn(audioContext, 'createAnalyser').mockImplementationOnce(() => { throw new Error('device busy'); });
+        manager.handleAudioDeviceChange();
+        const original = source.disconnect;
+        source.disconnect = (target) => {
+            if (target === audioContext.destination) throw new Error('cannot disconnect');
+            original(target);
+        };
+        expect(manager.ensureAudioAnalysisReady({ force: true })).toBeNull();
+        expect(source.outputs).toEqual(new Set([audioContext.destination]));
+        source.disconnect = original;
+        const restored = manager.ensureAudioAnalysisReady({ force: true });
+        expect(source.outputs).toEqual(new Set([restored.analyserNode]));
+        expect(reachesSpeakers(source, audioContext.destination)).toBe(true);
+        manager.cleanup();
+        expect(source.outputs.size).toBe(0);
+    });
+
     it.each(['gain', 'filter'])('keeps music audible when the Infinity %s link fails', async (failure) => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const manager = createManager();
