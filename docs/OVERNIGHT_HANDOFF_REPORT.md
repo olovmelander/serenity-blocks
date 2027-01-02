@@ -39,6 +39,7 @@
 - 05:33 CET · Clean frozen build and all 15 browser probes passed. All 60 drawing comparisons matched. Five alternating pairs on the deepest workload saved 17.9% median CPU time. No desktop FPS claim. The independent multiplayer checks are next.
 - 05:41 CET · The untouched 96 games agreed on all 576 views. Pauses above one second worsened 9 → 13, all affected profiles four-player. No overall time penalty. In controlled pending-drop schedules 44 improved, 340 tied and none slowed. Isolating this split before handoff.
 - 05:57 CET · Four-player holdout across revisions, 6 → 6 → 6 → 8 → 10 long pauses. The change begins with steering under garbage and increases with the multi-row fix. A distinct 192-game comparison is running.
+- 06:13 CET · 414-game repeat matched all 131 profiles from the earlier run. The separate 192 four-player games showed 43 → 35 long pauses and 83 → 77 late placements, but the worst pause grew to 1,584 ms. Saved a one-seed reproduction. The ten-round panel regressed on total paused time.
 
 ## 1 January 2027 · Three.js r188 across the game
 
