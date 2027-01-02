@@ -1,8 +1,10 @@
 import { GAME_MODES } from '../constants.js';
 
-// These modes mark themselves inactive before their stop promise drains.
-// They still own the shared board, input bindings and layout until onDeactivate returns.
-const SHARED_BOARD_EXITS = new Set([GAME_MODES.SINGLE_PLAYER, GAME_MODES.STILLFALL, GAME_MODES.INFINITY]);
+// These modes can clear isActive while they still own the shared board,
+// input bindings or setup sheet. Local versus can still be fading out its cover.
+const SHARED_BOARD_EXITS = new Set([
+    GAME_MODES.SINGLE_PLAYER, GAME_MODES.STILLFALL, GAME_MODES.INFINITY, GAME_MODES.LOCAL_MULTIPLAYER,
+]);
 
 /**
  * GameModeManager - Central orchestrator for all game modes
