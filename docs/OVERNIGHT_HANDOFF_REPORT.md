@@ -17,6 +17,8 @@
 - 00:07 CET · Production build and boot, IP and Pages checks passed. Rejected a keyframe timing experiment. The saved four-player pause fell 208 ms but remained above one second, and more late actions appeared on that link. New traces target why peers ask for corrections.
 - 00:30 CET · Committed f8603aba. Verified pending steering against a detached board and host score. A 1,232 ms freeze disappeared. First 96 games vs 6da74f73 had 28→26 pauses over 1 s, total down 11.76 s, but 5 extra late inputs. All 959 targeted checks and the build passed. Full suite and panels running.
 - 00:43 CET · The first six eight-player profiles showed a trade-off. An earlier input backup reduced late commands 514→492 but added eight board gaps. It stays out of the game pending broader checks. A ten-round test exposed a 1,376 ms recovery after two lost replies.
+- 00:56 CET · Rejected faster input backups. Across 54 eight-player desktop matches they increased late movements by 8.6%. In an isolated replay, a two-row host lift while a steered T was pending explained the ten-round peak. Narrower prototype under test after existing single-row controls failed.
+- 01:04 CET · The steered T regression failed on f8603aba, then passed with the narrower replay. All 337 attack checks, 975 associated checks, isolated ESLint and typecheck passed. Across the first 82 games long pauses fell from 20 to seven, with 11 extra late commands. Wider checks still running.
 
 ## 1 January 2027 · Three.js r188 across the game
 
