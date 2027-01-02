@@ -5,10 +5,10 @@
 - Session start  2027-01-01T22:36:26+01:00, Europe/Stockholm
 - Fixed deadline  2027-01-02T08:00:00+01:00 (07:00 UTC). Begin final verification by 06:00 CET.
 - Current phase  long-session stability and resource ownership
-- Current item  restore the breath clock after a hidden start
-- Last verified code commit  `04c14314`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
-- Next action  verify stage lifetime under switching, then guided saves and controller recovery
-- Remaining at 03:49 CET  4 h 11 min
+- Current item  retire surplus stage timers and cover callbacks
+- Last verified code commit  `fe860ecb`. Starting HEAD `6dfdff2c4dd5fb2810e55e03d2942dcb12bc8311`.
+- Next action  recheck stage ownership after 768 swaps, then protect saves, controllers and audio
+- Remaining at 04:06 CET  3 h 54 min
 
 ### Recovery and decision log
 
@@ -93,6 +93,8 @@ Use the 414-match panel plus 32 previously unused profiles (96 games) and 384 fi
 - 03:49 CET · N21 | verified | `04c14314` after docs `5f880a50`. Both reproduction cases in local-multiplayer-departure.test.js passed after joining the current exit in GameModeManager. Passed 396 focused checks, four long timing tapes, static gates and 34,712 unique tests, one existing skip. 62 s build with 1,242,049 B main (+20 B), boot/IP/Pages passed. Under simultaneous full-suite load both first pieces settled before the P2 movement sample, invalidating P2 and the initial drop-count assumptions. Retained the failed JSON. The original 740×462 Chiral Gold High test on its own passed, zero warnings, locks [1,1,1,1]→[2,2,4,3], screenshot showed all four boards.
 - N24 | confirmed | 19 failures for malformed histories, withheld writes, retry order and early exit. Prototype extends the existing policy of leaving damaged storage untouched, captures eligible notes and times for retry, preserves later entries and avoids double credit. 2,560 healthy operations byte-identical across four fixtures, 1,712 interrupted eligible operations recovered in a separate run. A prototype assumed a recorder on a partial test instance during cancellation. Made that teardown safe and 120/120 related tests passed. Rerun on the retained revision.
 - N25 | gamepad input | gamepad-controller.js initialize | A | low | pilot | A denied first read in a hidden document leaves no way for a connected pad to recover on focus. Four failures across window, document, runtime and delayed enable. Arm focus recovery only for an inactive boot, preserve the policy gate and wait for button release. 143 checks passed in the prototype. Physical controllers remain a local check.
+- 04:06 CET · N22 | verified | `fe860ecb` after docs `98db364a`. Hidden standalone practice now holds its initial phase and guided journeys retain their separate clock. Baseline failed three tests. Passed 800 focused, four cadence replays, static gates, 61 s build, boot/IP/Pages and all 34,715 tests with one existing skip. Chromium production High app, software WebGPU selected Low automatically for the guide. Synthetic hidden start in a disposable profile, real visibility handler and rendering, frame null → 619 → 689 → null on stop, no console warnings, screenshot inspected. Reproduce with the archive browser/run.sh hidden case.
+- N26 | audio | SoundManager.ensureAudioAnalysisReady and AudioAnalyzer | B | medium | pilot | A failed device rebuild leaves a bound element playing without a speaker path. Five failures covering active, paused, both connections and retry. A scoped fallback through the existing media source passed 149 targeted checks in isolation. Check actual sample levels on the production graph before retaining it.
 
 ## 1 January 2027 · Three.js r188 across the game
 

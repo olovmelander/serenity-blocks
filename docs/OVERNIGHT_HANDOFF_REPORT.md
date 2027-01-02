@@ -31,6 +31,7 @@
 - 03:11 CET · Collision setup 2ab662ba removed 9,864 grid reads per shallow Infinity lock. Full 34,704 passed with one existing skip after the Rainbark timing rerun. Eight production browser cases passed, with a separate P2 timing failure explained in the log. Two local exit races reproduced.
 - 03:31 CET · Local countdown cleanup committed in 6e00c783. Full suite 34,710 passed, one existing skip. No stale reveals or overwritten fades in 1,280 exits, no retained player states after GC in the harness. Odyssey retired all 128 attempts. Next fix setup reopening and interrupted Breathwork.
 - 03:49 CET · 04c14314 protects the replacement setup screen during a local-versus exit. 34,712 passed, one existing skip. Isolated four-seat production game passed including both input paths and bots with zero warnings. Practice-save and early controller recovery pilots next.
+- 04:06 CET · Fixed the guide freezing when a practice starts behind another tab. Three new cases, 800 focused checks, 34,715 passed and one existing skip. Verified visible animation and a clean stop in the production browser probe.
 
 ## 1 January 2027 · Three.js r188 across the game
 
