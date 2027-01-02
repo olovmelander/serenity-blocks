@@ -11,6 +11,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { finished } from 'node:stream/promises';
 import asar from '@electron/asar';
 import {
     ENGINE_LICENCE_FILES, RELAY_MODULE_FILES, RESOURCE_DOCUMENTS, STEAM_MODULE_LICENCE, checkPackagedApp,
@@ -58,7 +59,9 @@ async function packageBuild({ inside = CLEAN_APP, outside = completeOutside(), w
     for (const [rel, text] of Object.entries(inside)) write(appSource, rel, text);
     const appOutDir = join(root, 'release', 'win-unpacked');
     mkdirSync(join(appOutDir, 'resources'), { recursive: true });
-    await asar.createPackage(appSource, join(appOutDir, 'resources', 'app.asar'));
+    // Let the archive finish writing before the package checks read it.
+    const archive = await asar.createPackage(appSource, join(appOutDir, 'resources', 'app.asar'));
+    await finished(archive);
     for (const [rel, text] of Object.entries(outside)) {
         if (!without.includes(rel)) write(appOutDir, rel, text);
     }

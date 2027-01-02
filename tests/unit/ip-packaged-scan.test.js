@@ -14,6 +14,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { finished } from 'node:stream/promises';
 import asar from '@electron/asar';
 import { findPackagedResources, scanPackagedApp } from '../../scripts/ip-packaged-scan.mjs';
 
@@ -36,7 +37,9 @@ async function packageBuild({ inside, beside = {}, layout = 'linux-unpacked/reso
     for (const [rel, text] of Object.entries(inside)) write(appSource, rel, text);
     const resourcesDir = join(root, 'release', ...layout.split('/'));
     mkdirSync(resourcesDir, { recursive: true });
-    await asar.createPackage(appSource, join(resourcesDir, 'app.asar'));
+    // createPackage returns the output stream while its last writes can still be pending.
+    const archive = await asar.createPackage(appSource, join(resourcesDir, 'app.asar'));
+    await finished(archive);
     for (const [rel, text] of Object.entries(beside)) write(resourcesDir, rel, text);
     return { root, resourcesDir };
 }
